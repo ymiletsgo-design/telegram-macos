@@ -1,0 +1,427 @@
+name: YMI | Native editor AX red-green (public mirror)
+on:
+  push:
+    branches: [ci/ymi-canvas-ax-native-r1]
+permissions: {}
+concurrency:
+  group: ymi-canvas-ax-native-r1
+  cancel-in-progress: false
+jobs:
+  native:
+    if: github.repository == 'ymiletsgo-design/telegram-macos' && github.event.repository.private == false
+    runs-on: xcode-27
+    timeout-minutes: 90
+    env:
+      BASE: f5dd0cf6fd07926f9360150c1e4d8e489cb85051
+      LOOM: 38a246add08f1fa8792afd3b32c47bccfdc90476
+      IOS: 9dc6a9106a16162e6935e90f8ee39864e4bfd2b1
+      PATCH_HASH: fa0ef9de395e52a22cf265b7ef9cbc9693d2f0c0d2d3849d9f4fe509b618bd3f
+      TEST: packages/RichTextEditorViews/Tests/RichTextEditorViewsTests/CanvasAccessibilityHitTests.swift
+      GIT_TERMINAL_PROMPT: 0
+      MACOSX_DEPLOYMENT_TARGET: '12.0'
+    steps:
+      - name: Fetch and verify exact anonymous public sources on a standard arm64 runner
+        shell: bash
+        timeout-minutes: 12
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          sw_vers; uname -m; xcodebuild -version; swift --version; df -h .; sysctl hw.memsize
+          test "$(uname -m)" = arm64
+          xcodebuild -version | grep -Eq '^Xcode 27([.]|$)'
+          test "$(df -Pk . | awk 'END{ print $4 }')" -ge 12582912
+          /usr/bin/base64 -D >canvas.patch <<'R1_PATCH_B64'
+          ZGlmZiAtLWdpdCBhL3BhY2thZ2VzL1BsYXRmb3JtTWFjL1NvdXJjZXMvUGxhdGZvcm1NYWMvTWFjQWNj
+          ZXNzaWJpbGl0eS5zd2lmdCBiL3BhY2thZ2VzL1BsYXRmb3JtTWFjL1NvdXJjZXMvUGxhdGZvcm1NYWMv
+          TWFjQWNjZXNzaWJpbGl0eS5zd2lmdAppbmRleCAwYWJmZjI3YjZjOWU2ZWQ2ZmU0YjM1NmY3MGM1MGRm
+          NDk1ZWY1NmQ0Li5iMjYwYmU3ZDMwZTEwNmI1YmZmMjBhZGVkYjMwODA1MmZlOGQzZTM5IDEwMDY0NAot
+          LS0gYS9wYWNrYWdlcy9QbGF0Zm9ybU1hYy9Tb3VyY2VzL1BsYXRmb3JtTWFjL01hY0FjY2Vzc2liaWxp
+          dHkuc3dpZnQKKysrIGIvcGFja2FnZXMvUGxhdGZvcm1NYWMvU291cmNlcy9QbGF0Zm9ybU1hYy9NYWNB
+          Y2Nlc3NpYmlsaXR5LnN3aWZ0CkBAIC0xOSw2ICsxOSwxNSBAQCBwdWJsaWMgZXh0ZW5zaW9uIE5TQWNj
+          ZXNzaWJpbGl0eUN1c3RvbUFjdGlvbiB7CiB9CiAKIGV4dGVuc2lvbiBNYWNXb3Jrc3BhY2UgeworICAg
+          IGZ1bmMgcG9zdChfIGNoYW5nZTogUGxhdGZvcm1BY2Nlc3NpYmlsaXR5VGV4dENoYW5nZSwgZm9yIGVs
+          ZW1lbnQ6IEFueU9iamVjdCkgeworICAgICAgICBsZXQgbm90aWZpY2F0aW9uOiBOU0FjY2Vzc2liaWxp
+          dHkuTm90aWZpY2F0aW9uCisgICAgICAgIHN3aXRjaCBjaGFuZ2UgeworICAgICAgICBjYXNlIC5zZWxl
+          Y3RlZFRleHRDaGFuZ2VkOiBub3RpZmljYXRpb24gPSAuc2VsZWN0ZWRUZXh0Q2hhbmdlZAorICAgICAg
+          ICBjYXNlIC52YWx1ZUNoYW5nZWQ6IG5vdGlmaWNhdGlvbiA9IC52YWx1ZUNoYW5nZWQKKyAgICAgICAg
+          fQorICAgICAgICBOU0FjY2Vzc2liaWxpdHkucG9zdChlbGVtZW50OiBlbGVtZW50LCBub3RpZmljYXRp
+          b246IG5vdGlmaWNhdGlvbikKKyAgICB9CisKICAgICBmdW5jIGVsZW1lbnQoZm9yIG5vZGU6IFBsYXRm
+          b3JtQWNjZXNzaWJpbGl0eU5vZGUpIC0+IEFueU9iamVjdCB7IE1hY0FjY2Vzc2liaWxpdHlFbGVtZW50
+          KG5vZGUpIH0KICAgICBmdW5jIGV4cG9zZWQoXyBlbGVtZW50czogW0FueV0pIC0+IFtBbnldIHsgTlNB
+          Y2Nlc3NpYmlsaXR5LnVuaWdub3JlZENoaWxkcmVuKGZyb206IGVsZW1lbnRzKSB9CiAgICAgZnVuYyBl
+          eHBvc2VkQW5jZXN0b3Iob2YgZWxlbWVudDogQW55KSAtPiBBbnk/IHsgTlNBY2Nlc3NpYmlsaXR5LnVu
+          aWdub3JlZEFuY2VzdG9yKG9mOiBlbGVtZW50KSB9CmRpZmYgLS1naXQgYS9wYWNrYWdlcy9QbGF0Zm9y
+          bVNlcnZpY2VzL1NvdXJjZXMvUGxhdGZvcm1TZXJ2aWNlcy9QbGF0Zm9ybVdvcmtzcGFjZS5zd2lmdCBi
+          L3BhY2thZ2VzL1BsYXRmb3JtU2VydmljZXMvU291cmNlcy9QbGF0Zm9ybVNlcnZpY2VzL1BsYXRmb3Jt
+          V29ya3NwYWNlLnN3aWZ0CmluZGV4IDVmMDcwMGFhMWRmYmIwYzM2NTcxMTJiZGRjNGVkZTRjZGY4MWQ2
+          NTIuLjUwYWFjNDQwOGNhZDE5NjI2Mjk2YmJmZGU1Yzk3M2MxYzBlOGI1ODUgMTAwNjQ0Ci0tLSBhL3Bh
+          Y2thZ2VzL1BsYXRmb3JtU2VydmljZXMvU291cmNlcy9QbGF0Zm9ybVNlcnZpY2VzL1BsYXRmb3JtV29y
+          a3NwYWNlLnN3aWZ0CisrKyBiL3BhY2thZ2VzL1BsYXRmb3JtU2VydmljZXMvU291cmNlcy9QbGF0Zm9y
+          bVNlcnZpY2VzL1BsYXRmb3JtV29ya3NwYWNlLnN3aWZ0CkBAIC00NCw3ICs0NCwxMCBAQCBwdWJsaWMg
+          ZXh0ZW5zaW9uIFBsYXRmb3JtV29ya3NwYWNlIHsKICAgICBmdW5jIHRodW1ibmFpbChmb3IgdXJsOiBV
+          UkwsIHNpemU6IENHU2l6ZSwgc2NhbGU6IENHRmxvYXQsIGNvbXBsZXRpb246IEBlc2NhcGluZyAoUGxh
+          dGZvcm1JbWFnZT8pIC0+IFZvaWQpIHsgY29tcGxldGlvbihuaWwpIH0KIH0KIAorcHVibGljIGVudW0g
+          UGxhdGZvcm1BY2Nlc3NpYmlsaXR5VGV4dENoYW5nZSB7IGNhc2Ugc2VsZWN0ZWRUZXh0Q2hhbmdlZCwg
+          dmFsdWVDaGFuZ2VkIH0KKwogcHVibGljIHByb3RvY29sIFBsYXRmb3JtQWNjZXNzaWJpbGl0eTogQW55
+          T2JqZWN0IHsKKyAgICBmdW5jIHBvc3QoXyBjaGFuZ2U6IFBsYXRmb3JtQWNjZXNzaWJpbGl0eVRleHRD
+          aGFuZ2UsIGZvciBlbGVtZW50OiBBbnlPYmplY3QpCiAgICAgZnVuYyByZWFkaW5nT3JkZXIoXyBjaGls
+          ZHJlbjogW0FueV0sIGhlYWRlcjogKGl0ZW1zOiBbQW55XSwgZnJhbWU6IENHUmVjdCk/KSAtPiBbQW55
+          XQogICAgIGZ1bmMgYXVkaXQoXyByb290OiBBbnlPYmplY3QpIC0+IFtTdHJpbmddCiAgICAgZnVuYyBl
+          bGVtZW50KGZvciBub2RlOiBQbGF0Zm9ybUFjY2Vzc2liaWxpdHlOb2RlKSAtPiBBbnlPYmplY3QKQEAg
+          LTYyLDMgKzY1LDcgQEAgcHVibGljIHByb3RvY29sIFBsYXRmb3JtQWNjZXNzaWJpbGl0eTogQW55T2Jq
+          ZWN0IHsKICAgICBmdW5jIG9ic2VydmVEaXNwbGF5T3B0aW9ucyhfIGhhbmRsZXI6IEBlc2NhcGluZyAo
+          KSAtPiBWb2lkKSAtPiBQbGF0Zm9ybU9ic2VydmF0aW9uCiAgICAgZnVuYyBvYnNlcnZlQXNzaXN0aXZl
+          VGVjaG5vbG9neShfIGhhbmRsZXI6IEBlc2NhcGluZyAoKSAtPiBWb2lkKSAtPiBQbGF0Zm9ybU9ic2Vy
+          dmF0aW9uCiB9CisKK3B1YmxpYyBleHRlbnNpb24gUGxhdGZvcm1BY2Nlc3NpYmlsaXR5IHsKKyAgICBm
+          dW5jIHBvc3QoXyBjaGFuZ2U6IFBsYXRmb3JtQWNjZXNzaWJpbGl0eVRleHRDaGFuZ2UsIGZvciBlbGVt
+          ZW50OiBBbnlPYmplY3QpIHt9Cit9CmRpZmYgLS1naXQgYS9wYWNrYWdlcy9SaWNoVGV4dEVkaXRvclZp
+          ZXdzL1NvdXJjZXMvRWRpdG9yVGV4dEdlb21ldHJ5L0FjY2Vzc2liaWxpdHlUZXh0TWFwLnN3aWZ0IGIv
+          cGFja2FnZXMvUmljaFRleHRFZGl0b3JWaWV3cy9Tb3VyY2VzL0VkaXRvclRleHRHZW9tZXRyeS9BY2Nl
+          c3NpYmlsaXR5VGV4dE1hcC5zd2lmdApuZXcgZmlsZSBtb2RlIDEwMDY0NAppbmRleCAwMDAwMDAwMDAw
+          MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwLi5hNWEwYmIxYTQyYzNjYTZiOWViZjBiZjkyYzVm
+          NzM4MDA3NGQ4OTI5Ci0tLSAvZGV2L251bGwKKysrIGIvcGFja2FnZXMvUmljaFRleHRFZGl0b3JWaWV3
+          cy9Tb3VyY2VzL0VkaXRvclRleHRHZW9tZXRyeS9BY2Nlc3NpYmlsaXR5VGV4dE1hcC5zd2lmdApAQCAt
+          MCwwICsxLDQzIEBACitpbXBvcnQgRm91bmRhdGlvbgorCitwYWNrYWdlIHN0cnVjdCBBY2Nlc3NpYmls
+          aXR5VGV4dE1hcCB7CisgICAgcGFja2FnZSBsZXQgdGV4dDogU3RyaW5nCisgICAgcHJpdmF0ZSBsZXQg
+          c2VnbWVudHM6IFsoc3RhcnQ6IEludCwgbGluZTogTlNSYW5nZSldCisgICAgcGFja2FnZSB2YXIgbGlu
+          ZXM6IFtOU1JhbmdlXSB7IHNlZ21lbnRzLm1hcCB7ICQwLmxpbmUgfSB9CisKKyAgICBwYWNrYWdlIGlu
+          aXQocmVnaW9uczogWyhnbG9iYWxTdGFydDogSW50LCBzdHJpbmc6IFN0cmluZyldKSB7CisgICAgICAg
+          IHRleHQgPSByZWdpb25zLm1hcCB7ICQwLnN0cmluZyB9LmpvaW5lZChzZXBhcmF0b3I6ICJcbiIpCisg
+          ICAgICAgIHZhciBvZmZzZXQgPSAwCisgICAgICAgIHNlZ21lbnRzID0gcmVnaW9ucy5tYXAgeyByZWdp
+          b24gaW4KKyAgICAgICAgICAgIGxldCBsaW5lID0gTlNSYW5nZShsb2NhdGlvbjogb2Zmc2V0LCBsZW5n
+          dGg6IHJlZ2lvbi5zdHJpbmcudXRmMTYuY291bnQpCisgICAgICAgICAgICBvZmZzZXQgPSBOU01heFJh
+          bmdlKGxpbmUpICsgMQorICAgICAgICAgICAgcmV0dXJuIChyZWdpb24uZ2xvYmFsU3RhcnQsIGxpbmUp
+          CisgICAgICAgIH0KKyAgICB9CisKKyAgICBwcml2YXRlIGZ1bmMgZmxhdEluZGV4KGZvckdsb2JhbCBn
+          bG9iYWw6IEludCkgLT4gSW50IHsKKyAgICAgICAgZm9yIChzdGFydCwgbGluZSkgaW4gc2VnbWVudHMg
+          eworICAgICAgICAgICAgaWYgZ2xvYmFsIDwgc3RhcnQgeyByZXR1cm4gbGluZS5sb2NhdGlvbiB9Cisg
+          ICAgICAgICAgICBpZiBnbG9iYWwgPD0gc3RhcnQgKyBsaW5lLmxlbmd0aCB7IHJldHVybiBsaW5lLmxv
+          Y2F0aW9uICsgKGdsb2JhbCAtIHN0YXJ0KSB9CisgICAgICAgIH0KKyAgICAgICAgcmV0dXJuIHRleHQu
+          dXRmMTYuY291bnQKKyAgICB9CisKKyAgICBwYWNrYWdlIGZ1bmMgZ2xvYmFsSW5kZXgoZm9yRmxhdCBm
+          bGF0OiBJbnQpIC0+IEludCB7CisgICAgICAgIGZvciAoc3RhcnQsIGxpbmUpIGluIHNlZ21lbnRzIHdo
+          ZXJlIGZsYXQgPD0gTlNNYXhSYW5nZShsaW5lKSB7CisgICAgICAgICAgICByZXR1cm4gZmxhdCA8IGxp
+          bmUubG9jYXRpb24gPyBzdGFydCA6IHN0YXJ0ICsgKGZsYXQgLSBsaW5lLmxvY2F0aW9uKQorICAgICAg
+          ICB9CisgICAgICAgIHJldHVybiBzZWdtZW50cy5sYXN0Lm1hcCB7ICQwLnN0YXJ0ICsgJDAubGluZS5s
+          ZW5ndGggfSA/PyAwCisgICAgfQorCisgICAgcGFja2FnZSBmdW5jIGZsYXRSYW5nZShmb3JHbG9iYWwg
+          ZnJvbTogSW50LCBfIHRvOiBJbnQpIC0+IE5TUmFuZ2UgeworICAgICAgICBsZXQgc3RhcnQgPSBmbGF0
+          SW5kZXgoZm9yR2xvYmFsOiBtaW4oZnJvbSwgdG8pKQorICAgICAgICByZXR1cm4gTlNSYW5nZShsb2Nh
+          dGlvbjogc3RhcnQsIGxlbmd0aDogZmxhdEluZGV4KGZvckdsb2JhbDogbWF4KGZyb20sIHRvKSkgLSBz
+          dGFydCkKKyAgICB9CisKKyAgICBwYWNrYWdlIGZ1bmMgY2hhcmFjdGVyUmFuZ2UoZm9yR2xvYmFsIGds
+          b2JhbDogSW50KSAtPiBOU1JhbmdlIHsKKyAgICAgICAgbGV0IGluZGV4ID0gZmxhdEluZGV4KGZvckds
+          b2JhbDogZ2xvYmFsKQorICAgICAgICBsZXQgc3RyaW5nID0gdGV4dCBhcyBOU1N0cmluZworICAgICAg
+          ICByZXR1cm4gaW5kZXggPCBzdHJpbmcubGVuZ3RoID8gc3RyaW5nLnJhbmdlT2ZDb21wb3NlZENoYXJh
+          Y3RlclNlcXVlbmNlKGF0OiBpbmRleCkgOiBOU1JhbmdlKGxvY2F0aW9uOiBpbmRleCwgbGVuZ3RoOiAw
+          KQorICAgIH0KK30KZGlmZiAtLWdpdCBhL3BhY2thZ2VzL1JpY2hUZXh0RWRpdG9yVmlld3MvU291cmNl
+          cy9SaWNoVGV4dEVkaXRvclZpZXdzL0NhbnZhcy9Eb2N1bWVudENhbnZhc1ZpZXcrQWNjZXNzaWJpbGl0
+          eS5zd2lmdCBiL3BhY2thZ2VzL1JpY2hUZXh0RWRpdG9yVmlld3MvU291cmNlcy9SaWNoVGV4dEVkaXRv
+          clZpZXdzL0NhbnZhcy9Eb2N1bWVudENhbnZhc1ZpZXcrQWNjZXNzaWJpbGl0eS5zd2lmdAppbmRleCA1
+          YTFiNjFlMjY5ZmVhNzkzMDcwNTg5NDAyNmY0OTkzMDZmZGY3ODE3Li44NmY3ZDg4Y2Y0YjAyNjNhZTcw
+          NjU4MzY2ZjBhNjc5MzliZDFjNDg3IDEwMDY0NAotLS0gYS9wYWNrYWdlcy9SaWNoVGV4dEVkaXRvclZp
+          ZXdzL1NvdXJjZXMvUmljaFRleHRFZGl0b3JWaWV3cy9DYW52YXMvRG9jdW1lbnRDYW52YXNWaWV3K0Fj
+          Y2Vzc2liaWxpdHkuc3dpZnQKKysrIGIvcGFja2FnZXMvUmljaFRleHRFZGl0b3JWaWV3cy9Tb3VyY2Vz
+          L1JpY2hUZXh0RWRpdG9yVmlld3MvQ2FudmFzL0RvY3VtZW50Q2FudmFzVmlldytBY2Nlc3NpYmlsaXR5
+          LnN3aWZ0CkBAIC0xLDgwICsxLDExIEBACi1pbXBvcnQgQXBwS2l0CitpbXBvcnQgRWRpdG9yVGV4dEdl
+          b21ldHJ5CitpbXBvcnQgRm91bmRhdGlvbgogaW1wb3J0IExvb21VSQotCi1zdHJ1Y3QgQWNjZXNzaWJp
+          bGl0eVRleHRNYXAgewotICAgIHN0cnVjdCBTZWdtZW50IHsKLSAgICAgICAgbGV0IGdsb2JhbFN0YXJ0
+          OiBJbnQKLSAgICAgICAgbGV0IGxlbmd0aDogSW50Ci0gICAgICAgIGxldCBmbGF0U3RhcnQ6IEludAot
+          ICAgIH0KLQotICAgIGxldCB0ZXh0OiBTdHJpbmcKLSAgICBsZXQgc2VnbWVudHM6IFtTZWdtZW50XQot
+          Ci0gICAgaW5pdChyZWdpb25zOiBbKGdsb2JhbFN0YXJ0OiBJbnQsIHN0cmluZzogU3RyaW5nKV0pIHsK
+          LSAgICAgICAgdmFyIHRleHQgPSAiIgotICAgICAgICB2YXIgc2VnbWVudHM6IFtTZWdtZW50XSA9IFtd
+          Ci0gICAgICAgIHZhciBmbGF0ID0gMAotICAgICAgICBmb3IgKGluZGV4LCByZWdpb24pIGluIHJlZ2lv
+          bnMuZW51bWVyYXRlZCgpIHsKLSAgICAgICAgICAgIGlmIGluZGV4ID4gMCB7Ci0gICAgICAgICAgICAg
+          ICAgdGV4dCArPSAiXG4iCi0gICAgICAgICAgICAgICAgZmxhdCArPSAxCi0gICAgICAgICAgICB9Ci0g
+          ICAgICAgICAgICBsZXQgbGVuZ3RoID0gKHJlZ2lvbi5zdHJpbmcgYXMgTlNTdHJpbmcpLmxlbmd0aAot
+          ICAgICAgICAgICAgc2VnbWVudHMuYXBwZW5kKFNlZ21lbnQoZ2xvYmFsU3RhcnQ6IHJlZ2lvbi5nbG9i
+          YWxTdGFydCwgbGVuZ3RoOiBsZW5ndGgsIGZsYXRTdGFydDogZmxhdCkpCi0gICAgICAgICAgICB0ZXh0
+          ICs9IHJlZ2lvbi5zdHJpbmcKLSAgICAgICAgICAgIGZsYXQgKz0gbGVuZ3RoCi0gICAgICAgIH0KLSAg
+          ICAgICAgc2VsZi50ZXh0ID0gdGV4dAotICAgICAgICBzZWxmLnNlZ21lbnRzID0gc2VnbWVudHMKLSAg
+          ICB9Ci0KLSAgICB2YXIgbGVuZ3RoOiBJbnQgewotICAgICAgICByZXR1cm4gKHRleHQgYXMgTlNTdHJp
+          bmcpLmxlbmd0aAotICAgIH0KLQotICAgIGZ1bmMgZmxhdEluZGV4KGZvckdsb2JhbCBnbG9iYWw6IElu
+          dCkgLT4gSW50IHsKLSAgICAgICAgZm9yIHNlZ21lbnQgaW4gc2VnbWVudHMgewotICAgICAgICAgICAg
+          aWYgZ2xvYmFsIDwgc2VnbWVudC5nbG9iYWxTdGFydCB7Ci0gICAgICAgICAgICAgICAgcmV0dXJuIHNl
+          Z21lbnQuZmxhdFN0YXJ0Ci0gICAgICAgICAgICB9Ci0gICAgICAgICAgICBpZiBnbG9iYWwgPD0gc2Vn
+          bWVudC5nbG9iYWxTdGFydCArIHNlZ21lbnQubGVuZ3RoIHsKLSAgICAgICAgICAgICAgICByZXR1cm4g
+          c2VnbWVudC5mbGF0U3RhcnQgKyAoZ2xvYmFsIC0gc2VnbWVudC5nbG9iYWxTdGFydCkKLSAgICAgICAg
+          ICAgIH0KLSAgICAgICAgfQotICAgICAgICByZXR1cm4gbGVuZ3RoCi0gICAgfQotCi0gICAgZnVuYyBn
+          bG9iYWxJbmRleChmb3JGbGF0IGZsYXQ6IEludCkgLT4gSW50IHsKLSAgICAgICAgZm9yIHNlZ21lbnQg
+          aW4gc2VnbWVudHMgewotICAgICAgICAgICAgaWYgZmxhdCA8PSBzZWdtZW50LmZsYXRTdGFydCArIHNl
+          Z21lbnQubGVuZ3RoIHsKLSAgICAgICAgICAgICAgICByZXR1cm4gc2VnbWVudC5nbG9iYWxTdGFydCAr
+          IG1heCgwLCBmbGF0IC0gc2VnbWVudC5mbGF0U3RhcnQpCi0gICAgICAgICAgICB9Ci0gICAgICAgIH0K
+          LSAgICAgICAgaWYgbGV0IGxhc3QgPSBzZWdtZW50cy5sYXN0IHsKLSAgICAgICAgICAgIHJldHVybiBs
+          YXN0Lmdsb2JhbFN0YXJ0ICsgbGFzdC5sZW5ndGgKLSAgICAgICAgfQotICAgICAgICByZXR1cm4gMAot
+          ICAgIH0KLQotICAgIGZ1bmMgZmxhdFJhbmdlKGZvckdsb2JhbCBmcm9tOiBJbnQsIF8gdG86IEludCkg
+          LT4gTlNSYW5nZSB7Ci0gICAgICAgIGxldCBsbyA9IGZsYXRJbmRleChmb3JHbG9iYWw6IG1pbihmcm9t
+          LCB0bykpCi0gICAgICAgIGxldCBoaSA9IGZsYXRJbmRleChmb3JHbG9iYWw6IG1heChmcm9tLCB0bykp
+          Ci0gICAgICAgIHJldHVybiBOU1JhbmdlKGxvY2F0aW9uOiBsbywgbGVuZ3RoOiBtYXgoMCwgaGkgLSBs
+          bykpCi0gICAgfQotCi0gICAgZnVuYyBmbGF0UmFuZ2UoZm9yTGluZSBsaW5lOiBJbnQpIC0+IE5TUmFu
+          Z2UgewotICAgICAgICBndWFyZCBsaW5lID49IDAsIGxpbmUgPCBzZWdtZW50cy5jb3VudCBlbHNlIHsK
+          LSAgICAgICAgICAgIHJldHVybiBOU1JhbmdlKGxvY2F0aW9uOiBOU05vdEZvdW5kLCBsZW5ndGg6IDAp
+          Ci0gICAgICAgIH0KLSAgICAgICAgbGV0IHNlZ21lbnQgPSBzZWdtZW50c1tsaW5lXQotICAgICAgICBy
+          ZXR1cm4gTlNSYW5nZShsb2NhdGlvbjogc2VnbWVudC5mbGF0U3RhcnQsIGxlbmd0aDogc2VnbWVudC5s
+          ZW5ndGgpCi0gICAgfQotfQoraW1wb3J0IFBsYXRmb3JtU2VydmljZXMKIAogQGF2YWlsYWJsZShtYWNP
+          UyAxMiwgKikKIGV4dGVuc2lvbiBEb2N1bWVudENhbnZhc1Nlc3Npb24gewotICAgIHZhciBhY2Nlc3Np
+          YmlsaXR5VGV4dE1hcDogQWNjZXNzaWJpbGl0eVRleHRNYXAgeworICAgIHByaXZhdGUgdmFyIGFjY2Vz
+          c2liaWxpdHlUZXh0TWFwOiBBY2Nlc3NpYmlsaXR5VGV4dE1hcCB7CiAgICAgICAgIHJldHVybiBBY2Nl
+          c3NpYmlsaXR5VGV4dE1hcChyZWdpb25zOiBhbGxMZWFmUmVnaW9ucygpLm1hcCB7ICgkMC5nbG9iYWxT
+          dGFydCwgJDAubGF5b3V0LmF0dHJpYnV0ZWRTdHJpbmcuc3RyaW5nKSB9KQogICAgIH0KIApAQCAtODQs
+          NyArMTUsNyBAQCBleHRlbnNpb24gRG9jdW1lbnRDYW52YXNTZXNzaW9uIHsKICAgICAgICAgICAgICAg
+          ICAgICAgICAgICAgICAgICAgICAgICAgIHBsYWNlaG9sZGVyOiBwbGFjZWhvbGRlckRyYXdzKHZpc2li
+          bGU6IGJveGVzLmluZGljZXMsIGZvckFjY2Vzc2liaWxpdHk6IHRydWUpLmZpcnN0Py50ZXh0LAogICAg
+          ICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgdmFsdWU6IG1hcC50ZXh0LCBzZWxlY3Rp
+          b246IG1hcC5mbGF0UmFuZ2UoZm9yR2xvYmFsOiBzZWxGcm9tLCBzZWxUbyksCiAgICAgICAgICAgICAg
+          ICAgICAgICAgICAgICAgICAgICAgICAgICBzZWxlY3RlZFRleHQ6IHRleHQoaW5HbG9iYWxSYW5nZTog
+          c2VsRnJvbSwgc2VsVG8pLAotICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgbGlu
+          ZXM6IG1hcC5zZWdtZW50cy5pbmRpY2VzLm1hcChtYXAuZmxhdFJhbmdlKGZvckxpbmU6KSkpCisgICAg
+          ICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICBsaW5lczogbWFwLmxpbmVzKQogICAgIH0K
+          IAogICAgIGZ1bmMgc2V0QWNjZXNzaWJpbGl0eUxhYmVsKF8gbGFiZWw6IFN0cmluZz8pIHsgZXhwbGlj
+          aXRBY2Nlc3NpYmlsaXR5TGFiZWwgPSBsYWJlbCB9CkBAIC05NiwxMyArMjcsMTEgQEAgZXh0ZW5zaW9u
+          IERvY3VtZW50Q2FudmFzU2Vzc2lvbiB7CiAgICAgICAgIHNlbGVjdGVkR2xvYmFsUmFuZ2UgPSAobG8s
+          IGhpKQogICAgIH0KIAotICAgIGZ1bmMgYWNjZXNzaWJpbGl0eVJhbmdlKGF0IHBvaW50OiBOU1BvaW50
+          KSAtPiBOU1JhbmdlIHsKLSAgICAgICAgbGV0IG1hcCA9IGFjY2Vzc2liaWxpdHlUZXh0TWFwCi0gICAg
+          ICAgIGxldCBpbmRleCA9IG1hcC5mbGF0SW5kZXgoZm9yR2xvYmFsOiBjbG9zZXN0R2xvYmFsUG9zaXRp
+          b24odG86IHBvaW50KSkKLSAgICAgICAgcmV0dXJuIE5TUmFuZ2UobG9jYXRpb246IGluZGV4LCBsZW5n
+          dGg6IGluZGV4IDwgbWFwLmxlbmd0aCA/IDEgOiAwKQorICAgIGZ1bmMgYWNjZXNzaWJpbGl0eVJhbmdl
+          KGF0IHBvaW50OiBDR1BvaW50KSAtPiBOU1JhbmdlIHsKKyAgICAgICAgYWNjZXNzaWJpbGl0eVRleHRN
+          YXAuY2hhcmFjdGVyUmFuZ2UoZm9yR2xvYmFsOiBjbG9zZXN0R2xvYmFsUG9zaXRpb24odG86IHBvaW50
+          KSkKICAgICB9CiAKLSAgICBmdW5jIGFjY2Vzc2liaWxpdHlSZWN0KGZvciByYW5nZTogTlNSYW5nZSkg
+          LT4gTlNSZWN0IHsKKyAgICBmdW5jIGFjY2Vzc2liaWxpdHlSZWN0KGZvciByYW5nZTogTlNSYW5nZSkg
+          LT4gQ0dSZWN0IHsKICAgICAgICAgbGV0IG1hcCA9IGFjY2Vzc2liaWxpdHlUZXh0TWFwCiAgICAgICAg
+          IGxldCBsbyA9IG1hcC5nbG9iYWxJbmRleChmb3JGbGF0OiByYW5nZS5sb2NhdGlvbikKICAgICAgICAg
+          bGV0IGhpID0gbWFwLmdsb2JhbEluZGV4KGZvckZsYXQ6IHJhbmdlLmxvY2F0aW9uICsgcmFuZ2UubGVu
+          Z3RoKQpAQCAtMTExLDEwICs0MCwxMCBAQCBleHRlbnNpb24gRG9jdW1lbnRDYW52YXNTZXNzaW9uIHsK
+          ICAgICB9CiAKICAgICBmdW5jIHBvc3RBY2Nlc3NpYmlsaXR5U2VsZWN0aW9uQ2hhbmdlZCgpIHsKLSAg
+          ICAgICAgTlNBY2Nlc3NpYmlsaXR5LnBvc3QoZWxlbWVudDogdmlldywgbm90aWZpY2F0aW9uOiAuc2Vs
+          ZWN0ZWRUZXh0Q2hhbmdlZCkKKyAgICAgICAgUGxhdGZvcm0uY3VycmVudC5hY2Nlc3NpYmlsaXR5LnBv
+          c3QoLnNlbGVjdGVkVGV4dENoYW5nZWQsIGZvcjogdmlldykKICAgICB9CiAKICAgICBmdW5jIHBvc3RB
+          Y2Nlc3NpYmlsaXR5VmFsdWVDaGFuZ2VkKCkgewotICAgICAgICBOU0FjY2Vzc2liaWxpdHkucG9zdChl
+          bGVtZW50OiB2aWV3LCBub3RpZmljYXRpb246IC52YWx1ZUNoYW5nZWQpCisgICAgICAgIFBsYXRmb3Jt
+          LmN1cnJlbnQuYWNjZXNzaWJpbGl0eS5wb3N0KC52YWx1ZUNoYW5nZWQsIGZvcjogdmlldykKICAgICB9
+          CiB9CmRpZmYgLS1naXQgYS9wYWNrYWdlcy9SaWNoVGV4dEVkaXRvclZpZXdzL1Rlc3RzL0VkaXRvclRl
+          eHRHZW9tZXRyeVRlc3RzL0FjY2Vzc2liaWxpdHlUZXh0TWFwVGVzdHMuc3dpZnQgYi9wYWNrYWdlcy9S
+          aWNoVGV4dEVkaXRvclZpZXdzL1Rlc3RzL0VkaXRvclRleHRHZW9tZXRyeVRlc3RzL0FjY2Vzc2liaWxp
+          dHlUZXh0TWFwVGVzdHMuc3dpZnQKbmV3IGZpbGUgbW9kZSAxMDA2NDQKaW5kZXggMDAwMDAwMDAwMDAw
+          MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMC4uODRlNjcyYTMzNWU4ZTkwNzczNGI4YTU2ZDFkZjhm
+          ZjYwYmVhNThmZQotLS0gL2Rldi9udWxsCisrKyBiL3BhY2thZ2VzL1JpY2hUZXh0RWRpdG9yVmlld3Mv
+          VGVzdHMvRWRpdG9yVGV4dEdlb21ldHJ5VGVzdHMvQWNjZXNzaWJpbGl0eVRleHRNYXBUZXN0cy5zd2lm
+          dApAQCAtMCwwICsxLDI2IEBACitpbXBvcnQgRWRpdG9yVGV4dEdlb21ldHJ5CitpbXBvcnQgWENUZXN0
+          CisKK2ZpbmFsIGNsYXNzIEFjY2Vzc2liaWxpdHlUZXh0TWFwVGVzdHM6IFhDVGVzdENhc2UgeworICAg
+          IGZ1bmMgdGVzdEhpdFJldHVybnNXaG9sZUNoYXJhY3RlckF0RXZlcnlVVEYxNk9mZnNldCgpIHsKKyAg
+          ICAgICAgbGV0IG1hcCA9IEFjY2Vzc2liaWxpdHlUZXh0TWFwKHJlZ2lvbnM6IFsoOCwgIkHwn5iAZVx1
+          ezMwMX3wn5Gp4oCN8J+SuyIpXSkKKyAgICAgICAgZm9yIChsb2NhdGlvbiwgbGVuZ3RoKSBpbiBbKDAs
+          IDEpLCAoMSwgMiksICgzLCAyKSwgKDUsIDUpXSB7CisgICAgICAgICAgICBmb3IgaW5kZXggaW4gbG9j
+          YXRpb24uLjwobG9jYXRpb24gKyBsZW5ndGgpIHsKKyAgICAgICAgICAgICAgICBYQ1RBc3NlcnRFcXVh
+          bChtYXAuY2hhcmFjdGVyUmFuZ2UoZm9yR2xvYmFsOiA4ICsgaW5kZXgpLCBOU1JhbmdlKGxvY2F0aW9u
+          OiBsb2NhdGlvbiwgbGVuZ3RoOiBsZW5ndGgpKQorICAgICAgICAgICAgfQorICAgICAgICB9CisgICAg
+          ICAgIFhDVEFzc2VydEVxdWFsKG1hcC5jaGFyYWN0ZXJSYW5nZShmb3JHbG9iYWw6IDE4KSwgTlNSYW5n
+          ZShsb2NhdGlvbjogMTAsIGxlbmd0aDogMCkpCisgICAgfQorCisgICAgZnVuYyB0ZXN0UGFyYWdyYXBo
+          U2VwYXJhdG9yc0FuZFNlbGVjdGlvblVzZUZsYXRVVEYxNk9mZnNldHMoKSB7CisgICAgICAgIGxldCBt
+          YXAgPSBBY2Nlc3NpYmlsaXR5VGV4dE1hcChyZWdpb25zOiBbKDQsICLwn5iAIiksICgxMiwgIiIpLCAo
+          MTgsICJCIildKQorICAgICAgICBYQ1RBc3NlcnRFcXVhbChtYXAudGV4dCwgIvCfmIBcblxuQiIpCisg
+          ICAgICAgIFhDVEFzc2VydEVxdWFsKG1hcC5saW5lcywgW05TUmFuZ2UobG9jYXRpb246IDAsIGxlbmd0
+          aDogMiksIE5TUmFuZ2UobG9jYXRpb246IDMsIGxlbmd0aDogMCksIE5TUmFuZ2UobG9jYXRpb246IDQs
+          IGxlbmd0aDogMSldKQorICAgICAgICBYQ1RBc3NlcnRFcXVhbChtYXAuY2hhcmFjdGVyUmFuZ2UoZm9y
+          R2xvYmFsOiA2KSwgTlNSYW5nZShsb2NhdGlvbjogMiwgbGVuZ3RoOiAxKSkKKyAgICAgICAgWENUQXNz
+          ZXJ0RXF1YWwobWFwLmNoYXJhY3RlclJhbmdlKGZvckdsb2JhbDogMTIpLCBOU1JhbmdlKGxvY2F0aW9u
+          OiAzLCBsZW5ndGg6IDEpKQorICAgICAgICBYQ1RBc3NlcnRFcXVhbChtYXAuY2hhcmFjdGVyUmFuZ2Uo
+          Zm9yR2xvYmFsOiAxOCksIE5TUmFuZ2UobG9jYXRpb246IDQsIGxlbmd0aDogMSkpCisgICAgICAgIFhD
+          VEFzc2VydEVxdWFsKG1hcC5mbGF0UmFuZ2UoZm9yR2xvYmFsOiAxOSwgNSksIE5TUmFuZ2UobG9jYXRp
+          b246IDEsIGxlbmd0aDogNCkpCisgICAgICAgIFhDVEFzc2VydEVxdWFsKCgwLi4uNSkubWFwKG1hcC5n
+          bG9iYWxJbmRleChmb3JGbGF0OikpLCBbNCwgNSwgNiwgMTIsIDE4LCAxOV0pCisgICAgICAgIFhDVEFz
+          c2VydEVxdWFsKEFjY2Vzc2liaWxpdHlUZXh0TWFwKHJlZ2lvbnM6IFtdKS5jaGFyYWN0ZXJSYW5nZShm
+          b3JHbG9iYWw6IDApLCBOU1JhbmdlKGxvY2F0aW9uOiAwLCBsZW5ndGg6IDApKQorICAgIH0KK30KZGlm
+          ZiAtLWdpdCBhL3BhY2thZ2VzL1JpY2hUZXh0RWRpdG9yVmlld3MvVGVzdHMvUmljaFRleHRFZGl0b3JW
+          aWV3c1Rlc3RzL0NhbnZhc0FjY2Vzc2liaWxpdHlIaXRUZXN0cy5zd2lmdCBiL3BhY2thZ2VzL1JpY2hU
+          ZXh0RWRpdG9yVmlld3MvVGVzdHMvUmljaFRleHRFZGl0b3JWaWV3c1Rlc3RzL0NhbnZhc0FjY2Vzc2li
+          aWxpdHlIaXRUZXN0cy5zd2lmdApuZXcgZmlsZSBtb2RlIDEwMDY0NAppbmRleCAwMDAwMDAwMDAwMDAw
+          MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwLi45YzgzN2Y4NzI1YjEzZDgwZDUwMjM2Y2YyY2RlMDRm
+          YjE5MTQyY2ZlCi0tLSAvZGV2L251bGwKKysrIGIvcGFja2FnZXMvUmljaFRleHRFZGl0b3JWaWV3cy9U
+          ZXN0cy9SaWNoVGV4dEVkaXRvclZpZXdzVGVzdHMvQ2FudmFzQWNjZXNzaWJpbGl0eUhpdFRlc3RzLnN3
+          aWZ0CkBAIC0wLDAgKzEsMTggQEAKK2ltcG9ydCBSaWNoVGV4dEVkaXRvckNvcmUKK0B0ZXN0YWJsZSBp
+          bXBvcnQgUmljaFRleHRFZGl0b3JWaWV3cworaW1wb3J0IFhDVGVzdAorCitAYXZhaWxhYmxlKG1hY09T
+          IDEyLCAqKQorZmluYWwgY2xhc3MgQ2FudmFzQWNjZXNzaWJpbGl0eUhpdFRlc3RzOiBBcHBLaXRUZXN0
+          Q2FzZSB7CisgICAgZnVuYyB0ZXN0U2NyZWVuUG9pbnRSZWFkc1RoZVdob2xlRW1vamkoKSB7CisgICAg
+          ICAgIGxldCAoY2FudmFzLCB3aW5kb3cpID0gaG9zdChbUGFyYWdyYXBoQmxvY2soaWQ6IEJsb2NrSUQo
+          InAiKSwgcnVuczogW1RleHRSdW4odGV4dDogIvCfmIBhIildKV0pCisgICAgICAgIHdpdGhFeHRlbmRl
+          ZExpZmV0aW1lKHdpbmRvdykgeworICAgICAgICAgICAgbGV0IGV4cGVjdGVkID0gTlNSYW5nZShsb2Nh
+          dGlvbjogMCwgbGVuZ3RoOiAyKQorICAgICAgICAgICAgbGV0IGJvdW5kcyA9IGNhbnZhcy52aWV3LmFj
+          Y2Vzc2liaWxpdHlGcmFtZShmb3I6IGV4cGVjdGVkKQorICAgICAgICAgICAgWENUQXNzZXJ0RmFsc2Uo
+          Ym91bmRzLmlzRW1wdHkpCisgICAgICAgICAgICBsZXQgaGl0ID0gY2FudmFzLnZpZXcuYWNjZXNzaWJp
+          bGl0eVJhbmdlKGZvcjogQ0dQb2ludCh4OiBib3VuZHMubWluWCArIDAuMSwgeTogYm91bmRzLm1pZFkp
+          KQorICAgICAgICAgICAgWENUQXNzZXJ0RXF1YWwoaGl0LCBleHBlY3RlZCkKKyAgICAgICAgICAgIFhD
+          VEFzc2VydEVxdWFsKGNhbnZhcy52aWV3LmFjY2Vzc2liaWxpdHlTdHJpbmcoZm9yOiBoaXQpLCAi8J+Y
+          gCIpCisgICAgICAgIH0KKyAgICB9Cit9CmRpZmYgLS1naXQgYS90b29scy9saW50LXBvcnRhYmxlLmJh
+          c2VsaW5lLmpzb24gYi90b29scy9saW50LXBvcnRhYmxlLmJhc2VsaW5lLmpzb24KaW5kZXggYzEyYzI1
+          MWM1ODk1OGFiNzBhMmY5YzYwYTc0M2Q0NDBmMGRiNDcxMS4uNTI1Mzg1MmM2ZDY1MTZmN2NiZmMwNGZm
+          ODc3MWYwMTMxOTNlNTZlZiAxMDA2NDQKLS0tIGEvdG9vbHMvbGludC1wb3J0YWJsZS5iYXNlbGluZS5q
+          c29uCisrKyBiL3Rvb2xzL2xpbnQtcG9ydGFibGUuYmFzZWxpbmUuanNvbgpAQCAtMSw1ICsxLDUgQEAK
+          IHsKLSAgInRvdGFsIjogMTE3LAorICAidG90YWwiOiAxMTYsCiAgICJwYWNrYWdlcyI6IHsKICAgICAi
+          QUlBc3Npc3RhbnRVSSI6IDMsCiAgICAgIkF1dGhVSSI6IDIsCkBAIC0yMSw3ICsyMSw3IEBACiAgICAg
+          Ik1vZGVsUHJldmlld1VJIjogMSwKICAgICAiTmV1cmFsQWN0aXZpdHlWaWV3cyI6IDMsCiAgICAgIlFy
+          U3R1ZGlvVUkiOiA4LAotICAgICJSaWNoVGV4dEVkaXRvclZpZXdzIjogMzIsCisgICAgIlJpY2hUZXh0
+          RWRpdG9yVmlld3MiOiAzMSwKICAgICAiU3Rvcmllc1VJIjogMiwKICAgICAiVGVsZWdyYW1YUEMiOiAx
+          LAogICAgICJXZWJBcHBVSSI6IDgsCkBAIC0xMDIsNyArMTAyLDYgQEAKICAgICAicGFja2FnZXMvUmlj
+          aFRleHRFZGl0b3JWaWV3cy9Tb3VyY2VzL1JpY2hUZXh0RWRpdG9yVmlld3MvQ2FudmFzL0NhbnZhc01l
+          ZGlhU2VsZWN0aW9uU3VyZmFjZS5zd2lmdCI6IFsiQXBwS2l0Il0sCiAgICAgInBhY2thZ2VzL1JpY2hU
+          ZXh0RWRpdG9yVmlld3MvU291cmNlcy9SaWNoVGV4dEVkaXRvclZpZXdzL0NhbnZhcy9Db2RlQmxvY2tC
+          b3guc3dpZnQiOiBbIkFwcEtpdCJdLAogICAgICJwYWNrYWdlcy9SaWNoVGV4dEVkaXRvclZpZXdzL1Nv
+          dXJjZXMvUmljaFRleHRFZGl0b3JWaWV3cy9DYW52YXMvRG9jdW1lbnRCbG9ja0JhY2tncm91bmRJbmsu
+          c3dpZnQiOiBbIkFwcEtpdCJdLAotICAgICJwYWNrYWdlcy9SaWNoVGV4dEVkaXRvclZpZXdzL1NvdXJj
+          ZXMvUmljaFRleHRFZGl0b3JWaWV3cy9DYW52YXMvRG9jdW1lbnRDYW52YXNWaWV3K0FjY2Vzc2liaWxp
+          dHkuc3dpZnQiOiBbIkFwcEtpdCJdLAogICAgICJwYWNrYWdlcy9SaWNoVGV4dEVkaXRvclZpZXdzL1Nv
+          dXJjZXMvUmljaFRleHRFZGl0b3JWaWV3cy9DYW52YXMvRG9jdW1lbnRDYW52YXNWaWV3K0J1dHRvbnMu
+          c3dpZnQiOiBbIkFwcEtpdCJdLAogICAgICJwYWNrYWdlcy9SaWNoVGV4dEVkaXRvclZpZXdzL1NvdXJj
+          ZXMvUmljaFRleHRFZGl0b3JWaWV3cy9DYW52YXMvRG9jdW1lbnRDYW52YXNWaWV3K0NoYXJhY3RlckZv
+          cm1hdC5zd2lmdCI6IFsiQXBwS2l0Il0sCiAgICAgInBhY2thZ2VzL1JpY2hUZXh0RWRpdG9yVmlld3Mv
+          U291cmNlcy9SaWNoVGV4dEVkaXRvclZpZXdzL0NhbnZhcy9Eb2N1bWVudENhbnZhc1ZpZXcrRGVjb3Jh
+          dGlvbnMuc3dpZnQiOiBbIkFwcEtpdCJdLAo=
+          R1_PATCH_B64
+          echo "$PATCH_HASH  canvas.patch" | shasum -a 256 -c -
+          public_checkout() {
+            local dir="$1" repo="$2" rev="$3"; shift 3
+            mkdir -p "$dir"
+            git init -q "$dir"
+            git -C "$dir" remote add origin "https://github.com/TelegramMessenger/$repo.git"
+            git -C "$dir" -c protocol.version=2 fetch -q --no-tags --depth=1 --filter=blob:none origin "$rev"
+            if [[ $# -gt 0 ]]; then git -C "$dir" sparse-checkout set --no-cone "$@"; fi
+            git -C "$dir" checkout -q --detach FETCH_HEAD
+            test "$(git -C "$dir" rev-parse HEAD)" = "$rev"
+          }
+          public_checkout sample telegram-macos "$BASE" '/packages/RichTextEditorViews/' '/packages/PlatformMac/' '/packages/PlatformServices/' '/packages/TelegramTheme/' '/packages/LoomTelegram/' '/packages/SwiftMath/' '/packages/BoundedInflate/' '/packages/PlatformIsolation/' '/packages/Strings/' '/tools/lint-portable.baseline.json'
+          cd sample
+          test "$(git ls-tree HEAD packages/Loom | awk '{print $3}')" = "$LOOM"
+          test "$(git ls-tree HEAD submodules/telegram-ios | awk '{print $3}')" = edcf15188e249e0521697924ab987a5a30619e46
+          echo "PUBLIC MIRROR: using Telegram-iOS $IOS instead of private iOS gitlink edcf15188e249e0521697924ab987a5a30619e46. Not an exact full application build."
+          public_checkout packages/Loom Loom "$LOOM"
+          public_checkout submodules/telegram-ios Telegram-iOS "$IOS" '/submodules/TelegramUI/Components/RichTextEditor/' '/submodules/MosaicLayout/'
+          test -f submodules/telegram-ios/submodules/TelegramUI/Components/RichTextEditor/Package.swift
+          test -f submodules/telegram-ios/submodules/MosaicLayout/Package.swift
+          test "$(git hash-object packages/RichTextEditorViews/Package.swift)" = 71804c2bddbea6de0d3decec268269e7196eb114
+          test "$(git hash-object packages/TelegramTheme/Package.swift)" = c6e9217567262bd9cebc56f7e0cc219cbf5a1c25
+          git apply --check ../canvas.patch
+          git apply --include="$TEST" ../canvas.patch
+          test "$(git hash-object "$TEST")" = 9c837f8725b13d80d50236cf2cde04fb19142cfe
+          test ! -f packages/RichTextEditorViews/Sources/EditorTextGeometry/AccessibilityTextMap.swift
+          test "$(git hash-object packages/RichTextEditorViews/Sources/RichTextEditorViews/Canvas/DocumentCanvasView+Accessibility.swift)" = 5a1b61e269fea7930705894026f499306fdf7817
+      - name: Stage only the exact existing ThemeInk product, target and compiler plugin
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/sample"
+          python3 -I - <<'PY'
+          from pathlib import Path
+          p = Path("packages/TelegramTheme/Package.swift")
+          old = p.read_text()
+          target = old[old.index('        .target(\n            name: "ThemeInk",'):old.index('        .target(\n            name: "TelegramTheme",')]
+          product = next(line for line in old.splitlines() if '.library(name: "ThemeInk"' in line)
+          dep = [line for line in old.splitlines() if '.package(name: "Loom",' in line or '.package(name: "LoomTelegram",' in line]
+          assert len(dep) == 2 and target.count(".target(") == 1 and 'name: "LoomScreensPlugin"' in target
+          header = old[old.index("let package = Package("):old.index("    products: [")]
+          p.write_text(old.splitlines()[0] + "\nimport PackageDescription\n" + header +
+                       "    products: [\n" + product + "\n    ],\n    dependencies: [\n" + "\n".join(dep) +
+                       "\n    ],\n    targets: [\n" + target + "    ]\n)\n")
+          PY
+          git diff -- packages/TelegramTheme/Package.swift
+          test "$(git hash-object packages/RichTextEditorViews/Package.swift)" = 71804c2bddbea6de0d3decec268269e7196eb114
+          test "$(git hash-object packages/TelegramTheme/Sources/ThemeInk/ThemeInk.swift)" = 5b14fa4ee91abf814c618382f67c2b8dcf660d27
+          df -h .
+          test "$(df -Pk . | awk 'END{ print $4 }')" -ge 8388608
+      - name: Require native application-level red then green at the same mounted window point
+        shell: bash
+        timeout-minutes: 75
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/sample"
+          unset LOOM_PORTABLE
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=protocol.allow GIT_CONFIG_VALUE_0=never
+          python3 -I -u - <<'PY'
+          import os, pathlib, re, shutil, signal, subprocess, sys, time
+          import xml.etree.ElementTree as ET
+          tmp = pathlib.Path(os.environ["RUNNER_TEMP"])
+          test = os.environ["TEST"]
+          wanted = "testScreenPointReadsTheWholeEmoji"
+          result = tmp / "native-ax"; result.mkdir()
+          def baseline_red(detail):
+              if re.search(r'crash(?:ed)?|SIG(?:ABRT|KILL|SEGV|ILL|TERM|BUS|TRAP)|fatal error|timed?\s*out|timeout|uncaught exception|unexpected signal|segmentation fault', detail, re.I):
+                  return False
+              got = []
+              for line in detail.splitlines():
+                  if not re.search(r'\berror\s*:|\bXCTAssert\w* failed\b|\bXCTFail\b|\.swift:\d+(?::\d+)?\s*:', line, re.I): continue
+                  d = re.fullmatch(r'\s*(?:[^\n]*[/\\])?CanvasAccessibilityHitTests\.swift:(14|15)(?::\d+)?\s*:\s*error:\s*(?:[^\n]*?\s:\s*)?XCTAssertEqual failed:\s*(.*?)\s*(?:-\s*)?', line)
+                  if not d: return False
+                  n, msg = d.groups()
+                  if n == '14':
+                      expr = r'\(\x22\{0,\s*1\}\x22\) is not equal to \(\x22\{0,\s*2\}\x22\)'
+                  else:
+                      expr = r'\(\x22(?:�|Optional\(\x22�\x22\)|nil)\x22\) is not equal to \(\x22(?:😀|Optional\(\x22😀\x22\))\x22\)'
+                  if not re.fullmatch(expr, msg.strip()): return False
+                  got.append(n)
+              return got in (['14'], ['14', '15']) and bool(re.search(rf'Executed 1 tests?, with {len(got)} failures? \(0 unexpected\)', detail))
+          def check_baseline_guard():
+              src = '/sample/Tests/CanvasAccessibilityHitTests.swift:'
+              prefix = ': error: -[RichTextEditorViewsTests.CanvasAccessibilityHitTests testScreenPointReadsTheWholeEmoji] : '
+              l14 = src + '14' + prefix + 'XCTAssertEqual failed: ("{0, 1}") is not equal to ("{0, 2}") - '
+              l15 = src + '15' + prefix + 'XCTAssertEqual failed: ("Optional("�")") is not equal to ("Optional("😀")") - '
+              def report(*lines):
+                  return '\n'.join(lines) + f'\nExecuted 1 test, with {len(lines)} failures (0 unexpected)'
+              assert baseline_red(report(l14)) and baseline_red(report(l14,l15))
+              for bad in [report(l15),report(l14[::-1]),report(l14.replace('{0, 1}', '{0, 2}').replace('to ("{0, 2}', 'to ("{0, 1}')),
+                          report(l14.replace(' equal to ', ' equal\n to ')),report(l14.replace('14:', '12:')),
+                          report(l14,src+'12'+prefix+'XCTAssertFalse failed'),report(l14,l15.replace('�','unrelated')),
+                          report(l14,l14), report(l14,'error: unexpected compiler failure'), report(l14)+'\nExited with signal SIGABRT',
+                          report(l14).replace('0 unexpected','1 unexpected'), report(l14).replace('Executed 1 test','Executed 0 tests'),
+                          report(l14.replace('CanvasAccessibilityHitTests.swift','UnrelatedTests.swift')),
+                          'generic failure {0, 1} {0, 2}']:
+                  assert not baseline_red(bad), bad
+          check_baseline_guard()
+          def run(which, pattern, seconds):
+              xml = result / (which + ".xml")
+              args = ["swift", "test", "--package-path", "packages/RichTextEditorViews",
+                      "--scratch-path", str(tmp / "canvas-spm"), "--jobs", "2",
+                      "--parallel", "--num-workers", "1", "--disable-swift-testing",
+                      "--xunit-output", str(xml), "--experimental-xunit-message-failure", "--filter", pattern]
+              print("Native XCTest command:", *args, flush=True)
+              start = time.monotonic()
+              p = subprocess.Popen(args, start_new_session=True)
+              try:
+                  while p.poll() is None:
+                      if time.monotonic() - start > seconds or shutil.disk_usage(tmp).free < (2 << 30):
+                          raise RuntimeError(f"{which}: resources exhausted, NOT VERIFIED")
+                      time.sleep(4)
+              finally:
+                  if p.poll() is None:
+                      os.killpg(p.pid, signal.SIGTERM)
+                      try: p.wait(timeout=8)
+                      except subprocess.TimeoutExpired: os.killpg(p.pid, signal.SIGKILL); p.wait()
+              if not xml.is_file(): raise RuntimeError(f"{which}: no independent XCTest report, NOT VERIFIED")
+              print(xml.read_text(), flush=True)
+              rows = list(ET.parse(xml).iter("testcase"))
+              def name(row):
+                  m = re.search(r'(test[A-Za-z0-9_]+)(?:\(\)|\])?$', row.get("name", ""))
+                  return m.group(1) if m else ""
+              if which == "base":
+                  assert p.returncode == 1 and len(rows) == 1 and name(rows[0]) == wanted
+                  row = rows[0]
+                  assert "CanvasAccessibilityHitTests" in (row.get("classname", "") + row.get("name", ""))
+                  assert row.find("error") is None and row.find("skipped") is None
+                  failures = row.findall("failure")
+                  assert len(failures) == 1
+                  detail = failures[0].get("message", "") + "\n" + "".join(failures[0].itertext())
+                  assert baseline_red(detail), "Wrong or ambiguous native XCTest failure; baseline NOT VERIFIED"
+                  print("RED VERIFIED: native AX screen-point returned one UTF-16 unit, expected two")
+                  return
+              expected = {wanted, "testCanvasIsATextAreaWithTheDocumentText", "testSelectionMapsBetweenFlatTextAndDocumentPositions",
+                          "testLinesFollowParagraphs", "testTypingUpdatesTheValue", "testCanvasHasNoParentOutsideAWindow"}
+              assert p.returncode == 0 and len(rows) == len(expected) and {name(row) for row in rows} == expected
+              assert all(not any(row.find(t) is not None for t in ("error", "failure", "skipped")) for row in rows)
+              print("GREEN VERIFIED: mounted editor AX hit + five existing native accessibility tests passed; not live VoiceOver or full app.")
+          run("base", "CanvasAccessibilityHitTests.testScreenPointReadsTheWholeEmoji", 3150)
+          subprocess.run(["git", "apply", "--exclude=" + test, "--check", "../canvas.patch"], check=True)
+          subprocess.run(["git", "apply", "--exclude=" + test, "../canvas.patch"], check=True)
+          for path, want in {
+              "packages/PlatformMac/Sources/PlatformMac/MacAccessibility.swift": "b260be7d30e106b5bff20adedb308052fe8d3e39",
+              "packages/PlatformServices/Sources/PlatformServices/PlatformWorkspace.swift": "50aac4408cad19626296bbfde5c973c1c0e8b585",
+              "packages/RichTextEditorViews/Sources/RichTextEditorViews/Canvas/DocumentCanvasView+Accessibility.swift": "86f7d88cf4b0263ae70658366f0a67939bd1c487",
+              "packages/RichTextEditorViews/Sources/EditorTextGeometry/AccessibilityTextMap.swift": "a5a0bb1a42c3ca6b9ebf0bf92c5f7380074d8929",
+              test: "9c837f8725b13d80d50236cf2cde04fb19142cfe",
+          }.items(): assert subprocess.check_output(["git", "hash-object", path], text=True).strip() == want
+          run("candidate", "CanvasAccessibility", 1100)
+          PY
