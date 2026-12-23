@@ -1,0 +1,99 @@
+name: YMI | signed plural rules (fork QA)
+on:
+  push:
+    branches: [ci/ymi-number-plurals]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      SWIFT_IMAGE: swift:6.4.4-noble@sha256:bebbd782deedca01bba833c13bc9c59fdedfe021d6ef297d257e2ea316998a64
+    steps:
+      - name: Fetch only the proposed patch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: submission
+          fetch-depth: 1
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: /.github/ci/number-plurals-r2.patch
+      - name: Fetch the unmodified upstream package at the reviewed revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: TelegramMessenger/telegram-macos
+          ref: 10db7c7c12ebea747e3c111b879e83f7807eeb98
+          path: upstream
+          fetch-depth: 1
+          persist-credentials: false
+          sparse-checkout: packages/NumberPluralization
+      - name: Verify the regression on the original code, then run all package tests
+        working-directory: upstream
+        shell: bash
+        run: |
+          set -euo pipefail
+          patch="$GITHUB_WORKSPACE/submission/.github/ci/number-plurals-r2.patch"
+          package=packages/NumberPluralization
+          src="$package/Sources/PluralizationRules/NumberPluralizationForm.c"
+          testfile="$package/Tests/NumberPluralizationTests/NumberPluralizationTests.swift"
+          method=testIcelandicAndMacedonianIntegerForms
+          test "$(git rev-parse HEAD)" = 10db7c7c12ebea747e3c111b879e83f7807eeb98
+          printf '%s  %s\n' c9da004fb88d578cc2801beb64f4e0075876b35f57bc403509ff8424914d50be "$patch" | sha256sum --check
+          reports="$RUNNER_TEMP/number-plurals-reports"
+          mkdir "$reports"
+          docker pull --quiet "$SWIFT_IMAGE"
+          swift_checked() {
+            docker run --rm --network none --user "$(id -u):$(id -g)" --env HOME=/tmp \
+              --volume "$PWD:/work" --volume "$reports:/reports" --workdir /work "$SWIFT_IMAGE" swift "$@"
+          }
+          check_report() {
+            python3 - "$1" "$2" <<'PY_XUNIT'
+          import re, sys
+          import xml.etree.ElementTree as ET
+
+          mode, path = sys.argv[1:]
+          def require(condition, reason):
+              if not condition:
+                  raise SystemExit(f"{mode}: {reason}")
+          root = ET.parse(path).getroot()
+          suite_nodes = root.findall("testsuite")
+          require(root.tag == "testsuites" and len(suite_nodes) == 1, "unexpected XML suite layout")
+          suite = suite_nodes[0]
+          cases = suite.findall("testcase")
+          focus = "testIcelandicAndMacedonianIntegerForms"
+          expect = {focus} if mode == "red" else {focus, "testKnownPluralRules", "testLanguageCode"}
+          require(mode in {"red", "green"}, "invalid mode")
+          names = [case.get("name", "").removesuffix("()") for case in cases]
+          require(set(names) == expect and len(names) == len(expect), f"unexpected testcases: {names}")
+          require(suite.get("tests") == str(len(cases)) and suite.get("errors") == "0", "test count or errors")
+          require(all(case.get("classname", "").split(".")[-1] == "NumberPluralizationTests" for case in cases), "unexpected test class")
+          require(root.find(".//error") is None and root.find(".//skipped") is None, "test errored or skipped")
+          failures = list(root.iter("failure"))
+          if mode == "green":
+              require(suite.get("failures") == "0" and not failures, "a test failed")
+          else:
+              require(suite.get("failures") == "1" and len(failures) == 1 and cases[0].find("failure") is failures[0], "expected exactly the regression to fail")
+              reason = failures[0].get("message", "")
+              pattern = re.compile(r"NumberPluralizationTests\.swift:\d+: error: (?:\w+\.)*NumberPluralizationTests\." + re.escape(focus)
+                                   + r'(?:\(\))? : XCTAssertEqual failed: \("[^"\r\n]*"\) is not equal to \("[^"\r\n]*"\) - (is 21|mk 111)\Z')
+              witnessed = {match[1] for line in reason.splitlines() if (match := pattern.search(line.rstrip()))}
+              require(witnessed == {"is 21", "mk 111"}, "missing exact XCTest assertion for is 21 or mk 111")
+              require(not any(t in reason.lower() for t in ("fatal error", "unexpected signal", "signal code")), "crash instead of an ordinary failing test")
+          PY_XUNIT
+          }
+          swift_checked --version
+          git apply --check "$patch"
+          git apply --include="$testfile" "$patch"
+          if swift_checked test --parallel --num-workers 1 --configuration debug --package-path "$package" --filter "$method" --experimental-xunit-message-failure --xunit-output /reports/original.xml; then
+            echo "Original C unexpectedly passed the regression" >&2
+            exit 1
+          fi
+          check_report red "$reports/original.xml"
+          git apply --include="$src" "$patch"
+          git apply --reverse --check "$patch"
+          printf '%s  %s\n' 4b73567ac6171d14fc880c9d0bc7fe0b2bbd8279e374eaff324a9c469c7f6915 "$src" 529e78808f2010ff385dcc3367d4c651f5eb27e01625acde72ba3659cabd80b6 "$testfile" | sha256sum --check
+          for configuration in debug release; do
+            swift_checked test --parallel --num-workers 1 --configuration "$configuration" --package-path "$package" --xunit-output "/reports/fixed-$configuration.xml"
+            check_report green "$reports/fixed-$configuration.xml"
+          done
