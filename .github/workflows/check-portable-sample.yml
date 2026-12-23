@@ -1,0 +1,206 @@
+name: YMI | Portable Telegram Linux sample
+on:
+  push:
+    branches: [ci/ymi-portable-sample-0b11a9a]
+permissions: {}
+concurrency:
+  group: ymi-portable-sample-0b11a9a
+  cancel-in-progress: false
+jobs:
+  sample:
+    if: github.repository == 'ymiletsgo-design/telegram-macos'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      APP: 0b11a9aec9e083a902b6ad30ff29d9c1676907eb
+      IOS: 9dc6a9106a16162e6935e90f8ee39864e4bfd2b1
+      LOOM: 0cd26807e6b87d1a47c4931e6cbd54a7d31ec777
+      RUST: 1.96.1
+      SWIFT: swift:6.4.4-noble@sha256:bebbd782deedca01bba833c13bc9c59fdedfe021d6ef297d257e2ea316998a64
+    steps:
+      - name: Check capacity and fetch exact public inputs anonymously
+        shell: bash
+        run: |
+          set -euo pipefail
+          df -h "$RUNNER_TEMP"
+          available=$(df -PB1 "$RUNNER_TEMP" | awk 'NR==2 {print $4}')
+          (( available >= 70*1024*1024*1024 )) || { echo "Less than the 70 GiB attempt budget; not starting"; exit 1; }
+          mem_kib=$(awk '/^MemTotal:/ {print $2}' /proc/meminfo)
+          (( mem_kib >= 13*1024*1024 )) || { echo "Less than 13 GiB RAM; not starting"; exit 1; }
+          q="$RUNNER_TEMP/portable"
+          mkdir -p "$q/home" "$q/evidence" "$q/image"
+          cd "$q"
+          export GIT_TERMINAL_PROMPT=0
+          git init -q app
+          git -C app fetch --depth=1 --no-tags https://github.com/TelegramMessenger/telegram-macos.git "$APP"
+          git -C app checkout -q --detach FETCH_HEAD
+          test "$(git -C app rev-parse HEAD)" = "$APP"
+          git -C app config submodule.packages/Loom.url https://github.com/TelegramMessenger/Loom.git
+          git -C app submodule update --init --filter=blob:none -- packages/Loom
+          test "$(git -C app/packages/Loom rev-parse HEAD)" = "$(git -C app rev-parse HEAD:packages/Loom)"
+          git -C app/packages/Loom fetch --no-tags origin "$LOOM"
+          git -C app/packages/Loom cat-file -e "$LOOM^{commit}"
+          grep -Fx "LOOM_COMMIT = \"$LOOM\"" app/tools/portable-client/stage.py
+          git clone --quiet --filter=blob:none --single-branch --branch loom-macos-pin --no-checkout https://github.com/TelegramMessenger/Telegram-iOS.git app/submodules/telegram-ios
+          ios=app/submodules/telegram-ios
+          git -C "$ios" checkout -q --detach "$IOS"
+          test "$(git -C "$ios" rev-parse HEAD)" = "$IOS"
+          git -C "$ios" rev-parse --verify '52a7bbfe55^{commit}'
+          git -C "$ios" submodule update --init --filter=blob:none -- third-party/mtproto-engine third-party/libvpx/libvpx
+          for p in third-party/mtproto-engine third-party/libvpx/libvpx; do
+            want=$(git -C "$ios" rev-parse "HEAD:$p")
+            test "$(git -C "$ios/$p" rev-parse HEAD)" = "$want"
+            printf '%s %s\n' "$p" "$want"
+          done
+          rustup toolchain install "$RUST" --profile minimal --no-self-update
+          rustroot=$(RUSTUP_TOOLCHAIN="$RUST" rustc --print sysroot)
+          "$rustroot/bin/rustc" --version | grep -F "rustc $RUST "
+          echo "RUSTROOT=$rustroot" >> "$GITHUB_ENV"
+          git -C app/packages/Loom archive "$LOOM" -- Sources Devkit > "$q/loom-pinned.tar"
+          mkdir -p "$q/stage/cache/loom-$LOOM"
+          tar -xf "$q/loom-pinned.tar" -C "$q/stage/cache/loom-$LOOM"
+          rm -- "$q/loom-pinned.tar"
+          git -C "$ios" archive '52a7bbfe55^' -- build-system/SwiftTL submodules/TelegramApi/Sources/DeserializeFunctionResponse.swift > "$q/generator.tar"
+          mkdir "$q/stage/cache/generator"
+          tar -xf "$q/generator.tar" -C "$q/stage/cache/generator"
+          rm -- "$q/generator.tar"
+      - name: Prepare disposable toolchain from official immutable inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/portable/image"
+          cat >Dockerfile <<'IMAGE'
+          ARG SWIFT
+          FROM ${SWIFT}
+          RUN printf '%s\n' 'deb [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] https://snapshot.ubuntu.com/ubuntu/20261222T000000Z/ noble main universe' 'deb [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] https://snapshot.ubuntu.com/ubuntu/20261222T000000Z/ noble-updates main universe' 'deb [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] https://snapshot.ubuntu.com/ubuntu/20261222T000000Z/ noble-security main universe' > /tmp/qa-snapshot.list && apt-get -o Dir::Etc::sourcelist=/tmp/qa-snapshot.list -o Dir::Etc::sourceparts=- update && DEBIAN_FRONTEND=noninteractive apt-get -o Dir::Etc::sourcelist=/tmp/qa-snapshot.list -o Dir::Etc::sourceparts=- install -y --no-install-recommends git python3 build-essential pkg-config cmake ninja-build clang libclang-dev libssl-dev libsqlite3-dev libasound2-dev libfontconfig1-dev libwayland-dev libx11-xcb-dev libxcb-randr0-dev libxcb-xfixes0-dev libxkbcommon-dev libxkbcommon-x11-dev libvulkan-dev mesa-vulkan-drivers vulkan-tools xvfb xauth x11-xkb-utils xdotool x11-utils x11-apps imagemagick fonts-dejavu-core ca-certificates
+          IMAGE
+          docker build --pull --build-arg "SWIFT=$SWIFT" -t ymi-portable-sample .
+      - name: Stage public sample and prefetch locked build inputs
+        timeout-minutes: 45
+        shell: bash
+        run: |
+          set -euo pipefail
+          q="$RUNNER_TEMP/portable"
+          mkdir -p "$q/cargo" "$q/run"
+          docker run --rm -i --cap-drop ALL --security-opt=no-new-privileges --cpus=3 --memory=12g \
+            -u "$(id -u):$(id -g)" -v "$q/app:/src:ro" -v "$q/stage:/stage" -v "$q/home:/home/sample" \
+            -v "$q/cargo:/cargo" -v "$RUSTROOT:/rust:ro" -e HOME=/home/sample -e CARGO_HOME=/cargo \
+            --workdir /src ymi-portable-sample bash -seuo pipefail <<'STAGE'
+          export PATH="/rust/bin:$PATH"
+          swift --version
+          rustc --version
+          python3 -B tools/portable-client/stage.py /stage
+          grep -Fqx '    static let hash = ""' /stage/tree/Sources/ClientSession/ClientCredentials.swift || { echo "Sample-only build required"; exit 1; }
+          cd /stage/tree
+          for crate in native host/media playback host/gpui; do
+            test -s "$crate/Cargo.lock"
+            cargo fetch --locked --target x86_64-unknown-linux-gnu --manifest-path "$crate/Cargo.toml"
+          done
+          STAGE
+      - name: Build offline and verify both capture modes including a mapped X11 window
+        shell: bash
+        run: |
+          set -euo pipefail
+          q="$RUNNER_TEMP/portable"
+          df -h "$q"
+          available=$(df -PB1 "$q" | awk 'NR==2 {print $4}')
+          mem_kib=$(awk '/^MemTotal:/ {print $2}' /proc/meminfo)
+          (( available >= 42*1024*1024*1024 && mem_kib >= 13*1024*1024 )) || { echo "Post-staging budget below 42 GiB disk / 13 GiB RAM; no build"; exit 1; }
+          container="ymi-sample-${GITHUB_RUN_ID}"
+          monitor() {
+            while sleep 20; do
+              available=$(df -PB1 "$q" | awk 'NR==2 {print $4}')
+              if (( available < 5*1024*1024*1024 )); then
+                echo "Less than 5 GiB remains; stopping the isolated job"
+                docker kill "$container" || true
+                return
+              fi
+            done
+          }
+          monitor & monitor_pid=$!
+          trap 'kill "$monitor_pid" 2>/dev/null || true' EXIT
+          docker run --rm -i --name "$container" --network none --read-only --cap-drop ALL --security-opt=no-new-privileges \
+            --tmpfs /tmp:rw,exec,nosuid,size=3g --shm-size=256m --cpus=3 --memory=12g -u "$(id -u):$(id -g)" \
+            -v "$q/stage:/stage" -v "$q/home:/home/sample" -v "$q/cargo:/cargo" -v "$q/run:/run/sample" \
+            -v "$q/evidence:/evidence" -v "$RUSTROOT:/rust:ro" -e HOME=/home/sample -e CARGO_HOME=/cargo \
+            -e CARGO_NET_OFFLINE=true -e CARGO_BUILD_JOBS=3 -e LIBGL_ALWAYS_SOFTWARE=1 \
+            --workdir /stage/tree ymi-portable-sample bash -seuo pipefail <<'OFFLINE'
+          export PATH="/rust/bin:$PATH"
+          export XDG_RUNTIME_DIR=/run/sample/xdg
+          mkdir -m 700 "$XDG_RUNTIME_DIR"
+          driver=$(find /usr/share/vulkan/icd.d -type f -name 'lvp*.json' -print -quit)
+          test -f "$driver"
+          export VK_DRIVER_FILES="$driver"
+          xvfb-run -a -s '-screen 0 1280x800x24' python3 -B package.py /run/sample/Telegram-linux-x64 --smoke
+          mkdir /run/sample/unpacked
+          tar --no-same-owner -xzf /run/sample/Telegram-linux-x64.tar.gz -C /run/sample/unpacked
+          export PROGRAM=/run/sample/unpacked/Telegram-linux-x64/Telegram
+          cat >/run/sample/validate-frame.py <<'PIXELS'
+          from pathlib import Path
+          import sys
+          sys.path.insert(0, '/stage/tree')
+          from package import picture
+          width, height, colors = picture(Path(sys.argv[1]).read_bytes())
+          if len(sys.argv) > 2 and (width, height) != (int(sys.argv[2]), int(sys.argv[3])):
+              raise SystemExit('capture is not the selected window size')
+          if width < 1 or height < 1 or len(colors) < 16 or colors.most_common(1)[0][1] > .99*width*height:
+              raise SystemExit('screenshot is blank')
+          print(f'{width}x{height}, {len(colors)} colors')
+          PIXELS
+          timeout 300 xvfb-run -a -s '-screen 0 1280x800x24' "$PROGRAM" \
+            --root /run/sample/headless-db --sample --wait 10 --shot /evidence/headless.png
+          python3 -B /run/sample/validate-frame.py /evidence/headless.png
+          timeout -k 8 120 xvfb-run -a -s '-screen 0 1920x1200x24' bash -seuo pipefail <<'MAPPED'
+          export LC_ALL=C
+          "$PROGRAM" --root /run/sample/window-db --sample >/run/sample/mapped.log 2>&1 &
+          client=$!
+          cleanup() {
+            kill -TERM "$client" 2>/dev/null || true
+            for _ in {1..10}; do kill -0 "$client" 2>/dev/null || break; sleep .1; done
+            kill -KILL "$client" 2>/dev/null || true
+            wait "$client" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+          expected=$(readlink -f "$(dirname "$PROGRAM")/ClientApp")
+          root=$(xwininfo -root | awk '/^xwininfo: Window id:/ {print $4}')
+          test -n "$root"
+          for _ in {1..80}; do
+            kill -0 "$client" || { echo "ClientApp exited before a mapped frame"; exit 1; }
+            if [[ $(readlink -f "/proc/$client/exe" || true) != "$expected" ]]; then sleep .5; continue; fi
+            while read -r wid; do
+              [[ $wid =~ ^[0-9]+$ ]] || continue
+              (( wid != root )) || continue
+              [[ $(xprop -id "$wid" _NET_WM_PID 2>/dev/null || true) == "_NET_WM_PID(CARDINAL) = $client" ]] || continue
+              info=$(xwininfo -id "$wid" 2>/dev/null) || continue
+              grep -Fq 'Map State: IsViewable' <<<"$info" || continue
+              grep -Fq 'Class: InputOutput' <<<"$info" || continue
+              title=$(xdotool getwindowname "$wid" 2>/dev/null) || continue
+              [[ -n $title ]] || continue
+              width=$(awk '$1=="Width:" {print $2}' <<<"$info")
+              height=$(awk '$1=="Height:" {print $2}' <<<"$info")
+              [[ $width =~ ^[0-9]+$ && $height =~ ^[0-9]+$ ]] || continue
+              (( width >= 320 && height >= 200 && width <= 1920 && height <= 1200 )) || continue
+              xwd -silent -nobdrs -id "$wid" -out /run/sample/window.xwd || continue
+              convert xwd:/run/sample/window.xwd PNG24:/run/sample/window.png || continue
+              if python3 -B /run/sample/validate-frame.py /run/sample/window.png "$width" "$height"; then
+                echo "Mapped: pid=$client window=$wid class=InputOutput map=IsViewable size=${width}x${height}"
+                xprop -id "$wid" WM_CLASS _NET_WM_NAME
+                cp /run/sample/window.png /evidence/mapped-window.png
+                exit 0
+              fi
+            done < <(xdotool search --onlyvisible --pid "$client" 2>/dev/null || true)
+            sleep .5
+          done
+          echo "No nonblank mapped ClientApp window"; exit 1
+          MAPPED
+          sha256sum /evidence/headless.png /evidence/mapped-window.png
+          OFFLINE
+      - name: Save both separately labelled sample screenshots
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: telegram-linux-sample
+          path: |
+            ${{ runner.temp }}/portable/evidence/headless.png
+            ${{ runner.temp }}/portable/evidence/mapped-window.png
+          if-no-files-found: error
+          retention-days: 3
