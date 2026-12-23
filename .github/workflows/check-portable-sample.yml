@@ -15,7 +15,7 @@ jobs:
       APP: 0b11a9aec9e083a902b6ad30ff29d9c1676907eb
       IOS: 9dc6a9106a16162e6935e90f8ee39864e4bfd2b1
       LOOM: 0cd26807e6b87d1a47c4931e6cbd54a7d31ec777
-      RUST: 1.96.1
+      RUST: 1.100.0
       SWIFT: swift:6.4.4-noble@sha256:bebbd782deedca01bba833c13bc9c59fdedfe021d6ef297d257e2ea316998a64
     steps:
       - name: Check capacity and fetch exact public inputs anonymously
