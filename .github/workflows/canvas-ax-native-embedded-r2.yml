@@ -9,9 +9,10 @@ concurrency:
 jobs:
   native:
     if: github.repository == 'ymiletsgo-design/telegram-macos' && github.event.repository.private == false
-    runs-on: xcode-27
+    runs-on: macos-26
     timeout-minutes: 90
     env:
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
       BASE: f5dd0cf6fd07926f9360150c1e4d8e489cb85051
       LOOM: 38a246add08f1fa8792afd3b32c47bccfdc90476
       IOS: 9dc6a9106a16162e6935e90f8ee39864e4bfd2b1
@@ -28,7 +29,8 @@ jobs:
           cd "$RUNNER_TEMP"
           sw_vers; uname -m; xcodebuild -version; swift --version; df -h .; sysctl hw.memsize
           test "$(uname -m)" = arm64
-          xcodebuild -version | grep -Eq '^Xcode 27([.]|$)'
+          test "$(xcodebuild -version)" = "$(printf 'Xcode 26.6\nBuild version 17F113')"
+          swift --version | grep -Eq '(^|[[:space:]])Swift version 6[.]3([.]|[[:space:]]|$)'
           test "$(df -Pk . | awk 'END{ print $4 }')" -ge 12582912
           /usr/bin/base64 -D >canvas.patch <<'R1_PATCH_B64'
           ZGlmZiAtLWdpdCBhL3BhY2thZ2VzL1BsYXRmb3JtTWFjL1NvdXJjZXMvUGxhdGZvcm1NYWMvTWFjQWNj
