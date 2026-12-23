@@ -1,0 +1,119 @@
+name: YMI | AX provider contract (Linux)
+on:
+  push:
+    branches: [ci/ymi-ax-provider-178d696]
+permissions: {}
+concurrency:
+  group: ymi-ax-provider-178d696
+  cancel-in-progress: false
+jobs:
+  provider:
+    if: github.repository == 'ymiletsgo-design/telegram-macos' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      PIN: 178d69634d7dbeb9cf17877ee0ef4e9598cd1c09
+      IMAGE: swift:6.4.4-noble@sha256:bebbd782deedca01bba833c13bc9c59fdedfe021d6ef297d257e2ea316998a64
+    steps:
+      - name: Fetch the published source without credentials or submodules
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          git init -q fetched && cd fetched
+          git remote add source https://github.com/ymiletsgo-design/telegram-macos.git
+          GIT_TERMINAL_PROMPT=0 git -c protocol.version=2 fetch -q --no-tags --depth=1 --filter=blob:none source "$PIN"
+          test "$(git rev-parse FETCH_HEAD)" = "$PIN"
+          mkdir ../provider
+          git archive FETCH_HEAD -- packages/PlatformServices tools/test-linux-parsers | tar -xf - -C ../provider
+          cd ../provider
+          test "$(git hash-object tools/test-linux-parsers)" = cd7f64d751551ee66420cb810a46c331f3a2a92e
+          test "$(git hash-object packages/PlatformServices/Package.swift)" = e699af48698e29e752eae1e7c72c806c81bd104d
+          test "$(git hash-object packages/PlatformServices/Sources/PlatformServices/PlatformWorkspace.swift)" = 50aac4408cad19626296bbfde5c973c1c0e8b585
+          docker pull --quiet "$IMAGE"
+      - name: Add a QA-only witness to this disposable test copy (no production edits)
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/provider"
+          probe=packages/PlatformServices/Tests/PlatformServicesTests/ForkOnlyAccessibilityDispatchTests.swift
+          test ! -e "$probe"
+          cat >"$probe" <<'SWIFT'
+          import Foundation
+          import PlatformServices
+          import XCTest
+          
+          private final class Recorder: PlatformAccessibility {
+              private let headless = Platform.headless().accessibility
+              var names: [String] = []
+              var recipients: [ObjectIdentifier] = []
+              func post(_ change: PlatformAccessibilityTextChange, for element: AnyObject) {
+                  switch change {
+                  case .selectedTextChanged: names.append("selection")
+                  case .valueChanged: names.append("value")
+                  }
+                  recipients.append(ObjectIdentifier(element))
+              }
+              func readingOrder(_ children: [Any], header: (items: [Any], frame: CGRect)?) -> [Any] {
+                  headless.readingOrder(children, header: header)
+              }
+              func audit(_ root: AnyObject) -> [String] { headless.audit(root) }
+              var reduceMotion: Bool { headless.reduceMotion }
+              var reduceTransparency: Bool { headless.reduceTransparency }
+              var voiceOverEnabled: Bool { headless.voiceOverEnabled }
+              func announce(_ text: String) { headless.announce(text) }
+              var switchControlEnabled: Bool { headless.switchControlEnabled }
+              func observeDisplayOptions(_ handler: @escaping () -> Void) -> PlatformObservation {
+                  headless.observeDisplayOptions(handler)
+              }
+              func observeAssistiveTechnology(_ handler: @escaping () -> Void) -> PlatformObservation {
+                  headless.observeAssistiveTechnology(handler)
+              }
+          }
+          
+          final class ForkOnlyAccessibilityDispatchTests: XCTestCase {
+              func testExistentialPostsOrderedChangesToOriginalElements() {
+                  final class Element {}
+                  let receiver = Recorder(), first = Element(), second = Element()
+                  let service: PlatformAccessibility = receiver
+                  service.post(.selectedTextChanged, for: first)
+                  service.post(.valueChanged, for: second)
+                  XCTAssertEqual(receiver.names, ["selection", "value"])
+                  XCTAssertEqual(receiver.recipients, [ObjectIdentifier(first), ObjectIdentifier(second)])
+              }
+          }
+          SWIFT
+      - name: Run three upstream isolated suites on Linux; verify their xUnit results
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/provider"
+          suites=(PlatformServicesTests PlatformLinuxTests PlatformWindowsTests)
+          test -z "$(python3 -B tools/test-linux-parsers --submodules "${suites[@]}")"
+          prefix="docker run --rm --network none --cap-drop ALL --security-opt=no-new-privileges --user $(id -u):$(id -g) --env HOME=/tmp --volume $PWD:$PWD --workdir $PWD $IMAGE"
+          python3 -B tools/test-linux-parsers "${suites[@]}" --prefix "$prefix"
+          python3 -I - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          reports = Path(".build/linux-parsers")
+          wanted = {
+              "PlatformServicesTests": [("PlatformRegistryTests", "testInstalledServicesReplaceTheDiscoveredOnes"),
+                                        ("ForkOnlyAccessibilityDispatchTests", "testExistentialPostsOrderedChangesToOriginalElements")],
+              "PlatformLinuxTests": [("LinuxAccessibilityTests", "testNotifiesDisplayAndAssistiveChannelsIndependently")],
+              "PlatformWindowsTests": [("WindowsAccessibilityTests", "testForwardsDisplayOptionsFromAppearanceCenter")],
+          }
+          for suite, anchors in wanted.items():
+              doc = ET.parse(reports / (suite + ".xml"))
+              rows = doc.findall(".//testcase")
+              if any(row.find("error") is not None or row.find("failure") is not None for row in rows):
+                  raise SystemExit(f"{suite}: failed xUnit case")
+              passed = [(row.get("classname", ""), row.get("name", "").removesuffix("()"))
+                        for row in rows if row.find("skipped") is None]
+              for cls, name in anchors:
+                  if passed.count((f"{suite}.{cls}", name)) != 1:
+                      raise SystemExit(f"{suite}: absent or duplicated {cls}.{name}")
+              if not passed or any(not cls.startswith(suite + ".") for cls, _ in passed):
+                  raise SystemExit(f"{suite}: inconclusive results")
+              extra = int(suite == "PlatformServicesTests")
+              print(f"{suite}: {len(passed)-extra} upstream passing xUnit records; {extra} separate QA witness; {len(rows)-len(passed)} marked skipped")
+          PY
