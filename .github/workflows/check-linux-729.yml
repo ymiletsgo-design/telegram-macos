@@ -1,0 +1,63 @@
+name: YMI | Linux port check 729
+on:
+  push:
+    branches: [ci/ymi-linux-729-e14c515]
+permissions:
+  contents: read
+jobs:
+  portable:
+    if: github.repository == 'ymiletsgo-design/telegram-macos'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      SWIFT_IMAGE: swift:6.4.4-noble@sha256:bebbd782deedca01bba833c13bc9c59fdedfe021d6ef297d257e2ea316998a64
+    steps:
+      - name: Fetch exact app checkout (only the independent package)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: TelegramMessenger/telegram-macos
+          ref: e14c5151769ba019ef43121667eeb23efdfdcb1b
+          path: app
+          persist-credentials: false
+          fetch-depth: 1
+          sparse-checkout: packages/ChatHistoryPosition
+      - name: Fetch exact public Loom submodule via HTTPS
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: TelegramMessenger/Loom
+          ref: 38a246add08f1fa8792afd3b32c47bccfdc90476
+          path: app/packages/Loom
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Verify both revisions and run isolated Swift checks
+        working-directory: app
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = e14c5151769ba019ef43121667eeb23efdfdcb1b
+          test "$(git ls-tree HEAD packages/Loom | cut -f1)" = "160000 commit 38a246add08f1fa8792afd3b32c47bccfdc90476"
+          test "$(git -C packages/Loom rev-parse HEAD)" = 38a246add08f1fa8792afd3b32c47bccfdc90476
+          test "$(git -C packages/Loom hash-object Tests/LoomTests/RelayoutFuzzTests.swift)" = e3ee866aa476fefed7bc1883d6d6b98a840fbe35
+          docker pull --quiet "$SWIFT_IMAGE"
+          mkdir "$RUNNER_TEMP/qa729"
+          df -h "$PWD"
+          docker run --rm -i --network none --cap-drop ALL --security-opt=no-new-privileges \
+            --user "$(id -u):$(id -g)" --env HOME=/tmp --cpus=3 --memory=6g \
+            --volume "$PWD:/src:ro" --volume "$RUNNER_TEMP/qa729:/qa" --workdir /src \
+            "$SWIFT_IMAGE" bash -seuo pipefail <<'CHECK'
+          swift --version
+          test -f /usr/include/zlib.h
+          swift build --package-path packages/ChatHistoryPosition --scratch-path /qa/position --jobs 3 2>&1 | tee /qa/position-build.log
+          swift test --package-path packages/ChatHistoryPosition --scratch-path /qa/position --jobs 3 2>&1 | tee /qa/position-test.log
+          grep -Eq 'Executed [1-9][0-9]* tests?, with 0 failures' /qa/position-test.log
+          swift build --package-path packages/Loom --scratch-path /qa/loom --jobs 3 2>&1 | tee /qa/loom-build.log
+          RELAYOUT_FUZZ_FIRST=93 RELAYOUT_FUZZ_SEEDS=1 RELAYOUT_FUZZ_STEPS=3 RELAYOUT_FUZZ_REPORT=1 \
+            swift test --package-path packages/Loom --scratch-path /qa/loom --jobs 3 \
+            --filter RelayoutFuzzTests.testRandomTreesAndEditsLayOutLikeAFreshRuntime 2>&1 | tee /qa/seed93.log
+          grep -Eq 'relayout fuzz: 1 trees, 0 failed, [0-9]+ measures' /qa/seed93.log
+          grep -Eq 'Executed 1 test, with 0 failures' /qa/seed93.log
+          swift test --package-path packages/Loom --scratch-path /qa/loom --jobs 3 --skip-build 2>&1 | tee /qa/loom-test.log
+          grep -Eq 'Executed [1-9][0-9]* tests?, with (0 failures|[0-9]+ tests? skipped and 0 failures)' /qa/loom-test.log
+          CHECK
+          test -s "$RUNNER_TEMP/qa729/seed93.log"
+          test -s "$RUNNER_TEMP/qa729/loom-test.log"
