@@ -1,0 +1,53 @@
+--- a/packages/NumberPluralization/Sources/PluralizationRules/NumberPluralizationForm.c
++++ b/packages/NumberPluralization/Sources/PluralizationRules/NumberPluralizationForm.c
+@@ -1,4 +1,5 @@
+ #include "PluralizationRules.h"
++#include <stdlib.h>
+ 
+ NumberPluralizationForm numberPluralizationForm(unsigned int lc, int n) {
+     const unsigned int portuguese = 0x7074;
+@@ -159,10 +160,13 @@
+             break;
+             
+             // set15
+-        case 0x6d6b: // mk
+-            if (((n % 10) == 1) && (n != 11)) // n mod 10 is 1 and n is not 11
+-                return NumberPluralizationFormOne;
+-            break;
++        case 0x6973: // is
++        case 0x6d6b: { // mk
++            const int suffix = abs(n % 100);
++            if (suffix % 10 == 1 && suffix != 11)
++                return NumberPluralizationFormOne;
++            break;
++        }
+             
+             // set16
+         case 0x6d74: // mt
+@@ -263,7 +267,6 @@
+         case 0x676c: // gl
+         case 0x6775: // gu
+         case 0x6861: // ha
+-        case 0x6973: // is
+         case 0x6974: // it
+         case 0x6b6b: // kk
+         case 0x6b6c: // kl
+--- a/packages/NumberPluralization/Tests/NumberPluralizationTests/NumberPluralizationTests.swift
++++ b/packages/NumberPluralization/Tests/NumberPluralizationTests/NumberPluralizationTests.swift
+@@ -13,6 +13,16 @@
+         XCTAssertEqual(languageCodehash("ΔΣ"), languageCodehash("δς"))
+         for (code, expected) in cases {
+             XCTAssertEqual(languageCodehash(code), expected, String(describing: code))
++        }
++    }
++
++    func testIcelandicAndMacedonianIntegerForms() {
++        let one: [Int32] = [-2_147_483_641, -121, -101, -21, -1, 1, 21, 101, 121, 2_147_483_641]
++        let other: [Int32] = [.min, -211, -111, -11, -2, 0, 2, 11, 111, 211, .max]
++        for language in ["is", "mk"] {
++            let code = languageCodehash(language)
++            for n in one { XCTAssertEqual(numberPluralizationForm(code, n), .one, "\(language) \(n)") }
++            for n in other { XCTAssertEqual(numberPluralizationForm(code, n), .other, "\(language) \(n)") }
+         }
+     }
+ 
