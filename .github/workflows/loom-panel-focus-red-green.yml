@@ -67,7 +67,7 @@ jobs:
           printf 'LOOM_HOST_LIBRARY=%s\n' "$library" >> "$GITHUB_ENV"
           printf '%s\n' "$library" > "$GITHUB_WORKSPACE/evidence/host-library.txt"
           test -f "$library/$name"
-      - name: Run real regression before and after the patch
+      - name: Run exact candidate after separately verified Windows baseline
         shell: bash
         run: |
           cat > panel-qa.py <<'PY'
@@ -165,6 +165,8 @@ jobs:
                   return {'captured':False,'reason':str(exc)}
           
           def main():
+              sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+              sys.stderr.reconfigure(encoding='utf-8', errors='replace')
               check(git('rev-parse','HEAD').decode().strip() == BASE, 'wrong pinned source')
               check(sys.platform.startswith('linux') or sys.platform == 'win32','real Linux/Windows required')
               version = subprocess.check_output(['swift','--version'],text=True)
@@ -182,12 +184,8 @@ jobs:
               check(hashlib.sha256(data).hexdigest()==PATCH_SHA,'wrong patch hash')
               patch.write_bytes(data)
               git('apply','--check',str(patch))
-              git('apply','--include='+TEST,str(patch))
-              checked_postimage(TEST, POST[TEST])
-              results = {'base':BASE,'patch_sha256':PATCH_SHA,'platform':sys.platform}
-              results['red'] = run_tests('red','ScenePanelTests')
-              results['red_visual'] = screenshots('red')
-              git('apply','--exclude='+TEST,str(patch))
+              git('apply',str(patch))
+              results = {'base':BASE,'patch_sha256':PATCH_SHA,'platform':sys.platform,'baseline_run':51615429336,'baseline_artifact':17781891115}
               for path, digest in POST.items(): checked_postimage(path, digest)
               results['green'] = run_tests('green','ScenePanelTests')
               results['green_visual'] = screenshots('green')
@@ -196,7 +194,7 @@ jobs:
           
           if __name__ == '__main__': main()
           PY
-          python3 panel-qa.py
+          PYTHONUTF8=1 PYTHONIOENCODING=utf-8 python3 panel-qa.py
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
