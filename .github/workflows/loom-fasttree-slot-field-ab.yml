@@ -1,0 +1,147 @@
+name: FastTree field read exploratory A/B
+on:
+  push:
+    branches: [qa/loom-fasttree-slot-field-ab]
+    paths: [.github/workflows/loom-fasttree-slot-field-ab.yml]
+permissions:
+  contents: read
+jobs:
+  ab:
+    if: github.repository == 'ymiletsgo-design/telegram-macos' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - name: Exact source baseline and candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          PIN=159751ab45210b46b2b3c189eb2d10bf7930ed7c
+          IMAGE=swift:6.4.4-noble@sha256:bebbd782deedca01bba833c13bc9c59fdedfe021d6ef297d257e2ea316998a64
+          S=Sources/LoomCore/FastTree.swift
+          T=Tests/LoomTests/FastTreeTests.swift
+          mkdir -p qa-work/{pkg,reports,fetch}
+          cd qa-work
+          printf '%s\n' "$PIN" "$IMAGE" > reports/pins.txt
+          git init --quiet fetch
+          git -C fetch remote add upstream https://github.com/TelegramMessenger/Loom.git
+          git -C fetch config remote.upstream.promisor true
+          git -C fetch config remote.upstream.partialclonefilter blob:none
+          GIT_TERMINAL_PROMPT=0 git -C fetch fetch --quiet --depth=1 --no-tags --filter=blob:none upstream "$PIN"
+          test "$(git -C fetch rev-parse FETCH_HEAD)" = "$PIN"
+          git -C fetch archive FETCH_HEAD -- Package.swift Sources Tests Benchmarks Plugins | tar -xf - -C pkg
+          test "$(git hash-object pkg/$S)" = 11d49906c3230f226e5a939816ff898b56952592
+          test "$(git hash-object pkg/$T)" = f41be465b2cd4170868009546b07319df17d13d7
+          base64 -d > reports/candidate.patch <<'PATCH'
+          LS0tIGEvU291cmNlcy9Mb29tQ29yZS9GYXN0VHJlZS5zd2lmdAorKysgYi9Tb3VyY2VzL0xvb21D
+          b3JlL0Zhc3RUcmVlLnN3aWZ0CkBAIC00MjAsMTQgKzQyMCwxMyBAQAogICAgICAgICAgICAgICAg
+          ICAgICBpZiBjYXNlIC5vdGhlciA9IHYgeyByZXR1cm4gLm90aGVyIH0KICAgICAgICAgICAgICAg
+          ICAgICAgcltJbnQoby5kc3QpXSA9IHYKICAgICAgICAgICAgICAgICBjYXNlIC5maWVsZDoKLSAg
+          ICAgICAgICAgICAgICAgICAgdmFyIHQgPSAwCi0gICAgICAgICAgICAgICAgICAgIGd1YXJkIGxl
+          dCB2ID0gZmllbGQoZmllbGRzW0ludChvLnRhcmdldCldLCBJbnQoby5pbmRleCksIGxvY2Fscywg
+          JnQpIGVsc2UgeyByZXR1cm4gLm90aGVyIH0KKyAgICAgICAgICAgICAgICAgICAgbGV0IHYgPSBm
+          aWVsZChmaWVsZHNbSW50KG8udGFyZ2V0KV0sIGxvY2Fscy5hdChJbnQoby5pbmRleCkpKQogICAg
+          ICAgICAgICAgICAgICAgICBzICs9IDIKICAgICAgICAgICAgICAgICAgICAgaWYgY2FzZSAub3Ro
+          ZXIgPSB2IHsgcmV0dXJuIC5vdGhlciB9CiAgICAgICAgICAgICAgICAgICAgIHJbSW50KG8uZHN0
+          KV0gPSB2CiAgICAgICAgICAgICAgICAgY2FzZSAuc2xvdEZpZWxkOgotICAgICAgICAgICAgICAg
+          ICAgICB2YXIgdCA9IDAKLSAgICAgICAgICAgICAgICAgICAgZ3VhcmQgbGV0IHYgPSBmaWVsZChm
+          aWVsZHNbSW50KG8udGFyZ2V0KV0sIEludChvLmluZGV4KSwgVmFsdWVCdWZmZXIoc2xvdHMpLCAm
+          dCkgZWxzZSB7IHJldHVybiAub3RoZXIgfQorICAgICAgICAgICAgICAgICAgICBsZXQgaSA9IElu
+          dChvLmluZGV4KQorICAgICAgICAgICAgICAgICAgICBsZXQgdiA9IGZpZWxkKGZpZWxkc1tJbnQo
+          by50YXJnZXQpXSwgaSA+PSAwICYmIGkgPCBzbG90cy5jb3VudCA/IHNsb3RzW2ldIDogbmlsKQog
+          ICAgICAgICAgICAgICAgICAgICBzICs9IDIKICAgICAgICAgICAgICAgICAgICAgaWYgY2FzZSAu
+          b3RoZXIgPSB2IHsgcmV0dXJuIC5vdGhlciB9CiAgICAgICAgICAgICAgICAgICAgIHJbSW50KG8u
+          ZHN0KV0gPSB2CkBAIC01ODUsOSArNTg0LDggQEAKICAgICB9CiAKICAgICBAaW5saW5lKG5ldmVy
+          KQotICAgIHByaXZhdGUgc3RhdGljIGZ1bmMgZmllbGQoXyBzaXRlOiBMb29tRmllbGRTaXRlLCBf
+          IGw6IEludCwgXyBsb2NhbHM6IFZhbHVlQnVmZmVyLCBfIHN0ZXBzOiBpbm91dCBJbnQpIC0+IFNj
+          YWxhcj8gewotICAgICAgICBndWFyZCBzdGVwKCZzdGVwcywgMikgZWxzZSB7IHJldHVybiBuaWwg
+          fQotICAgICAgICBndWFyZCBsZXQgYmFzZSA9IGxvY2Fscy5hdChsKSBlbHNlIHsgcmV0dXJuIC5u
+          dWxsIH0KKyAgICBwcml2YXRlIHN0YXRpYyBmdW5jIGZpZWxkKF8gc2l0ZTogTG9vbUZpZWxkU2l0
+          ZSwgXyBiYXNlOiBWYWx1ZT8pIC0+IFNjYWxhciB7CisgICAgICAgIGd1YXJkIGxldCBiYXNlIGVs
+          c2UgeyByZXR1cm4gLm51bGwgfQogICAgICAgICBndWFyZCBsZXQgdiA9IHNpdGUucmVhZCh2YWx1
+          ZTogYmFzZSkgZWxzZSB7IHJldHVybiAub3RoZXIgfQogICAgICAgICByZXR1cm4gU2NhbGFyKHYp
+          CiAgICAgfQo=
+          PATCH
+          test "$(sha256sum reports/candidate.patch | cut -d' ' -f1)" = 4c7b9097f66914ec6fe673d1cae7961f479356d69a68adc20782fd097c30a0a5
+          base64 -d > pkg/Tests/LoomTests/FastTreeSlotFieldBench.swift <<'BENCH'
+          aW1wb3J0IFhDVGVzdAppbXBvcnQgRm91bmRhdGlvbgpAdGVzdGFibGUgaW1wb3J0IExvb21Db3Jl
+          CgpmaW5hbCBjbGFzcyBGYXN0VHJlZVNsb3RGaWVsZEJlbmNoOiBYQ1Rlc3RDYXNlIHsKICAgIGZ1
+          bmMgdGVzdE1lYXN1cmVtZW50KCkgdGhyb3dzIHsKICAgICAgICBsZXQgbW9kZXM6IFsoU3RyaW5n
+          LCBbSW5zdHJdLCBJbnQpXSA9IFsKICAgICAgICAgICAgKCJzbG90RmllbGQiLCBbLnNsb3QoMjAp
+          LCAuZmllbGQoImEiKSwgLnNsb3QoMjApLCAuZmllbGQoImIiKSwgLnB1c2goLmludCgyKSksIC5i
+          aW5hcnkoLm11bCksIC5iaW5hcnkoLmFkZCldLCA3KSwKICAgICAgICAgICAgKCJsb2NhbEZpZWxk
+          IiwgWy5sb2NhbCgwKSwgLmZpZWxkKCJhIiksIC5sb2NhbCgwKSwgLmZpZWxkKCJiIiksIC5wdXNo
+          KC5pbnQoMikpLCAuYmluYXJ5KC5tdWwpLCAuYmluYXJ5KC5hZGQpXSwgNyksCiAgICAgICAgICAg
+          ICgic2NhbGFyIiwgWy5zbG90KDIxKSwgLnNsb3QoMjIpLCAucHVzaCguaW50KDIpKSwgLmJpbmFy
+          eSgubXVsKSwgLmJpbmFyeSguYWRkKV0sIDUpLAogICAgICAgIF0KICAgICAgICBsZXQgZGF0YTog
+          WyhbVmFsdWVdLCBbVmFsdWVdKV0gPSAoMC4uPDgpLm1hcCB7IGsgaW4KICAgICAgICAgICAgbGV0
+          IHJlY29yZCA9IFZhbHVlLnJlY29yZChbImEiOiAuaW50KGsgKyAxKSwgImIiOiAuaW50KGsgKyAy
+          KV0pCiAgICAgICAgICAgIHZhciBzbG90cyA9IEFycmF5KHJlcGVhdGluZzogVmFsdWUubnVsbCwg
+          Y291bnQ6IDY0KQogICAgICAgICAgICBzbG90c1syMF0gPSByZWNvcmQKICAgICAgICAgICAgc2xv
+          dHNbMjFdID0gLmludChrICsgMSkKICAgICAgICAgICAgc2xvdHNbMjJdID0gLmludChrICsgMikK
+          ICAgICAgICAgICAgcmV0dXJuIChzbG90cywgW3JlY29yZF0pCiAgICAgICAgfQogICAgICAgIGxl
+          dCBjb3VudCA9IDIwMF8wMDAKICAgICAgICBmb3IgKG5hbWUsIGNvZGUsIHN0ZXBzRXhwZWN0ZWQp
+          IGluIG1vZGVzIHsKICAgICAgICAgICAgbGV0IHRyZWUgPSB0cnkgWENUVW53cmFwKEZhc3RUcmVl
+          LmJ1aWxkKGNvZGUpKQogICAgICAgICAgICBmb3IgayBpbiAwLi48OCB7CiAgICAgICAgICAgICAg
+          ICB2YXIgc3RlcHMgPSAwCiAgICAgICAgICAgICAgICBYQ1RBc3NlcnRFcXVhbCh0cmVlLmV2YWwo
+          ZGF0YVtrXS4wLCBkYXRhW2tdLjEsIG5pbCwgJnN0ZXBzKSwgLmludCg1ICsgMyprKSkKICAgICAg
+          ICAgICAgICAgIFhDVEFzc2VydEVxdWFsKHN0ZXBzLCBzdGVwc0V4cGVjdGVkKQogICAgICAgICAg
+          ICB9CiAgICAgICAgICAgIGZvciBzYW1wbGUgaW4gMC4uPDggewogICAgICAgICAgICAgICAgdmFy
+          IHN1bSA9IDAsIHN0ZXBTdW0gPSAwCiAgICAgICAgICAgICAgICBsZXQgc3RhcnQgPSBEaXNwYXRj
+          aFRpbWUubm93KCkudXB0aW1lTmFub3NlY29uZHMKICAgICAgICAgICAgICAgIGZvciBpIGluIDAu
+          Ljxjb3VudCB7CiAgICAgICAgICAgICAgICAgICAgbGV0IGRhdHVtID0gZGF0YVtpICYgN10KICAg
+          ICAgICAgICAgICAgICAgICB2YXIgc3RlcHMgPSAwCiAgICAgICAgICAgICAgICAgICAgbGV0IHZh
+          bHVlID0gdHJlZS5ldmFsKGRhdHVtLjAsIGRhdHVtLjEsIG5pbCwgJnN0ZXBzKQogICAgICAgICAg
+          ICAgICAgICAgIGlmIGNhc2UgbGV0IC5pbnQobikgPSB2YWx1ZSB7IHN1bSAmKz0gbiB9IGVsc2Ug
+          eyBzdW0gJi09IDEgfQogICAgICAgICAgICAgICAgICAgIHN0ZXBTdW0gJis9IHN0ZXBzCiAgICAg
+          ICAgICAgICAgICB9CiAgICAgICAgICAgICAgICBsZXQgZWxhcHNlZCA9IERpc3BhdGNoVGltZS5u
+          b3coKS51cHRpbWVOYW5vc2Vjb25kcyAtIHN0YXJ0CiAgICAgICAgICAgICAgICBYQ1RBc3NlcnRF
+          cXVhbChzdW0sIGNvdW50IC8gOCAqICgwLi48OCkubWFwIHsgNSArIDMqJDAgfS5yZWR1Y2UoMCwr
+          KSkKICAgICAgICAgICAgICAgIFhDVEFzc2VydEVxdWFsKHN0ZXBTdW0sIGNvdW50ICogc3RlcHNF
+          eHBlY3RlZCkKICAgICAgICAgICAgICAgIGlmIHNhbXBsZSA+IDAgeyBwcmludCgiRkFTVFRSRUVf
+          QkVOQ0ggXChuYW1lKSBcKERvdWJsZShlbGFwc2VkKSAvIERvdWJsZShjb3VudCkpIFwoc3VtKSBc
+          KHN0ZXBTdW0pIikgfQogICAgICAgICAgICB9CiAgICAgICAgfQogICAgfQp9Cg==
+          BENCH
+          docker pull "$IMAGE"
+          swift_run() { docker run --rm --network none --cap-drop ALL --security-opt=no-new-privileges --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/qa" -w /qa/pkg "$IMAGE" "$@"; }
+          swift_run swift --version | tee reports/swift-version.txt
+          swift_run swift test -c release --jobs 2 --parallel --num-workers 1 --filter 'FastTree(Tests|SlotFieldBench)' --xunit-output /qa/reports/base.xml 2>&1 | tee reports/base.log
+          exe=$(find pkg/.build -type f -name '*.xctest' | grep '/release/' | head -1)
+          test -n "$exe"
+          cp "$exe" reports/base.xctest
+          (cd pkg; git apply --check ../reports/candidate.patch; git apply ../reports/candidate.patch)
+          test "$(git hash-object pkg/$S)" = 88247b7d01b964486b04041abe3a321e54fd6348
+          swift_run swift test -c release --jobs 2 --parallel --num-workers 1 --filter 'FastTree(Tests|SlotFieldBench)' --xunit-output /qa/reports/candidate.xml 2>&1 | tee reports/candidate.log
+          cp "$exe" reports/candidate.xctest
+          for mode in base candidate candidate base; do
+            swift_run "/qa/reports/$mode.xctest" LoomTests.FastTreeSlotFieldBench/testMeasurement | tee -a "reports/$mode-abba.log"
+          done
+          python3 - <<'PY'
+          import json,re,statistics,pathlib,xml.etree.ElementTree as ET
+          out={}
+          for lane in ['base','candidate']:
+              cases=ET.parse(f'reports/{lane}.xml').findall('.//testcase')
+              assert len(cases)>=7 and not any(c.findall('failure') or c.findall('error') or c.findall('skipped') for c in cases),[(c.attrib) for c in cases]
+              raw=pathlib.Path(f'reports/{lane}-abba.log').read_text()
+              matches=re.findall(r'FASTTREE_BENCH (\w+) ([0-9.]+) (\d+) (\d+)',raw)
+              out[lane]={}
+              for name in ['slotField','localField','scalar']:
+                  data=[float(ns) for n,ns,_,_ in matches if n==name]
+                  assert len(data)==14,(lane,name,len(data))
+                  out[lane][name]={'samples_ns':data,'median_ns':statistics.median(data),'worst_ns':max(data)}
+          for name in out['base']:
+              out['candidate'][name]['median_improvement_percent']=100*(1-out['candidate'][name]['median_ns']/out['base'][name]['median_ns'])
+          pathlib.Path('reports/summary.json').write_text(json.dumps(out,indent=2))
+          print(json.dumps(out,indent=2))
+          PY
+          rm reports/base.xctest reports/candidate.xctest
+          cp "pkg/$S" "reports/FastTree.swift"
+          cp pkg/Tests/LoomTests/FastTreeSlotFieldBench.swift reports/FastTreeSlotFieldBench.swift
+      - name: Upload experiment evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: loom-fasttree-slot-field-ab
+          path: |
+            qa-work/reports
+            !qa-work/reports/*.xctest
+          retention-days: 7
