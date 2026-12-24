@@ -1,0 +1,298 @@
+name: Private Loom lossless WebP singleton paired Release measurements
+on:
+  push:
+    branches: [qa/loom-webp-singleton-pair]
+    paths: [.github/workflows/loom-webp-singleton-pair.yml]
+permissions:
+  contents: read
+concurrency:
+  group: qa-loom-webp-singleton-pair
+  cancel-in-progress: false
+jobs:
+  pair:
+    if: github.repository == 'ymiletsgo-design/telegram-macos' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Test and compare exact upstream and reviewed singleton candidate in Release
+        shell: bash
+        run: |
+          #!/usr/bin/env bash
+          # Private same-host A/B QA only, not arena submission. Separate staged trees.
+          set -euo pipefail
+          export LOOM_PIN=6415498f0ec5d6dcd8836dc0211a3ee6ee475dfe
+          export ASSET_PIN=6927e3f720516e33929f0361d564a2c075f4b3d2
+          IMAGE=swift:6.4.4-noble@sha256:bebbd782deedca01bba833c13bc9c59fdedfe021d6ef297d257e2ea316998a64
+          test "$(uname -m)" = x86_64
+          test "$(df -BG --output=avail . | tail -1 | tr -dc 0-9)" -ge 10
+          mkdir qa-work
+          cd qa-work
+          mkdir pkg inputs reports
+          git init -q fetch
+          git -C fetch remote add upstream https://github.com/TelegramMessenger/Loom.git
+          git -C fetch config remote.upstream.promisor true
+          git -C fetch config remote.upstream.partialclonefilter blob:none
+          GIT_TERMINAL_PROMPT=0 git -C fetch fetch --quiet --depth=1 --no-tags --filter=blob:none upstream "$LOOM_PIN"
+          test "$(git -C fetch rev-parse FETCH_HEAD)" = "$LOOM_PIN"
+          git -C fetch archive FETCH_HEAD -- Sources/LoomGLTF Sources/LoomSIMD Sources/LoomPortableSIMD Sources/LoomModelPayload Sources/LoomWireBytes Tests/LoomGLTFTests/GLTFWebPTests.swift Tests/LoomGLTFTests/GLTFPNGTests.swift | tar -xf - -C pkg
+          git -C fetch ls-tree -r FETCH_HEAD -- Sources/LoomGLTF Sources/LoomSIMD Sources/LoomPortableSIMD Sources/LoomModelPayload Sources/LoomWireBytes Tests/LoomGLTFTests/GLTFWebPTests.swift Tests/LoomGLTFTests/GLTFPNGTests.swift > reports/source-blobs.txt
+          while read -r mode type hash path; do
+            test "$type" = blob
+            test "$mode" = 100644 || test "$mode" = 100755
+            test "$(git hash-object --no-filters "pkg/$path")" = "$hash"
+          done < reports/source-blobs.txt
+          test "$(git hash-object pkg/Tests/LoomGLTFTests/GLTFPNGTests.swift)" = 4ff4f0ce067f6995e88f5a4c6d54ee9d49515f41
+          python3 -B - <<'PY'
+          from pathlib import Path
+          p=Path("pkg/Tests/LoomGLTFTests/GLTFPNGTests.swift")
+          s=p.read_text()
+          a=s.index("extension GLTFPNG.Image {")
+          b=s.index("\nfinal class GLTFPNGTests: XCTestCase",a)
+          ext=s[a:b]
+          assert "func checkTextureSizes" in ext and "func fitted" in ext
+          p.with_name("TextureSizeTestHelper.swift").write_text("import Foundation\nimport XCTest\n@testable import LoomGLTF\n\n"+ext)
+          p.unlink()
+          PY
+          cat > inputs/asset-list.txt <<'ASSETS'
+          Avocado Avocado_baseColor.png 38630edf8d0c8444b1a76dbfb2bcebe050d07303
+          Avocado Avocado_normal.png 268387b9c6efe55b84164acc52d6bf20689a89fa
+          Avocado Avocado_roughnessMetallic.png 97c7f735395fa4798d85660d70146eb893f41336
+          WaterBottle WaterBottle_baseColor.png f28c3f27d6dcfc1316a6cc00a4111b89cd4438b8
+          WaterBottle WaterBottle_emissive.png 338905ffcef57d75868a2eb8abe2325291691089
+          WaterBottle WaterBottle_occlusionRoughnessMetallic.png 0999b4fd02a582785c39055e86fed916eb5df486
+          BoomBox BoomBox_baseColor.png 992429df5b1808b2f2c825e42eb3c576ee3885c9
+          BoomBox BoomBox_normal.png 6953c0249b79e99656ff9401129bafa74466e0e8
+          ASSETS
+          while read -r model file hash; do
+            curl --fail --silent --show-error --location --max-time 60 --retry 2 -o "inputs/$file" "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/$ASSET_PIN/Models/$model/glTF/$file"
+            test "$(git hash-object --no-filters "inputs/$file")" = "$hash"
+          done < inputs/asset-list.txt
+          for model in Avocado WaterBottle BoomBox; do
+            curl --fail --silent --show-error --location --max-time 30 -o "reports/license-$model.md" "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/$ASSET_PIN/Models/$model/README.md"
+            grep -F 'Creative Commons Zero v1.0 Universal' "reports/license-$model.md"
+          done
+          cp inputs/asset-list.txt reports/
+          printf '%s\n' "$LOOM_PIN" "$ASSET_PIN" "$IMAGE" > reports/pins.txt
+          cat > pkg/Package.swift <<'SWIFT'
+           // swift-tools-version: 5.9
+          import PackageDescription
+          let package = Package(name: "WebPBaseline", targets: [
+              .target(name: "LoomPortableSIMD"),
+              .target(name: "LoomSIMD", dependencies: ["LoomPortableSIMD"]),
+              .target(name: "LoomWireBytes"),
+              .target(name: "LoomModelPayload", dependencies: ["LoomSIMD", "LoomWireBytes"]),
+              .target(name: "LoomGLTF", dependencies: ["LoomSIMD", "LoomModelPayload", "LoomWireBytes"]),
+              .testTarget(name: "LoomGLTFTests", dependencies: ["LoomGLTF", "LoomWireBytes"]),
+              .executableTarget(name: "webpbench", dependencies: ["LoomGLTF", "LoomWireBytes"])
+          ])
+          SWIFT
+          # Match SwiftPM's required version directive without leading whitespace.
+          sed -i '1s/^ //' pkg/Package.swift
+          mkdir pkg/Sources/webpbench
+          cat > pkg/Sources/webpbench/main.swift <<'SWIFT'
+          import Foundation
+          import Dispatch
+          import LoomWireBytes
+          @testable import LoomGLTF
+          
+          let args = CommandLine.arguments
+          precondition(args.count == 4)
+          let input = URL(fileURLWithPath: args[1])
+          let count = Int(args[2])!
+          precondition(count >= 1 && count <= 12)
+          let bytes = [UInt8](try Data(contentsOf: input))
+          func read() -> GLTFPNG.Image {
+              guard let image = GLTFWebP.rgba(bytes, maxSourcePixels: 16_777_216),
+                    image.pixels.count == image.width * image.height * 4 else {
+                  fatalError("invalid texture: \(input.lastPathComponent)")
+              }
+              return image
+          }
+          let first = read()
+          try Data(first.pixels).write(to: URL(fileURLWithPath: args[3]))
+          let expected = LoomInflater.crc32(first.pixels[...])
+          for iteration in 0..<count {
+              let start = DispatchTime.now().uptimeNanoseconds
+              let image = read()
+              let end = DispatchTime.now().uptimeNanoseconds
+              precondition(image.width == first.width && image.height == first.height)
+              let crc = LoomInflater.crc32(image.pixels[...])
+              precondition(crc == expected)
+              print("\(input.lastPathComponent)\t\(iteration)\t\(image.width)\t\(image.height)\t\(end-start)\t\(crc)")
+          }
+          SWIFT
+          cp -a pkg pkg-candidate
+          base64 -d > reports/reviewed.patch <<'PATCH'
+          LS0tIGEvU291cmNlcy9Mb29tR0xURi9HTFRGV2ViUExvc3NsZXNzLnN3aWZ0CisrKyBiL1NvdXJj
+          ZXMvTG9vbUdMVEYvR0xURldlYlBMb3NzbGVzcy5zd2lmdApAQCAtMTg4LDYgKzE4OCw3IEBACiAK
+          ICAgICAgICAgQGlubGluZShfX2Fsd2F5cykKICAgICAgICAgZnVuYyByZWFkKF8gcGxhY2U6IFBs
+          YWNlLCBfIHJlYWRlcjogaW5vdXQgR0xURldlYlBCaXRzKSAtPiBJbnQgeworICAgICAgICAgICAg
+          aWYgcGxhY2UubWFzayA9PSAwIHsgcmV0dXJuIEludCh0YWJsZVtwbGFjZS5zdGFydF0gJiAoR0xU
+          RldlYlBDb2RlLm9ubHlPbmUgLSAxKSkgPj4gNSB9CiAgICAgICAgICAgICBsZXQgd2luZG93ID0g
+          cmVhZGVyLnBlZWsoKQogICAgICAgICAgICAgbGV0IGVudHJ5ID0gdGFibGVbcGxhY2Uuc3RhcnQg
+          Jisgd2luZG93ICYgcGxhY2UubWFza10KICAgICAgICAgICAgIGlmIGVudHJ5ICYgMzEgPT0gMCwg
+          ZW50cnkgJiBHTFRGV2ViUENvZGUub25seU9uZSA9PSAwIHsgcmV0dXJuIGNvZGVzW3BsYWNlLmNv
+          ZGVdLnJlYWRMb25nKCZyZWFkZXIsIHdpbmRvdykgfQotLS0gYS9UZXN0cy9Mb29tR0xURlRlc3Rz
+          L0dMVEZXZWJQVGVzdHMuc3dpZnQKKysrIGIvVGVzdHMvTG9vbUdMVEZUZXN0cy9HTFRGV2ViUFRl
+          c3RzLnN3aWZ0CkBAIC01Nyw2ICs1NywyMSBAQAogICAgICAgICB3ZWJwWzRdICs9IDIKICAgICAg
+          ICAgWENUQXNzZXJ0TmlsKEdMVEZXZWJQLnJnYmEod2VicCwgbWF4U291cmNlUGl4ZWxzOiA0MDk2
+          KSkKICAgICAgICAgWENUQXNzZXJ0Tm90TmlsKEdMVEZXZWJQLnJnYmEod2VicCArIFswLCAwXSwg
+          bWF4U291cmNlUGl4ZWxzOiA0MDk2KSkKKyAgICB9CisKKyAgICBmdW5jIHRlc3RNaXhlZFNpbmds
+          ZXRvbkNoYW5uZWxzQ29uc3VtZU5vQml0cygpIHRocm93cyB7CisgICAgICAgIGxldCBjYXNlczog
+          WyhTdHJpbmcsIFtVSW50OF0pXSA9IFsKKyAgICAgICAgICAgICgiVWtsR1Jod0FBQUJYUlVKUVZs
+          QTRUQThBQUFBdkFRQUFBRGhBUUFFK2NORC9BakFBIiwgWzAsIDAsIDMsIDI1NSwgMCwgMSwgNywg
+          MjU1XSksCisgICAgICAgICAgICAoIlVrbEdSaG9BQUFCWFJVSlFWbEE0VEE0QUFBQXZBUUFBQUNo
+          QUFUNXcwUDhDQ0E9PSIsIFswLCAwLCAzLCAyNTUsIDAsIDAsIDcsIDI1NV0pLAorICAgICAgICBd
+          CisgICAgICAgIGZvciAoZW5jb2RlZCwgZXhwZWN0ZWQpIGluIGNhc2VzIHsKKyAgICAgICAgICAg
+          IGxldCBieXRlcyA9IFtVSW50OF0odHJ5IFhDVFVud3JhcChEYXRhKGJhc2U2NEVuY29kZWQ6IGVu
+          Y29kZWQpKSkKKyAgICAgICAgICAgIGxldCBpbWFnZSA9IHRyeSBYQ1RVbndyYXAoR0xURldlYlAu
+          cmdiYShieXRlcywgbWF4U291cmNlUGl4ZWxzOiAyKSkKKyAgICAgICAgICAgIFhDVEFzc2VydEVx
+          dWFsKFtpbWFnZS53aWR0aCwgaW1hZ2UuaGVpZ2h0XSwgWzIsIDFdKQorICAgICAgICAgICAgWENU
+          QXNzZXJ0RXF1YWwoaW1hZ2UucGl4ZWxzLCBleHBlY3RlZCkKKyAgICAgICAgfQorICAgICAgICBs
+          ZXQgdHJ1bmNhdGVkID0gW1VJbnQ4XSh0cnkgWENUVW53cmFwKERhdGEoYmFzZTY0RW5jb2RlZDog
+          IlVrbEdSaG9BQUFCWFJVSlFWbEE0VEE0QUFBQXZBUUFBQURoQVFBRStjTkQvQWc9PSIpKSkKKyAg
+          ICAgICAgWENUQXNzZXJ0TmlsKEdMVEZXZWJQLnJnYmEodHJ1bmNhdGVkLCBtYXhTb3VyY2VQaXhl
+          bHM6IDIpKQogICAgIH0KIAogICAgIGZ1bmMgdGVzdFJlYWRzQURpc3RhbmNlU3ltYm9sT3V0c2lk
+          ZVRoZUFscGhhYmV0QXNMaWJ3ZWJwKCkgdGhyb3dzIHsK
+          PATCH
+          echo 'de8e47aa38f19c3713d9b280aa0aec09e9552ae15fc5279f45eeccad2e5b738a  reports/reviewed.patch' | sha256sum -c -
+          git -C pkg-candidate apply --check ../reports/reviewed.patch
+          git -C pkg-candidate apply ../reports/reviewed.patch
+          git -C pkg apply --include=Tests/LoomGLTFTests/GLTFWebPTests.swift ../reports/reviewed.patch
+          test "$(git hash-object pkg/Sources/LoomGLTF/GLTFWebPLossless.swift)" = 03e9181507803fdd5d2a9a46cb93377c02e3f539
+          test "$(git hash-object pkg-candidate/Sources/LoomGLTF/GLTFWebPLossless.swift)" = d3323dfde1a43581c2b7bdd4daa0ce2c5b5b09b7
+          test "$(git hash-object pkg/Tests/LoomGLTFTests/GLTFWebPTests.swift)" = fdfab2cafaad99c43951e4cf49ec9d3d9f74a603
+          cmp pkg/Tests/LoomGLTFTests/GLTFWebPTests.swift pkg-candidate/Tests/LoomGLTFTests/GLTFWebPTests.swift
+          cat > Dockerfile <<DOCKER
+          FROM $IMAGE
+          RUN apt-get update --snapshot 20261220T000000Z \\
+           && apt-get install -y --no-install-recommends --snapshot 20261220T000000Z webp valgrind \\
+           && rm -rf /var/lib/apt/lists/*
+          DOCKER
+          docker build --quiet --tag loom-webp-baseline - < Dockerfile
+          box() {
+            docker run --rm --network none --cap-drop ALL --security-opt=no-new-privileges \
+              --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/qa" -w /qa loom-webp-baseline "$@"
+          }
+          box bash -c 'swift --version; cwebp -version; valgrind --version; dpkg-query -W webp valgrind' > reports/tool-versions.txt
+          box bash -euo pipefail -c '
+          while read -r model file hash; do
+            cwebp -quiet -lossless -exact -m 4 "inputs/$file" -o "inputs/${file%.png}.webp"
+          done < inputs/asset-list.txt
+          sha256sum inputs/*.png inputs/*.webp > reports/input-sha256.txt
+          for stage in pkg pkg-candidate; do
+            swift build --package-path "$stage" -c release -Xswiftc -enable-testing --jobs 2
+            swift test --package-path "$stage" -c release -Xswiftc -enable-testing --jobs 2 --parallel --num-workers 1 --filter GLTFWebPTests --xunit-output "/qa/reports/$stage-tests.xml"
+          done
+          '
+          python3 -B - <<'PY'
+          import pathlib,xml.etree.ElementTree as ET,struct
+          inputs=sorted(pathlib.Path("inputs").glob("*.webp"))
+          assert len(inputs)==8,inputs
+          for p in inputs:
+              b=p.read_bytes()
+              assert b[:4]==b"RIFF" and b[8:12]==b"WEBP"
+              c=12
+              kinds=[]
+              while c+8<=len(b):
+                  tag=b[c:c+4]; n=struct.unpack_from("<I",b,c+4)[0]
+                  assert c+8+n<=len(b)
+                  kinds.append(tag); c+=8+n+(n%2)
+              assert b"VP8L" in kinds and b"VP8 " not in kinds, (p,kinds)
+          for stage in ("pkg","pkg-candidate"):
+              cases=list(ET.parse(f"reports/{stage}-tests.xml").iter("testcase"))
+              assert len(cases)==12 and all(c.get("classname","").endswith("GLTFWebPTests") for c in cases),cases
+              assert any(c.get("name","").removesuffix("()")=="testMixedSingletonChannelsConsumeNoBits" for c in cases)
+              assert not any(c.find(t) is not None for c in cases for t in ("failure","error","skipped"))
+          print("Both exact staged variants passed all 12 actual WebP XCTest cases; 8 real CC0 textures converted")
+          PY
+          box bash -euo pipefail -c '
+          image=0
+          for file in inputs/*.webp; do
+            name=$(basename "$file" .webp)
+            image=$((image+1))
+            for round in 1 2 3; do
+              if (( (image+round)%2 )); then order="pkg pkg-candidate pkg-candidate pkg"; else order="pkg-candidate pkg pkg pkg-candidate"; fi
+              leg=0
+              for stage in $order; do
+                leg=$((leg+1))
+                timeout 60s "$stage/.build/release/webpbench" "$file" 3 "reports/$name-$stage.rgba" | while IFS= read -r line; do printf "%s\t%s\t%s\t%s\n" "$round" "$leg" "$stage" "$line"; done >> reports/paired-time.tsv
+                sha256sum "reports/$name-$stage.rgba" >> "reports/$stage-output-sha256.txt"
+              done
+              cmp "reports/$name-pkg.rgba" "reports/$name-pkg-candidate.rgba"
+            done
+            # Alternate profile order by image; each profile is bounded. Ir is simulated
+            # full-process count, including one warmup, hashing, and output.
+            if (( image%2 )); then order="pkg pkg-candidate"; else order="pkg-candidate pkg"; fi
+            for stage in $order; do
+              timeout 90s valgrind --tool=callgrind --callgrind-out-file="reports/$name-$stage.callgrind" "$stage/.build/release/webpbench" "$file" 2 "reports/$name-$stage.rgba" > /dev/null 2> "reports/$name-$stage.valgrind.txt"
+              callgrind_annotate --inclusive=yes --threshold=95 "reports/$name-$stage.callgrind" > "reports/$name-$stage.inclusive.txt"
+              callgrind_annotate --inclusive=no --threshold=95 "reports/$name-$stage.callgrind" > "reports/$name-$stage.exclusive.txt"
+            done
+            cmp "reports/$name-pkg.rgba" "reports/$name-pkg-candidate.rgba"
+            rm "reports/$name-pkg.rgba" "reports/$name-pkg-candidate.rgba"
+          done
+          '
+          python3 -B - <<'PY'
+          import pathlib,statistics,re,collections
+          root=pathlib.Path("reports")
+          rows=collections.defaultdict(list)
+          for line in (root/"paired-time.tsv").read_text().splitlines():
+              round,leg,stage,name,i,w,h,ns,crc=line.split("\t")
+              rows[name].append((int(round),int(leg),stage,int(i),w,h,int(ns),crc))
+          assert len(rows)==8
+          for name,values in rows.items():
+              assert len(values)==36
+              assert len({(x[4],x[5],x[7]) for x in values})==1
+              medians={}
+              for stage in ("pkg","pkg-candidate"):
+                  selected=[x for x in values if x[2]==stage]
+                  assert len(selected)==18
+                  assert len({(x[0],x[1],x[3]) for x in selected})==18
+                  n=[x[6]/1e6 for x in selected]
+                  medians[stage]=statistics.median(n)
+                  print(f"{name} {stage}: median {medians[stage]:.3f} ms; min/max {min(n):.3f}/{max(n):.3f}; stdev {statistics.stdev(n):.3f}")
+              print(f"  paired-host wall change {100*(medians['pkg-candidate']/medians['pkg']-1):+.2f}%")
+              counts=[]
+              for stage in ("pkg","pkg-candidate"):
+                  p=root/(name.removesuffix(".webp")+f"-{stage}.callgrind")
+                  trace=p.read_text()
+                  assert "events: Ir" in trace,p
+                  m=re.search(r"^summary: (\d+)$",trace,re.M)
+                  assert m,p
+                  counts.append(int(m.group(1)))
+              assert min(counts)>0
+              print(f"  process-wide Callgrind Ir {counts}, change {100*(counts[1]/counts[0]-1):+.2f}%")
+          def hashes(stage):
+              result={}
+              for line in (root/f"{stage}-output-sha256.txt").read_text().splitlines():
+                  digest,name=line.split()
+                  name=name.removesuffix(f"-{stage}.rgba")
+                  result.setdefault(name,[]).append(digest)
+              assert len(result)==8 and all(len(v)==6 and len(set(v))==1 for v in result.values())
+              return {k:v[0] for k,v in result.items()}
+          assert hashes("pkg")==hashes("pkg-candidate")
+          print("Eight exact full-output SHA256 match between baseline and candidate across all trials.")
+          print("Local Release paired result only; reference arena and hardware counters not measured.")
+          PY
+      - name: Preserve bounded textual evidence only
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: loom-webp-singleton-pair
+          path: |
+            qa-work/reports/pins.txt
+            qa-work/reports/source-blobs.txt
+            qa-work/reports/asset-list.txt
+            qa-work/reports/license-*.md
+            qa-work/reports/tool-versions.txt
+            qa-work/reports/input-sha256.txt
+            qa-work/reports/*-output-sha256.txt
+            qa-work/reports/paired-time.tsv
+            qa-work/reports/*-tests*.xml
+            qa-work/reports/*.inclusive.txt
+            qa-work/reports/*.exclusive.txt
+            qa-work/reports/*.valgrind.txt
+            qa-work/reports/reviewed.patch
+          if-no-files-found: error
+          retention-days: 5
