@@ -216,7 +216,11 @@ jobs:
               else:
                   main()
           '@ | Set-Content -Encoding utf8 -Path drive-dot-qa.py
-          python drive-dot-qa.py
+          $qaPython = Join-Path $env:RUNNER_TOOL_CACHE 'Python\3.12.10\x64\python.exe'
+          if (-not (Test-Path -LiteralPath $qaPython -PathType Leaf)) { throw 'Hosted tool-cache Python not found' }
+          & $qaPython -c 'import sys; print(sys.executable)'
+          if ($LASTEXITCODE -ne 0) { throw 'Hosted Python unavailable' }
+          & $qaPython drive-dot-qa.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
