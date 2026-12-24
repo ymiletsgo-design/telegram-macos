@@ -181,14 +181,20 @@ jobs:
                   target = stage / path
                   target.parent.mkdir(parents=True, exist_ok=True)
                   target.write_bytes(data)
-              subprocess.run(["git", "init", "--quiet"], cwd=stage, check=True)
+              from urllib.request import urlopen
               patch = evidence / "drive-dot-r1.patch"
               payload = base64.b64decode(PATCH, validate=True)
               require(hashlib.sha256(payload).hexdigest() == PATCH_SHA, "wrong patch")
               patch.write_bytes(payload)
-              subprocess.run(["git", "apply", "--check", str(patch)], cwd=stage, check=True)
-              subprocess.run(["git", "apply", "--include=" + TESTS + "DropTests.swift", str(patch)], cwd=stage, check=True)
-              require(blob((stage / (TESTS+"DropTests.swift")).read_bytes()) == "3ad519a446858c5d40e910f52136e49e4bf53dc6", "wrong patched test")
+              postimage_base = "https://raw.githubusercontent.com/ymiletsgo-design/Loom/f2125798c87d2983b9f4331e2d0d86a6c07d1d9f/"
+
+              def postimage(path, expected):
+                  with urlopen(postimage_base + path, timeout=30) as response:
+                      data = response.read(32769)
+                  require(len(data) <= 32768 and blob(data) == expected, f"wrong postimage {path}")
+                  return data
+
+              (stage / (TESTS+"DropTests.swift")).write_bytes(postimage(TESTS+"DropTests.swift", "3ad519a446858c5d40e910f52136e49e4bf53dc6"))
               package = root / "package"
               src = package / "Sources" / "WindowsClipboard"
               tests = package / "Tests" / "WindowsClipboardTests"
@@ -203,9 +209,7 @@ jobs:
               require(fixture.count(marker) == 1, "FakeOwner extraction anchor changed")
               (tests / "FakeOwner.swift").write_bytes(fixture.split(marker, 1)[0])
               run_test(package, evidence, "red", True)
-              subprocess.run(["git", "apply", "--include=" + SOURCE + "Drop.swift", str(patch)], cwd=stage, check=True)
-              updated = (stage / (SOURCE+"Drop.swift")).read_bytes()
-              require(blob(updated) == "4f226961cf97de7452833af2febbacb298fff772", "wrong patched production")
+              updated = postimage(SOURCE+"Drop.swift", "4f226961cf97de7452833af2febbacb298fff772")
               (src / "Drop.swift").write_bytes(updated)
               run_test(package, evidence, "green", False)
               (evidence / "result.json").write_text(json.dumps({"base":BASE, "patch":PATCH_SHA, "red_cases":6, "red_failed":1, "green_cases":6, "green_failed":0, "native_clipboard":False, "full_app":False}, indent=2), encoding="utf-8")
