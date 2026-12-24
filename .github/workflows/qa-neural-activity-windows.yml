@@ -1,0 +1,64 @@
+name: NeuralActivityViews full Windows baseline
+on:
+  push:
+    branches: [qa/neural-activity-windows-3286]
+    paths: [.github/workflows/qa-neural-activity-windows.yml]
+permissions:
+  contents: read
+jobs:
+  windows:
+    if: github.repository == 'ymiletsgo-design/telegram-macos' && github.event.repository.private == false
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+        working-directory: clean checkout
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: TelegramMessenger/telegram-macos
+          ref: 2aef8245c8bf724b44696c3b70e014b6720dc2be
+          persist-credentials: false
+          path: clean checkout
+      - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
+        with:
+          swift-version: swift-6.4.4-release
+          swift-build: 6.4.4-RELEASE
+      - name: Materialize exact public dependency
+        run: |
+          set -euo pipefail
+          mkdir -p reports
+          test "$(git rev-parse HEAD)" = 2aef8245c8bf724b44696c3b70e014b6720dc2be
+          git config --global url."https://github.com/".insteadOf "git@github.com:"
+          git submodule update --init --depth 1 -- packages/Loom
+          test "$(git -C packages/Loom rev-parse HEAD)" = 334ad9c3b059d1755b49f995683ab0aeffad152b
+          { git rev-parse HEAD; git -C packages/Loom rev-parse HEAD; swift --version; python -c "import platform; print(platform.platform(), platform.machine())"; } | tee reports/pins.txt
+          git ls-tree -r HEAD packages/NeuralActivityViews > reports/package-blobs.txt
+          git status --porcelain
+      - name: Whole-package Windows build
+        run: |
+          set -euo pipefail
+          python -B tools/test-linux-packages NeuralActivityViews 2>&1 | tee reports/build.log
+      - name: All actual package tests on Windows
+        run: |
+          set -euo pipefail
+          swift test --package-path packages/NeuralActivityViews --scratch-path .build/windows-packages/NeuralActivityViews --enable-swift-testing -Xcxx -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH --disable-index-store --xunit-output "$(cygpath -am reports/windows.xml)" 2>&1 | tee reports/test.log
+          python - <<'PY'
+          import pathlib, xml.etree.ElementTree as ET
+          test = ET.parse('reports/windows.xml').getroot()
+          cases = test.findall('.//testcase')
+          assert cases, 'zero XCTest cases'
+          assert not any(c.findall('failure') or c.findall('error') for c in cases)
+          names = ' '.join((c.get('classname','')+' '+c.get('name','')) for c in cases)
+          assert 'ChatNeuralWindowVisibility' in names and 'ChatNeuralRendering' in names, names[:600]
+          print(f'Actual XCTest cases: {len(cases)}; skipped: {sum(bool(c.findall("skipped")) for c in cases)}')
+          PY
+      - name: Upload Windows baseline evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: neural-activity-windows-baseline
+          path: clean checkout/reports
+          if-no-files-found: warn
+          retention-days: 7
