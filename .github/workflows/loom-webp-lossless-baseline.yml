@@ -1,0 +1,213 @@
+name: Private Loom lossless WebP Release baseline
+on:
+  push:
+    branches: [qa/loom-webp-lossless-baseline]
+    paths: [.github/workflows/loom-webp-lossless-baseline.yml]
+permissions:
+  contents: read
+concurrency:
+  group: qa-loom-webp-lossless-baseline
+  cancel-in-progress: false
+jobs:
+  baseline:
+    if: github.repository == 'ymiletsgo-design/telegram-macos' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Measure exact upstream WebP decoder in Release (pre-claim baseline)
+        shell: bash
+        run: |
+          #!/usr/bin/env bash
+          # Private QA only: no production changes; pre-claim baseline, not arena submission.
+          set -euo pipefail
+          export LOOM_PIN=6415498f0ec5d6dcd8836dc0211a3ee6ee475dfe
+          export ASSET_PIN=6927e3f720516e33929f0361d564a2c075f4b3d2
+          IMAGE=swift:6.4.4-noble@sha256:bebbd782deedca01bba833c13bc9c59fdedfe021d6ef297d257e2ea316998a64
+          test "$(uname -m)" = x86_64
+          test "$(df -BG --output=avail . | tail -1 | tr -dc 0-9)" -ge 10
+          mkdir qa-work
+          cd qa-work
+          mkdir pkg inputs reports
+          git init -q fetch
+          git -C fetch remote add upstream https://github.com/TelegramMessenger/Loom.git
+          git -C fetch config remote.upstream.promisor true
+          git -C fetch config remote.upstream.partialclonefilter blob:none
+          GIT_TERMINAL_PROMPT=0 git -C fetch fetch --quiet --depth=1 --no-tags --filter=blob:none upstream "$LOOM_PIN"
+          test "$(git -C fetch rev-parse FETCH_HEAD)" = "$LOOM_PIN"
+          git -C fetch archive FETCH_HEAD -- Sources/LoomGLTF Sources/LoomSIMD Sources/LoomPortableSIMD Sources/LoomModelPayload Sources/LoomWireBytes Tests/LoomGLTFTests/GLTFWebPTests.swift | tar -xf - -C pkg
+          git -C fetch ls-tree -r FETCH_HEAD -- Sources/LoomGLTF Sources/LoomSIMD Sources/LoomPortableSIMD Sources/LoomModelPayload Sources/LoomWireBytes Tests/LoomGLTFTests/GLTFWebPTests.swift > reports/source-blobs.txt
+          while read -r mode type hash path; do
+            test "$type" = blob
+            test "$mode" = 100644 || test "$mode" = 100755
+            test "$(git hash-object --no-filters "pkg/$path")" = "$hash"
+          done < reports/source-blobs.txt
+          cat > inputs/asset-list.txt <<'ASSETS'
+          Avocado Avocado_baseColor.png 38630edf8d0c8444b1a76dbfb2bcebe050d07303
+          Avocado Avocado_normal.png 268387b9c6efe55b84164acc52d6bf20689a89fa
+          Avocado Avocado_roughnessMetallic.png 97c7f735395fa4798d85660d70146eb893f41336
+          WaterBottle WaterBottle_baseColor.png f28c3f27d6dcfc1316a6cc00a4111b89cd4438b8
+          WaterBottle WaterBottle_emissive.png 338905ffcef57d75868a2eb8abe2325291691089
+          WaterBottle WaterBottle_occlusionRoughnessMetallic.png 0999b4fd02a582785c39055e86fed916eb5df486
+          BoomBox BoomBox_baseColor.png 992429df5b1808b2f2c825e42eb3c576ee3885c9
+          BoomBox BoomBox_normal.png 6953c0249b79e99656ff9401129bafa74466e0e8
+          ASSETS
+          while read -r model file hash; do
+            curl --fail --silent --show-error --location --max-time 60 --retry 2 -o "inputs/$file" "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/$ASSET_PIN/Models/$model/glTF/$file"
+            test "$(git hash-object --no-filters "inputs/$file")" = "$hash"
+          done < inputs/asset-list.txt
+          for model in Avocado WaterBottle BoomBox; do
+            curl --fail --silent --show-error --location --max-time 30 -o "reports/license-$model.md" "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/$ASSET_PIN/Models/$model/README.md"
+            grep -F 'Creative Commons Zero v1.0 Universal' "reports/license-$model.md"
+          done
+          cp inputs/asset-list.txt reports/
+          printf '%s\n' "$LOOM_PIN" "$ASSET_PIN" "$IMAGE" > reports/pins.txt
+          cat > pkg/Package.swift <<'SWIFT'
+           // swift-tools-version: 5.9
+          import PackageDescription
+          let package = Package(name: "WebPBaseline", targets: [
+              .target(name: "LoomPortableSIMD"),
+              .target(name: "LoomSIMD", dependencies: ["LoomPortableSIMD"]),
+              .target(name: "LoomWireBytes"),
+              .target(name: "LoomModelPayload", dependencies: ["LoomSIMD", "LoomWireBytes"]),
+              .target(name: "LoomGLTF", dependencies: ["LoomSIMD", "LoomModelPayload", "LoomWireBytes"]),
+              .testTarget(name: "LoomGLTFTests", dependencies: ["LoomGLTF", "LoomWireBytes"]),
+              .executableTarget(name: "webpbench", dependencies: ["LoomGLTF", "LoomWireBytes"])
+          ])
+          SWIFT
+          # Match SwiftPM's required version directive without leading whitespace.
+          sed -i '1s/^ //' pkg/Package.swift
+          mkdir pkg/Sources/webpbench
+          cat > pkg/Sources/webpbench/main.swift <<'SWIFT'
+          import Foundation
+          import Dispatch
+          import LoomWireBytes
+          @testable import LoomGLTF
+          
+          let args = CommandLine.arguments
+          precondition(args.count == 4)
+          let input = URL(fileURLWithPath: args[1])
+          let count = Int(args[2])!
+          precondition(count >= 1 && count <= 12)
+          let bytes = [UInt8](try Data(contentsOf: input))
+          func read() -> GLTFPNG.Image {
+              guard let image = GLTFWebP.rgba(bytes, maxSourcePixels: 16_777_216),
+                    image.pixels.count == image.width * image.height * 4 else {
+                  fatalError("invalid texture: \(input.lastPathComponent)")
+              }
+              return image
+          }
+          let first = read()
+          try Data(first.pixels).write(to: URL(fileURLWithPath: args[3]))
+          let expected = LoomInflater.crc32(first.pixels[...])
+          for iteration in 0..<count {
+              let start = DispatchTime.now().uptimeNanoseconds
+              let image = read()
+              let end = DispatchTime.now().uptimeNanoseconds
+              precondition(image.width == first.width && image.height == first.height)
+              let crc = LoomInflater.crc32(image.pixels[...])
+              precondition(crc == expected)
+              print("\(input.lastPathComponent)\t\(iteration)\t\(image.width)\t\(image.height)\t\(end-start)\t\(crc)")
+          }
+          SWIFT
+          cat > Dockerfile <<DOCKER
+          FROM $IMAGE
+          RUN apt-get update --snapshot 20261220T000000Z \\
+           && apt-get install -y --no-install-recommends --snapshot 20261220T000000Z webp valgrind \\
+           && rm -rf /var/lib/apt/lists/*
+          DOCKER
+          docker build --quiet --tag loom-webp-baseline - < Dockerfile
+          box() {
+            docker run --rm --network none --cap-drop ALL --security-opt=no-new-privileges \
+              --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/qa" -w /qa loom-webp-baseline "$@"
+          }
+          box bash -c 'swift --version; cwebp -version; valgrind --version; dpkg-query -W webp valgrind' > reports/tool-versions.txt
+          box bash -euo pipefail -c '
+          while read -r model file hash; do
+            cwebp -quiet -lossless -exact -m 4 "inputs/$file" -o "inputs/${file%.png}.webp"
+          done < inputs/asset-list.txt
+          sha256sum inputs/*.png inputs/*.webp > reports/input-sha256.txt
+          swift build --package-path pkg -c release -Xswiftc -enable-testing --jobs 2
+          swift test --package-path pkg -c release -Xswiftc -enable-testing --jobs 2 --parallel --num-workers 1 --filter GLTFWebPTests --xunit-output /qa/reports/webp-tests.xml
+          '
+          python3 -B - <<'PY'
+          import pathlib,xml.etree.ElementTree as ET,struct
+          inputs=sorted(pathlib.Path("inputs").glob("*.webp"))
+          assert len(inputs)==8,inputs
+          for p in inputs:
+              b=p.read_bytes()
+              assert b[:4]==b"RIFF" and b[8:12]==b"WEBP"
+              c=12
+              kinds=[]
+              while c+8<=len(b):
+                  tag=b[c:c+4]; n=struct.unpack_from("<I",b,c+4)[0]
+                  assert c+8+n<=len(b)
+                  kinds.append(tag); c+=8+n+(n%2)
+              assert b"VP8L" in kinds and b"VP8 " not in kinds, (p,kinds)
+          cases=list(ET.parse("reports/webp-tests.xml").iter("testcase"))
+          assert len(cases)==11 and all(c.get("classname","").endswith("GLTFWebPTests") for c in cases)
+          assert not any(c.find(t) is not None for c in cases for t in ("failure","error","skipped"))
+          print("11 actual WebP XCTest cases passed; 8 real CC0 textures converted")
+          PY
+          box bash -euo pipefail -c '
+          bin=pkg/.build/release/webpbench
+          for file in inputs/*.webp; do
+            name=$(basename "$file" .webp)
+            timeout 60s "$bin" "$file" 7 "reports/$name.rgba" >> reports/time.tsv
+            sha256sum "reports/$name.rgba" >> reports/output-sha256.txt
+            # The worker counts full process including one warmup, hashing, and output.
+            # No timing numbers from this instrumented run are used. Callgrind Ir is
+            # simulated instruction events, not hardware/reference-arena measurement.
+            for trial in 1 2; do
+              timeout 90s valgrind --tool=callgrind --callgrind-out-file="reports/$name-$trial.callgrind" "$bin" "$file" 2 "reports/$name.rgba" > /dev/null 2> "reports/$name-$trial.valgrind.txt"
+              callgrind_annotate --inclusive=yes --threshold=95 "reports/$name-$trial.callgrind" > "reports/$name-$trial.inclusive.txt"
+              callgrind_annotate --inclusive=no --threshold=95 "reports/$name-$trial.callgrind" > "reports/$name-$trial.exclusive.txt"
+            done
+            rm "reports/$name.rgba"
+          done
+          '
+          python3 -B - <<'PY'
+          import pathlib,statistics,re
+          root=pathlib.Path("reports")
+          rows={}
+          for line in (root/"time.tsv").read_text().splitlines():
+              name,i,w,h,ns,crc=line.split("\t")
+              rows.setdefault(name,[]).append((int(i),int(ns),w,h,crc))
+          assert len(rows)==8
+          for name,values in rows.items():
+              assert sorted(x[0] for x in values)==list(range(7))
+              assert len({x[2:] for x in values})==1
+              n=[x[1]/1e6 for x in values]
+              print(f"{name}: {values[0][2]}x{values[0][3]} median {statistics.median(n):.3f} ms, min/max {min(n):.3f}/{max(n):.3f}, stdev {statistics.stdev(n):.3f}")
+              counts=[]
+              for trial in (1,2):
+                  p=root/(name.removesuffix(".webp")+f"-{trial}.callgrind")
+                  trace=p.read_text()
+                  assert "events: Ir" in trace,p
+                  m=re.search(r"^summary: (\d+)$",trace,re.M)
+                  assert m,p
+                  counts.append(int(m.group(1)))
+              assert min(counts)>0
+              print(f"  process-wide Callgrind Ir {counts}, range {100*(max(counts)-min(counts))/statistics.mean(counts):.3f}%")
+          print("Baseline only. Read profile top symbols; no speedup or arena claim.")
+          PY
+          cp reports/time.tsv reports/release-time.tsv
+      - name: Preserve bounded textual evidence only
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: loom-webp-lossless-baseline
+          path: |
+            qa-work/reports/pins.txt
+            qa-work/reports/source-blobs.txt
+            qa-work/reports/asset-list.txt
+            qa-work/reports/license-*.md
+            qa-work/reports/tool-versions.txt
+            qa-work/reports/input-sha256.txt
+            qa-work/reports/output-sha256.txt
+            qa-work/reports/*time.tsv
+            qa-work/reports/webp-tests*.xml
+            qa-work/reports/*.inclusive.txt
+            qa-work/reports/*.exclusive.txt
+            qa-work/reports/*.valgrind.txt
+          if-no-files-found: error
+          retention-days: 5
