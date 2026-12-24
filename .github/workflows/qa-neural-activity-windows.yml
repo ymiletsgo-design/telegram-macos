@@ -1,4 +1,4 @@
-name: NeuralActivityViews native Windows and Linux baseline
+name: NeuralActivityViews official test runner integration
 on:
   push:
     branches: [qa/neural-activity-windows-3286]
@@ -13,97 +13,111 @@ jobs:
     defaults:
       run:
         shell: bash
-        working-directory: clean checkout
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: TelegramMessenger/telegram-macos
-          ref: 2aef8245c8bf724b44696c3b70e014b6720dc2be
+          ref: 450e6879e7c5b079617a025deb316d100508e1ab
           persist-credentials: false
-          path: clean checkout
       - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
         with:
           swift-version: swift-6.4.4-release
           swift-build: 6.4.4-RELEASE
-      - name: Materialize exact public dependency
+      - name: Apply exact one-line suite registration and materialize dependency
         run: |
           set -euo pipefail
           mkdir -p reports
-          test "$(git rev-parse HEAD)" = 2aef8245c8bf724b44696c3b70e014b6720dc2be
+          test "$(git rev-parse HEAD)" = 450e6879e7c5b079617a025deb316d100508e1ab
+          test "$(git hash-object tools/test-linux-parsers)" = 32c5bba94ce28183c1a6c5b05230cb203c9f048b
+          git apply <<'PATCH'
+          --- a/tools/test-linux-parsers
+          +++ b/tools/test-linux-parsers
+          @@ -84,6 +84,7 @@
+               {"package": "ChatCompactRows", "suite": "ChatCompactRulesTests", "submodules": []},
+               {"package": "InputView", "suite": "InputViewTests", "submodules": []},
+               {"package": "NeuralActivityViews", "suite": "NeuralActivityMotionTests", "submodules": []},
+          +    {"package": "NeuralActivityViews", "suite": "NeuralActivityViewsTests", "submodules": ["packages/Loom"], "optimized": False},
+               {"package": "RichTextEditorViews", "suite": "EditorTextGeometryTests", "submodules": []},
+               {"package": "InstantPageUI", "suite": "InstantPageStateTests", "submodules": []},
+               {"package": "WalletUI", "suite": "WalletUITests", "submodules": []},
+          PATCH
+          test "$(git hash-object tools/test-linux-parsers)" = ca4e82982973f32f1961ddaeb187b0cf0d5a5aa0
+          git diff --check
+          git diff | tee reports/change.diff
+          test "$(python -B tools/test-linux-parsers --submodules NeuralActivityViewsTests | tr -d '\r')" = packages/Loom
           git config --global url."https://github.com/".insteadOf "git@github.com:"
           git submodule update --init --depth 1 -- packages/Loom
           test "$(git -C packages/Loom rev-parse HEAD)" = 334ad9c3b059d1755b49f995683ab0aeffad152b
-          { git rev-parse HEAD; git -C packages/Loom rev-parse HEAD; swift --version; python -c "import platform; print(platform.platform(), platform.machine())"; } | tee reports/pins.txt
-          git ls-tree -r HEAD packages/NeuralActivityViews > reports/package-blobs.txt
-          git status --porcelain
-      - name: Whole-package Windows build
+      - name: Run existing official isolated parser test runner
         run: |
           set -euo pipefail
-          python -B tools/test-linux-packages NeuralActivityViews 2>&1 | tee reports/build.log
-      - name: All actual package tests on Windows
-        run: |
-          set -euo pipefail
-          swift test --package-path packages/NeuralActivityViews --scratch-path .build/windows-packages/NeuralActivityViews --enable-swift-testing -Xcxx -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH --enable-index-store --xunit-output "$(cygpath -am reports/windows.xml)" 2>&1 | tee reports/test.log
-          python - <<'PY'
-          import pathlib, xml.etree.ElementTree as ET
-          test = ET.parse('reports/windows.xml').getroot()
-          cases = test.findall('.//testcase')
-          assert cases, 'zero XCTest cases'
-          assert not any(c.findall('failure') or c.findall('error') for c in cases)
-          names = ' '.join((c.get('classname','')+' '+c.get('name','')) for c in cases)
-          assert 'ChatNeuralWindowVisibility' in names and 'ChatNeuralRendering' in names, names[:600]
-          print(f'Actual XCTest cases: {len(cases)}; skipped: {sum(bool(c.findall("skipped")) for c in cases)}')
-          PY
-      - name: Upload Windows baseline evidence
+          python -B tools/test-linux-parsers NeuralActivityViewsTests 2>&1 | tee reports/runner.log
+          grep -E '\| NeuralActivityViewsTests \|.*\| 9 \| [0-9]+ \| passed \|' reports/runner.log
+      - name: Upload evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: neural-activity-windows-baseline
-          path: clean checkout/reports
+          name: neural-ci-windows
+          path: |
+            reports
+            .build/windows-parsers/NeuralActivityViewsTests*.xml
+          include-hidden-files: true
           if-no-files-found: warn
           retention-days: 7
   linux:
     if: github.repository == 'ymiletsgo-design/telegram-macos' && github.event.repository.private == false
     runs-on: ubuntu-latest
-    timeout-minutes: 30
-    env:
-      SWIFT_IMAGE: swift:6.4.4-noble@sha256:bebbd782deedca01bba833c13bc9c59fdedfe021d6ef297d257e2ea316998a64
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: TelegramMessenger/telegram-macos
-          ref: 2aef8245c8bf724b44696c3b70e014b6720dc2be
+          ref: 450e6879e7c5b079617a025deb316d100508e1ab
           persist-credentials: false
-      - name: Materialize exact public dependency and toolchain
+      - name: Apply exact one-line suite registration and materialize dependency
         run: |
           set -euo pipefail
           mkdir -p reports
-          test "$(git rev-parse HEAD)" = 2aef8245c8bf724b44696c3b70e014b6720dc2be
+          test "$(git rev-parse HEAD)" = 450e6879e7c5b079617a025deb316d100508e1ab
+          test "$(git hash-object tools/test-linux-parsers)" = 32c5bba94ce28183c1a6c5b05230cb203c9f048b
+          git apply <<'PATCH'
+          --- a/tools/test-linux-parsers
+          +++ b/tools/test-linux-parsers
+          @@ -84,6 +84,7 @@
+               {"package": "ChatCompactRows", "suite": "ChatCompactRulesTests", "submodules": []},
+               {"package": "InputView", "suite": "InputViewTests", "submodules": []},
+               {"package": "NeuralActivityViews", "suite": "NeuralActivityMotionTests", "submodules": []},
+          +    {"package": "NeuralActivityViews", "suite": "NeuralActivityViewsTests", "submodules": ["packages/Loom"], "optimized": False},
+               {"package": "RichTextEditorViews", "suite": "EditorTextGeometryTests", "submodules": []},
+               {"package": "InstantPageUI", "suite": "InstantPageStateTests", "submodules": []},
+               {"package": "WalletUI", "suite": "WalletUITests", "submodules": []},
+          PATCH
+          test "$(git hash-object tools/test-linux-parsers)" = ca4e82982973f32f1961ddaeb187b0cf0d5a5aa0
+          git diff --check
+          git diff | tee reports/change.diff
+          test "$(python -B tools/test-linux-parsers --submodules NeuralActivityViewsTests | tr -d '\r')" = packages/Loom
           git config --global url."https://github.com/".insteadOf "git@github.com:"
           git submodule update --init --depth 1 -- packages/Loom
           test "$(git -C packages/Loom rev-parse HEAD)" = 334ad9c3b059d1755b49f995683ab0aeffad152b
-          docker pull --quiet "$SWIFT_IMAGE"
-          { git rev-parse HEAD; git -C packages/Loom rev-parse HEAD; docker run --rm --network none "$SWIFT_IMAGE" swift --version; } | tee reports/pins.txt
-      - name: Whole-package Linux build and tests
+      - name: Run existing official isolated parser test runner
+        env:
+          SWIFT_IMAGE: swift:6.4.4-noble@sha256:bebbd782deedca01bba833c13bc9c59fdedfe021d6ef297d257e2ea316998a64
         run: |
           set -euo pipefail
-          prefix="docker run --rm --network none --user $(id -u):$(id -g) --env HOME=/tmp --volume $PWD:$PWD --workdir $PWD $SWIFT_IMAGE"
-          python3 -B tools/test-linux-packages NeuralActivityViews --prefix "$prefix" 2>&1 | tee reports/build.log
-          $prefix swift test --package-path packages/NeuralActivityViews --scratch-path .build/linux-packages/NeuralActivityViews --enable-swift-testing --enable-index-store --xunit-output "$PWD/reports/linux.xml" 2>&1 | tee reports/test.log
-          python3 - <<'PYTEST'
-          import xml.etree.ElementTree as ET
-          cases = ET.parse('reports/linux.xml').getroot().findall('.//testcase')
-          assert cases, 'zero XCTest cases'
-          assert not any(c.findall('failure') or c.findall('error') for c in cases)
-          names = ' '.join((c.get('classname','')+' '+c.get('name','')) for c in cases)
-          assert 'ChatNeuralWindowVisibility' in names and 'ChatNeuralRendering' in names, names[:600]
-          print(f'Actual XCTest cases: {len(cases)}; skipped: {sum(bool(c.findall("skipped")) for c in cases)}')
-          PYTEST
-      - name: Upload Linux baseline evidence
+          docker pull --quiet "$SWIFT_IMAGE"
+          python3 -B tools/test-linux-parsers NeuralActivityViewsTests --prefix "docker run --rm --network none --user $(id -u):$(id -g) --env HOME=/tmp --volume $PWD:$PWD --workdir $PWD $SWIFT_IMAGE" 2>&1 | tee reports/runner.log
+          grep -E '\| NeuralActivityViewsTests \|.*\| 9 \| [0-9]+ \| passed \|' reports/runner.log
+      - name: Upload evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: neural-activity-linux-baseline
-          path: reports
+          name: neural-ci-linux
+          path: |
+            reports
+            .build/linux-parsers/NeuralActivityViewsTests*.xml
+          include-hidden-files: true
           if-no-files-found: warn
           retention-days: 7
