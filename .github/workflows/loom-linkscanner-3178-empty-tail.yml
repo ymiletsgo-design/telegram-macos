@@ -1,0 +1,165 @@
+name: Loom #3178 empty host after punctuation removal
+on:
+  push:
+    branches: [qa/loom-linkscanner-3178-empty-tail]
+    paths: [.github/workflows/loom-linkscanner-3178-empty-tail.yml]
+permissions:
+  contents: read
+concurrency:
+  group: qa-loom-linkscanner-3178-empty-tail
+  cancel-in-progress: false
+jobs:
+  tests:
+    if: github.repository == 'ymiletsgo-design/telegram-macos' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [full]
+    steps:
+      - name: Run red and green against exact Loom source
+        shell: bash
+        env:
+          QA_MODE: ${{ matrix.mode }}
+        run: |
+          #!/usr/bin/env bash
+          set -euo pipefail
+          LOOM_PIN=191256a86a8d7f4b2c291448aee61b926c68b0d5
+          IMAGE=swift:6.4.4-noble@sha256:bebbd782deedca01bba833c13bc9c59fdedfe021d6ef297d257e2ea316998a64
+          S=Sources/LoomCore/LinkScanner.swift
+          T=Tests/LoomTests/LinkScannerTests.swift
+          B=Sources/LoomCore/TextBuiltins.swift
+          A=Tests/LoomTests/LinkScannerAdjacentSchemeTests.swift
+          ORIG_A=b64813fbc902746e3e31e2fe6781c6a0b57ebfaa
+          ORIG_S=ee076a2b42a727ff2da28e53db664c286c744cfa
+          ORIG_T=5136f69698c4e27e20735b24127995c756ddb8dc
+          ORIG_B=6f2f79c7bb53d9f8f043c9b7b513f63becdb7476
+          NEW_S=b91fe731197e0c4fc307a7961c437fe5227fd603
+          NEW_T=e36d010993744e0fbcef3169d617bfffdb1644b0
+          RED=testSentenceMarksAloneDoNotBecomeSchemeOnlyLinks
+          MODE="${QA_MODE:?}"
+          test "$MODE" = focused || test "$MODE" = full
+          mkdir -p qa-work/{pkg,reports,fetch}
+          cd qa-work
+          printf '%s\n' "$LOOM_PIN" "$IMAGE" "$MODE" "$ORIG_S" "$ORIG_T" "$ORIG_B" "$NEW_S" "$NEW_T" > reports/pins.txt
+          git init --quiet fetch
+          git -C fetch remote add upstream https://github.com/ymiletsgo-design/Loom.git
+          git -C fetch config remote.upstream.promisor true
+          git -C fetch config remote.upstream.partialclonefilter blob:none
+          GIT_TERMINAL_PROMPT=0 git -C fetch fetch --quiet --depth=1 --no-tags --filter=blob:none upstream "$LOOM_PIN"
+          test "$(git -C fetch rev-parse FETCH_HEAD)" = "$LOOM_PIN"
+          if [ "$MODE" = focused ]; then
+            git -C fetch archive FETCH_HEAD -- "$S" "$T" "$B" "$A" | tar -xf - -C pkg
+          else
+            git -C fetch archive FETCH_HEAD -- Package.swift Sources Tests Benchmarks Plugins | tar -xf - -C pkg
+          fi
+          for pair in "$S:$ORIG_S" "$T:$ORIG_T" "$B:$ORIG_B" "$A:$ORIG_A"; do path=${pair%:*}; expected=${pair#*:}; test "$(git hash-object --no-filters "pkg/$path")" = "$expected"; done
+          base64 -d > reports/reviewed.patch <<'PATCH'
+          LS0tIGEvU291cmNlcy9Mb29tQ29yZS9MaW5rU2Nhbm5lci5zd2lmdAorKysgYi9Tb3VyY2VzL0xv
+          b21Db3JlL0xpbmtTY2FubmVyLnN3aWZ0CkBAIC05Niw3ICs5Niw5IEBACiAgICAgICAgIGd1YXJk
+          IHNjaGVtZXMuY29udGFpbnModGV4dCh1bml0cywgc3RhcnQgLi48IGF0b20udXBwZXJCb3VuZCkp
+          IGVsc2UgeyByZXR1cm4gbmlsIH0KICAgICAgICAgbGV0IGhvc3QgPSBhdG9tLnVwcGVyQm91bmQg
+          KyAzCiAgICAgICAgIGd1YXJkIGhvc3QgPCB3b3JkLnVwcGVyQm91bmQsIGlzQVNDSUlBbHBoYW51
+          bWVyaWModW5pdHNbaG9zdF0pIHx8IHVuaXRzW2hvc3RdID09IDkxIHx8IHVuaXRzW2hvc3RdID49
+          IDB4ODAgZWxzZSB7IHJldHVybiBuaWwgfQotICAgICAgICByZXR1cm4gc3RhcnQgLi48IHRhaWxF
+          bmQodW5pdHMsIGZyb206IGhvc3QsIGJlZm9yZTogd29yZC51cHBlckJvdW5kKQorICAgICAgICBs
+          ZXQgZW5kID0gdGFpbEVuZCh1bml0cywgZnJvbTogaG9zdCwgYmVmb3JlOiB3b3JkLnVwcGVyQm91
+          bmQpCisgICAgICAgIGd1YXJkIGVuZCA+IGhvc3QgZWxzZSB7IHJldHVybiBuaWwgfQorICAgICAg
+          ICByZXR1cm4gc3RhcnQgLi48IGVuZAogICAgIH0KIAogICAgIHByaXZhdGUgc3RhdGljIGZ1bmMg
+          bWFpbExpbmsoXyB1bml0czogW1VJbnQxNl0sIGF0IHNpZ246IEludCwgZnJvbSBsaW1pdDogSW50
+          LCBiZWZvcmUgZW5kOiBJbnQpIC0+IFJhbmdlPEludD4/IHsKLS0tIGEvVGVzdHMvTG9vbVRlc3Rz
+          L0xpbmtTY2FubmVyVGVzdHMuc3dpZnQKKysrIGIvVGVzdHMvTG9vbVRlc3RzL0xpbmtTY2FubmVy
+          VGVzdHMuc3dpZnQKQEAgLTExOCw2ICsxMTgsMzAgQEAKICAgICAgICAgfQogICAgIH0KIAorICAg
+          IGZ1bmMgdGVzdFNlbnRlbmNlTWFya3NBbG9uZURvTm90QmVjb21lU2NoZW1lT25seUxpbmtzKCkg
+          eworICAgICAgICBsZXQgc2NoZW1lcyA9IFsiaHR0cDovLyIsICJodHRwczovLyIsICJGVFA6Ly8i
+          LCAidGc6Ly8iXQorICAgICAgICBmb3Igc2NoZW1lIGluIHNjaGVtZXMgeworICAgICAgICAgICAg
+          Zm9yIG1hcmsgaW4gc2VudGVuY2VNYXJrcyB7CisgICAgICAgICAgICAgICAgZm9yIHN1ZmZpeCBp
+          biBbbWFyaywgbWFyayArIG1hcmsgKyAiIS4iXSB7CisgICAgICAgICAgICAgICAgICAgIGxldCB0
+          ZXh0ID0gc2NoZW1lICsgc3VmZml4CisgICAgICAgICAgICAgICAgICAgIFhDVEFzc2VydEVxdWFs
+          KHNjYW5uZWQodGV4dCksIFtdLCB0ZXh0KQorICAgICAgICAgICAgICAgICAgICAjaWYgIWNhbklt
+          cG9ydChPYmplY3RpdmVDKQorICAgICAgICAgICAgICAgICAgICBYQ1RBc3NlcnRFcXVhbChkZXRl
+          Y3RlZCh0ZXh0KSwgW10sIHRleHQpCisgICAgICAgICAgICAgICAgICAgIFhDVEFzc2VydEVxdWFs
+          KHRleHRMaW5rUnVucyhpbjogdGV4dCkubWFwKFwubGlua2VkKSwgW2ZhbHNlXSwgdGV4dCkKKyAg
+          ICAgICAgICAgICAgICAgICAgI2VuZGlmCisgICAgICAgICAgICAgICAgfQorICAgICAgICAgICAg
+          fQorICAgICAgICB9CisgICAgICAgIFhDVEFzc2VydEVxdWFsKHNjYW5uZWQoImh0dHBzOi8vWyIp
+          LCBbXSkKKyAgICAgICAgWENUQXNzZXJ0RXF1YWwoc2Nhbm5lZCgiaHR0cHM6Ly9bOjoxXS9wYXRo
+          IiksIFsiaHR0cHM6Ly9bOjoxXS9wYXRoIl0pCisgICAgICAgIFhDVEFzc2VydEVxdWFsKHNjYW5u
+          ZWQoImh0dHBzOi8v5L6L44GILmpwIiksIFsiaHR0cHM6Ly/kvovjgYguanAiXSkKKyAgICAgICAg
+          WENUQXNzZXJ0RXF1YWwoc2Nhbm5lZCgiaHR0cHM6Ly9sb2NhbGhvc3QiKSwgWyJodHRwczovL2xv
+          Y2FsaG9zdCJdKQorICAgICAgICBYQ1RBc3NlcnRFcXVhbChzY2FubmVkKCJodHRwczovL9ifIGh0
+          dHBzOi8vZXhhbXBsZS5jb20iKSwgWyJodHRwczovL2V4YW1wbGUuY29tIl0pCisgICAgICAgICNp
+          ZiAhY2FuSW1wb3J0KE9iamVjdGl2ZUMpCisgICAgICAgIFhDVEFzc2VydEVxdWFsKGRldGVjdGVk
+          KCJodHRwczovL9ifIGh0dHBzOi8vZXhhbXBsZS5jb20iKSwgWyJodHRwczovL2V4YW1wbGUuY29t
+          Il0pCisgICAgICAgICNlbmRpZgorICAgIH0KKwogICAgIGZ1bmMgdGVzdFNlbnRlbmNlTWFya3NJ
+          bnNpZGVMaW5rUGF0aHNBbmRRdWVyaWVzU3RheUluVGhlTGluaygpIHsKICAgICAgICAgZm9yIG1h
+          cmsgaW4gc2VudGVuY2VNYXJrcyB7CiAgICAgICAgICAgICBsZXQgbGlua3MgPSBbCg==
+          PATCH
+          printf '%s  %s\n' 'd8b8dc5be623462971ddacef729cb9cd211384fe5948dc926c494aa1f800a025' reports/reviewed.patch | sha256sum -c -
+          # Apply exact test patch only. Old production must remain unchanged for the red run.
+          (cd pkg; git apply --check --include="$T" ../reports/reviewed.patch; git apply --include="$T" ../reports/reviewed.patch)
+          test "$(git hash-object --no-filters "pkg/$S")" = "$ORIG_S"
+          test "$(git hash-object --no-filters "pkg/$T")" = "$NEW_T"
+          if [ "$MODE" = focused ]; then
+            # Staging only: LinkScanner.swift is complete; exact self-contained detector suffix is copied from the original TextBuiltins, no mocks.
+            python3 -B - <<'PY'
+          from pathlib import Path
+          p=Path('pkg/Sources/LoomCore/TextBuiltins.swift')
+          s=p.read_text(); marker='enum LoomLinkDetector {'
+          assert s.count(marker)==1 and s.startswith('import Foundation')
+          p.write_text('import Foundation\n\n'+s[s.index(marker):])
+          PY
+            cat > pkg/Package.swift <<'SWIFT'
+          // swift-tools-version: 5.9
+          import PackageDescription
+          let package = Package(name: "LoomLinkScannerQA", targets: [
+              .target(name: "LoomCore"),
+              .testTarget(name: "LoomTests", dependencies: ["LoomCore"])
+          ])
+          SWIFT
+          fi
+          docker pull "$IMAGE"
+          docker_swift() {
+            docker run --rm --network none --cap-drop ALL --security-opt=no-new-privileges \
+              --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/qa" -w /qa/pkg "$IMAGE" swift "$@"
+          }
+          docker_swift --version | tee reports/swift-version.txt
+          set +e
+          docker_swift test --jobs 2 --parallel --num-workers 1 --filter "LinkScannerTests/$RED" --xunit-output /qa/reports/red.xml 2>&1 | tee reports/red.log
+          rc=${PIPESTATUS[0]}
+          set -e
+          test "$rc" -ne 0
+          # A compiler/setup failure is not a regression reproduction: require a real XCTest failure on precisely the named method.
+          python3 -B - "$RED" <<'PY'
+          from xml.etree import ElementTree as E
+          import sys
+          root=E.parse('reports/red.xml').getroot(); cases=root.findall('.//testcase'); name=sys.argv[1]
+          assert len(cases)==1, [(x.attrib) for x in cases]
+          c=cases[0]; assert name in c.attrib.get('name',''), c.attrib
+          assert c.findall('failure') and not c.findall('error'), E.tostring(c)
+          print('RED: target regression actually reproduced')
+          PY
+          (cd pkg; git apply --check --include="$S" ../reports/reviewed.patch; git apply --include="$S" ../reports/reviewed.patch)
+          test "$(git hash-object --no-filters "pkg/$S")" = "$NEW_S"
+          test "$(git hash-object --no-filters "pkg/$T")" = "$NEW_T"
+          docker_swift test --jobs 2 --parallel --num-workers 1 --filter 'LinkScanner(AdjacentScheme)?Tests' --xunit-output /qa/reports/green.xml 2>&1 | tee reports/green.log
+          python3 -B - "$RED" <<'PY'
+          from xml.etree import ElementTree as E
+          import sys
+          root=E.parse('reports/green.xml').getroot(); cases=root.findall('.//testcase'); name=sys.argv[1]
+          assert len(cases)==40, len(cases)
+          assert any(name in c.attrib.get('name','') for c in cases)
+          assert all(not(c.findall('failure') or c.findall('error') or c.findall('skipped')) for c in cases)
+          print(f'GREEN: {len(cases)} actual LinkScannerTests passed')
+          PY
+          cp "pkg/$S" reports/LinkScanner.swift
+          cp "pkg/$T" reports/LinkScannerTests.swift
+          sha256sum reports/*.swift reports/*.xml reports/reviewed.patch > reports/evidence.sha256
+      - name: Upload exact test evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: loom-linkscanner-3178-empty-tail-${{ matrix.mode }}-evidence
+          path: qa-work/reports
+          if-no-files-found: warn
+          retention-days: 7
