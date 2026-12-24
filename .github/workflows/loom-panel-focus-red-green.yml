@@ -1,0 +1,186 @@
+name: Loom scene panel accessibility red-green
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: TelegramMessenger/Loom
+          ref: c34ec6b21652e09d105daa843e7b304123047d10
+          path: loom
+          persist-credentials: false
+      - uses: ./loom/.github/actions/setup-ffmpeg
+      - name: Install Linux host dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y imagemagick libasound2-dev libfontconfig-dev libwayland-dev libx11-xcb-dev libxcb-randr0-dev libxcb-xfixes0-dev libxkbcommon-dev libxkbcommon-x11-dev mesa-vulkan-drivers pkg-config x11-apps xdotool xvfb
+      - name: Import Swift signing keys
+        if: runner.os == 'Linux'
+        run: curl --fail --silent --show-error --location --compressed https://www.swift.org/keys/all-keys.asc | gpg --batch --import -
+      - uses: swift-actions/setup-swift@v3
+        if: runner.os == 'Linux'
+        with:
+          swift-version: '6.2.3'
+      - uses: compnerd/gha-setup-swift@main
+        if: runner.os == 'Windows'
+        with:
+          swift-version: swift-6.2.3-release
+          swift-build: 6.2.3-RELEASE
+      - name: Build repository's actual GPUI host with capture
+        shell: bash
+        working-directory: loom/Devkit/desktop
+        run: |
+          set -euo pipefail
+          swift --version
+          rustc --version
+          test "$(git rev-parse HEAD)" = c34ec6b21652e09d105daa843e7b304123047d10
+          mkdir -p "$GITHUB_WORKSPACE/evidence"
+          export CARGO_PROFILE_RELEASE_LTO=thin
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            name=loom_gpui.dll
+            link=()
+          else
+            name=libloom_gpui.so
+            link=(-- -C "link-arg=-Wl,-soname,$name")
+          fi
+          library=$(cd ../gpui && cargo rustc --release --locked --lib --crate-type cdylib --features capture --message-format=json-render-diagnostics ${link[@]+"${link[@]}"} | python3 ../desktop/package-library.py "$name")
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            library=$(cygpath -m "$library")
+            cp "$library/loom_gpui.dll.lib" "$library/loom_gpui.lib"
+            printf '%s\n' "$(cygpath -w "$library")" >> "$GITHUB_PATH"
+          else
+            printf 'LD_LIBRARY_PATH=%s\n' "$library" >> "$GITHUB_ENV"
+          fi
+          printf 'LOOM_HOST_LIBRARY=%s\n' "$library" >> "$GITHUB_ENV"
+          printf '%s\n' "$library" > "$GITHUB_WORKSPACE/evidence/host-library.txt"
+          test -f "$library/$name"
+      - name: Run real regression before and after the patch
+        shell: bash
+        run: |
+          cat > panel-qa.py <<'PY'
+          from pathlib import Path
+          import base64, hashlib, json, os, re, subprocess, sys
+          import xml.etree.ElementTree as ET
+          
+          BASE = 'c34ec6b21652e09d105daa843e7b304123047d10'
+          PATCH = 'LS0tIGEvRGV2a2l0L2Rlc2t0b3AvU291cmNlcy9Mb29tRGVza3RvcC9TY2VuZVBhbmVscy5zd2lmdAorKysgYi9EZXZraXQvZGVza3RvcC9Tb3VyY2VzL0xvb21EZXNrdG9wL1NjZW5lUGFuZWxzLnN3aWZ0CkBAIC04OCwxMiArODgsMTUgQEAKICAgICAgICAgcmV0dXJuIGRyaXZlci5sZXRzUG9pbnRlclRocm91Z2gocGFuZWwpCiAgICAgfQogCi0gICAgZnVuYyBwbGFjZW1lbnQob2YgZWxlbWVudDogRWxlbWVudCkgLT4gQm9keVBsYWNlbWVudD8geworICAgIGZ1bmMgcGxhY2VtZW50KG9mIGVsZW1lbnQ6IEVsZW1lbnQpIC0+IEJvZHlQbGFjZW1lbnQ/IHsgcGxhY2VtZW50KG9mOiBlbGVtZW50LCBmb2xsb3dzUG9pbnRlcjogdHJ1ZSkgfQorCisgICAgZnVuYyBwbGFjZW1lbnQob2YgZWxlbWVudDogRWxlbWVudCwgZm9sbG93c1BvaW50ZXI6IEJvb2wpIC0+IEJvZHlQbGFjZW1lbnQ/IHsKICAgICAgICAgZ3VhcmQgZWxlbWVudC5zdHlsZS5wYW5lbDNkICE9IC5udWxsIGVsc2UgeyByZXR1cm4gYm9kaWVzPy5wbGFjZW1lbnQob2Y6IGVsZW1lbnQpIH0KICAgICAgICAgaWYgZWxlbWVudCA9PT0gcGFpbnRlZCB7IHJldHVybiBCb2R5UGxhY2VtZW50KHBvc2U6IEFmZmluZSgpKSB9CiAgICAgICAgIGd1YXJkIGxldCBwcm9qZWN0aW9uID0gZHJpdmVyPy5wYW5lbFByb2plY3Rpb24ob2Y6IGVsZW1lbnQpIGVsc2UgeyByZXR1cm4gbmlsIH0KICAgICAgICAgbGV0IG1pZGRsZSA9IENHUG9pbnQoeDogZWxlbWVudC5mcmFtZS53aWR0aCAvIDIsIHk6IGVsZW1lbnQuZnJhbWUuaGVpZ2h0IC8gMikKLSAgICAgICAgZ3VhcmQgbGV0IHRhbmdlbnQgPSBwb2ludGVyLmZsYXRNYXAocHJvamVjdGlvbi51bnByb2plY3QpLmZsYXRNYXAocHJvamVjdGlvbi50YW5nZW50KSA/PyBwcm9qZWN0aW9uLnRhbmdlbnQoYXQ6IG1pZGRsZSkgZWxzZSB7IHJldHVybiBuaWwgfQorICAgICAgICBsZXQgYW5jaG9yID0gZm9sbG93c1BvaW50ZXIgPyBwb2ludGVyLmZsYXRNYXAocHJvamVjdGlvbi51bnByb2plY3QpIDogbmlsCisgICAgICAgIGd1YXJkIGxldCB0YW5nZW50ID0gYW5jaG9yLmZsYXRNYXAocHJvamVjdGlvbi50YW5nZW50KSA/PyBwcm9qZWN0aW9uLnRhbmdlbnQoYXQ6IG1pZGRsZSkgZWxzZSB7IHJldHVybiBuaWwgfQogICAgICAgICByZXR1cm4gQm9keVBsYWNlbWVudChwb3NlOiBBZmZpbmUoYTogdGFuZ2VudC5hLCBiOiB0YW5nZW50LmIsIGM6IHRhbmdlbnQuYywgZDogdGFuZ2VudC5kLCB0eDogdGFuZ2VudC50eCwgdHk6IHRhbmdlbnQudHkpKQogICAgIH0KIAotLS0gYS9EZXZraXQvZGVza3RvcC9Tb3VyY2VzL0xvb21EZXNrdG9wL1NjcmVlbi5zd2lmdAorKysgYi9EZXZraXQvZGVza3RvcC9Tb3VyY2VzL0xvb21EZXNrdG9wL1NjcmVlbi5zd2lmdApAQCAtMjY5NSwxMyArMjY5NSwxNSBAQAogCiAgICAgZnVuYyB3aW5kb3coXyBlOiBFbGVtZW50KSAtPiBBZmZpbmUgeyBwbGFjZShwYWludGVyLnBvc2UoZSksIG9mOiBlKSB9CiAKKyAgICBmdW5jIHN0YWJsZVdpbmRvdyhfIGU6IEVsZW1lbnQpIC0+IEFmZmluZSB7IHBsYWNlKHBhaW50ZXIucG9zZShlLCBzdGFibGVQYW5lbDogdHJ1ZSksIG9mOiBlLCBzdGFibGVQYW5lbDogdHJ1ZSkgfQorCiAgICAgZnVuYyBzdXJyb3VuZGluZ3Mob2YgZTogRWxlbWVudCkgLT4gQWZmaW5lIHsgcGxhY2UoQWZmaW5lKCksIG9mOiBlKSB9CiAKLSAgICBwcml2YXRlIGZ1bmMgcGxhY2UoXyBvd246IEFmZmluZSwgb2YgZTogRWxlbWVudCkgLT4gQWZmaW5lIHsKKyAgICBwcml2YXRlIGZ1bmMgcGxhY2UoXyBvd246IEFmZmluZSwgb2YgZTogRWxlbWVudCwgc3RhYmxlUGFuZWw6IEJvb2wgPSBmYWxzZSkgLT4gQWZmaW5lIHsKICAgICAgICAgdmFyIHBvc2UgPSBvd24sIGNoaWxkID0gZQogICAgICAgICB3aGlsZSBsZXQgeCA9IGNoaWxkLnBhcmVudCB7CiAgICAgICAgICAgICBwb3NlID0gcG9zZS5waW5uZWQoY2hpbGQsIGluOiB4KS5pbnNpZGUoeCwgcGFpbnRlci5ib2RpZXMpCi0gICAgICAgICAgICBpZiAheC5raW5kLmlzVHJhbnNwYXJlbnQgeyBwb3NlID0gcG9zZS50aGVuKHBhaW50ZXIucG9zZSh4KSkgfQorICAgICAgICAgICAgaWYgIXgua2luZC5pc1RyYW5zcGFyZW50IHsgcG9zZSA9IHBvc2UudGhlbihwYWludGVyLnBvc2UoeCwgc3RhYmxlUGFuZWw6IHN0YWJsZVBhbmVsKSkgfQogICAgICAgICAgICAgY2hpbGQgPSB4CiAgICAgICAgIH0KICAgICAgICAgcmV0dXJuIHBvc2UKQEAgLTM4MzMsNyArMzgzNSw3IEBACiAgICAgZnVuYyBhY2Nlc3NOb2RlcyhyZWFkc1NlbnNpdGl2ZTogQm9vbCA9IGxvb21fYWNjZXNzX3NjcmVlbl9yZWFkZXIoKSwgaW4gYXJlYTogQ0dSZWN0PyA9IG5pbCkgLT4gW0FjY2Vzcy5Ob2RlXSB7CiAgICAgICAgIGlmIGxldCBzY3JlZW4gPSBtZW51U2NyZWVuLCBsZXQgbm9kZXMgPSBzY3JlZW4ucGFpbnRlci5ob3N0TWVudT8uYWNjZXNzTm9kZXMoZm9yOiBzY3JlZW4pID8/IHNjcmVlbi5wYWludGVyLm1lbnU/LmFjY2Vzc05vZGVzKGZvcjogc2NyZWVuKSB7IHJldHVybiBub2RlcyB9CiAgICAgICAgIGxldCBjdXJyZW50ID0gZm9jdXNlZCA/PyBwYWludGVyLmZpZWxkPy5lbGVtZW50ID8/IHBhaW50ZXIudGltZUVudHJ5Py5lbGVtZW50LCBzaG93biA9IHBsYWNlbWVudC5ib3VuZHMoQ0dSZWN0KG9yaWdpbjogLnplcm8sIHNpemU6IHNpemUpKQotICAgICAgICB2YXIgbm9kZXMgPSBBY2Nlc3Moc2NyZWVuOiBzZWxmLCB0eXBlOiB0eXBlLCBmaWVsZDogcGFpbnRlci5maWVsZCwgdGltZUVudHJ5OiBwYWludGVyLnRpbWVFbnRyeSwgZm9jdXM6IGN1cnJlbnQsIHRleHRzOiBwYWludGVyLnRleHRzLCBzdHJpbmdzOiBlbnZpcm9ubWVudC5zdHJpbmdzLCByZWFkc1NlbnNpdGl2ZTogcmVhZHNTZW5zaXRpdmUsIHBsYWNlOiB7IHNlbGYud2luZG93KCQwKS50aGVuKHNlbGYucGxhY2VtZW50KSB9LAorICAgICAgICB2YXIgbm9kZXMgPSBBY2Nlc3Moc2NyZWVuOiBzZWxmLCB0eXBlOiB0eXBlLCBmaWVsZDogcGFpbnRlci5maWVsZCwgdGltZUVudHJ5OiBwYWludGVyLnRpbWVFbnRyeSwgZm9jdXM6IGN1cnJlbnQsIHRleHRzOiBwYWludGVyLnRleHRzLCBzdHJpbmdzOiBlbnZpcm9ubWVudC5zdHJpbmdzLCByZWFkc1NlbnNpdGl2ZTogcmVhZHNTZW5zaXRpdmUsIHBsYWNlOiB7IHNlbGYuc3RhYmxlV2luZG93KCQwKS50aGVuKHNlbGYucGxhY2VtZW50KSB9LAogICAgICAgICAgICAgICAgICAgICAgICAgICAgZW1iZWRkZWQ6IHsgJDAua2luZCA9PSAubWVkaWEgPyBzZWxmLm5lc3RlZFtQYWludGVyLnNvdXJjZSgkMCldLmZsYXRNYXAgeyAkMC5pc0FjY2Vzc2liaWxpdHlIaWRkZW4gPyBuaWwgOiAkMCB9IDogbmlsIH0pLm5vZGVzKHJ1bnRpbWUucm9vdCwgaW46IGFyZWE/LmludGVyc2VjdGlvbihzaG93bikgPz8gc2hvd24pCiAgICAgICAgIGlmICFub2Rlcy5jb250YWlucyh3aGVyZTogXC5mb2N1c2VkKSwgbGV0IGN1cnJlbnQgewogICAgICAgICAgICAgZm9yIGUgaW4gc2VxdWVuY2UoZmlyc3Q6IGN1cnJlbnQsIG5leHQ6IFwucGFyZW50KSB7Ci0tLSBhL0RldmtpdC9kZXNrdG9wL1NvdXJjZXMvTG9vbURlc2t0b3AvUGFpbnRlci5zd2lmdAorKysgYi9EZXZraXQvZGVza3RvcC9Tb3VyY2VzL0xvb21EZXNrdG9wL1BhaW50ZXIuc3dpZnQKQEAgLTM1NCw4ICszNTQsMjEgQEAKICAgICAgICAgQWZmaW5lKCkuaW5zaWRlKGUsIGJvZGllcykudGhlbih3aW5kb3coZSwgYm9kaWVzKSkKICAgICB9CiAKLSAgICBmdW5jIHBvc2UoXyBlOiBFbGVtZW50KSAtPiBBZmZpbmUgewotICAgICAgICBsZXQgb2Zmc2V0ID0gc3dpcGVzLm9mZnNldChlKSwgb3duID0gb2Zmc2V0ID09IDAgPyBTZWxmLnBvc2UoZSwgYm9kaWVzKSA6IEFmZmluZS50cmFuc2xhdGlvbihEb3VibGUob2Zmc2V0KSwgMCkudGhlbihTZWxmLnBvc2UoZSwgYm9kaWVzKSkKKyAgICBmdW5jIHBvc2UoXyBlOiBFbGVtZW50KSAtPiBBZmZpbmUgeyBwb3NlKGUsIHN0YWJsZVBhbmVsOiBmYWxzZSkgfQorCisgICAgZnVuYyBwb3NlKF8gZTogRWxlbWVudCwgc3RhYmxlUGFuZWw6IEJvb2wpIC0+IEFmZmluZSB7CisgICAgICAgIGxldCBvZmZzZXQgPSBzd2lwZXMub2Zmc2V0KGUpCisgICAgICAgIGxldCBiYXNlOiBBZmZpbmUKKyAgICAgICAgI2lmIG9zKExpbnV4KSB8fCBvcyhXaW5kb3dzKQorICAgICAgICBpZiBzdGFibGVQYW5lbCwgbGV0IHBhbmVscyA9IGJvZGllcyBhcz8gU2NlbmVQYW5lbHMsIGUuc3R5bGUucGFuZWwzZCAhPSAubnVsbCB7CisgICAgICAgICAgICBiYXNlID0gcGFuZWxzLnBsYWNlbWVudChvZjogZSwgZm9sbG93c1BvaW50ZXI6IGZhbHNlKT8ucG9zZShUdXJuKGUpLCBlLmZyYW1lKSA/PyBDdWJlcy5GYWNlKGUpPy5wb3NlKGUuZnJhbWUpID8/IFR1cm4oZSkucG9zZShlLmZyYW1lKQorICAgICAgICB9IGVsc2UgeworICAgICAgICAgICAgYmFzZSA9IFNlbGYucG9zZShlLCBib2RpZXMpCisgICAgICAgIH0KKyAgICAgICAgI2Vsc2UKKyAgICAgICAgYmFzZSA9IFNlbGYucG9zZShlLCBib2RpZXMpCisgICAgICAgICNlbmRpZgorICAgICAgICBsZXQgb3duID0gb2Zmc2V0ID09IDAgPyBiYXNlIDogQWZmaW5lLnRyYW5zbGF0aW9uKERvdWJsZShvZmZzZXQpLCAwKS50aGVuKGJhc2UpCiAgICAgICAgIHJldHVybiByb3dQaW5zPy5zaGlmdChvZjogZSkubWFwIHsgb3duLnRoZW4oLnRyYW5zbGF0aW9uKDAsIERvdWJsZSgkMCkpKSB9ID8/IG93bgogICAgIH0KIAotLS0gYS9EZXZraXQvZGVza3RvcC9Tb3VyY2VzL0xvb21EZXNrdG9wL0tleWJvYXJkRm9jdXMuc3dpZnQKKysrIGIvRGV2a2l0L2Rlc2t0b3AvU291cmNlcy9Mb29tRGVza3RvcC9LZXlib2FyZEZvY3VzLnN3aWZ0CkBAIC0zMSwxMiArMzEsMTIgQEAKIAogICAgIHZhciBmb2N1c1Jpbmc6IEtleWJvYXJkRm9jdXMuUmluZz8gewogICAgICAgICBndWFyZCBsZXQgZSA9IGZvY3VzZWQgZWxzZSB7IHJldHVybiBuaWwgfQotICAgICAgICBsZXQgZnJhbWUgPSB3aW5kb3coZSkuYm91bmRzKENHUmVjdChvcmlnaW46IC56ZXJvLCBzaXplOiBlLmZyYW1lLnNpemUpKQorICAgICAgICBsZXQgZnJhbWUgPSBzdGFibGVXaW5kb3coZSkuYm91bmRzKENHUmVjdChvcmlnaW46IC56ZXJvLCBzaXplOiBlLmZyYW1lLnNpemUpKQogICAgICAgICB2YXIgcmluZyA9IGZyYW1lLmluc2V0QnkoZHg6IC0zLCBkeTogLTMpLCBwYXJlbnQgPSBlLnBhcmVudAogICAgICAgICBsZXQgcmFkaXVzID0gbWF4KDQsIG1pbihEb3VibGUoZS5zdHlsZS5jb3JuZXJSYWRpdXMpICsgMywgRG91YmxlKHJpbmcuaGVpZ2h0KSAvIDIpKQogICAgICAgICB3aGlsZSBsZXQgeCA9IHBhcmVudCB7CiAgICAgICAgICAgICBpZiB4LmtpbmQuaXNTY3JvbGwgewotICAgICAgICAgICAgICAgIGxldCBwb3J0ID0gd2luZG93KHgpLmJvdW5kcyhDR1JlY3Qob3JpZ2luOiAuemVybywgc2l6ZTogeC5mcmFtZS5zaXplKSkKKyAgICAgICAgICAgICAgICBsZXQgcG9ydCA9IHN0YWJsZVdpbmRvdyh4KS5ib3VuZHMoQ0dSZWN0KG9yaWdpbjogLnplcm8sIHNpemU6IHguZnJhbWUuc2l6ZSkpCiAgICAgICAgICAgICAgICAgZ3VhcmQgcG9ydC5pbnRlcnNlY3RzKGZyYW1lKSBlbHNlIHsgcmV0dXJuIG5pbCB9CiAgICAgICAgICAgICAgICAgcmluZyA9IHJpbmcuaW50ZXJzZWN0aW9uKHBvcnQuaW5zZXRCeShkeDogLTMsIGR5OiAtMykpCiAgICAgICAgICAgICB9Ci0tLSBhL0RldmtpdC9kZXNrdG9wL1Rlc3RzL0xvb21EZXNrdG9wVGVzdHMvU2NlbmVQYW5lbFRlc3RzLnN3aWZ0CisrKyBiL0RldmtpdC9kZXNrdG9wL1Rlc3RzL0xvb21EZXNrdG9wVGVzdHMvU2NlbmVQYW5lbFRlc3RzLnN3aWZ0CkBAIC0xMTEsNiArMTExLDUxIEBACiAgICAgICAgICAgICB9CiAgICAgICAgIH0KICAgICAgICAgWENUQXNzZXJ0R3JlYXRlclRoYW4odGFwcywgMykKKyAgICB9CisKKyAgICBmdW5jIHRlc3RGb2N1c0FuZEFjY2Vzc2liaWxpdHlGcmFtZXNTdGF5U3RpbGxXaGVuVGhlUG9pbnRlck1vdmVzT3ZlckFQZXJzcGVjdGl2ZVBhbmVsKCkgdGhyb3dzIHsKKyAgICAgICAgbGV0IGNhbWVyYSA9ICIucGVyc3BlY3RpdmUoZm92OiA1MCwgcG9zaXRpb246IFsyLCAyLCA1XSwgdGFyZ2V0OiBbMCwgMCwgMF0pIgorICAgICAgICBsZXQgdmlldyA9ICJCdXR0b24oXCJGb2N1c1wiKSB7IH0uZnJhbWUod2lkdGg6IDQwLCBoZWlnaHQ6IDQwKS5pZChcImZvY3VzXCIpIgorICAgICAgICBsZXQgc2NyZWVuID0gdHJ5IG9wZW4oc2NlbmUocGFuZWwodmlldywgIi5yb3RhdGlvbihbMCwgMzAsIDBdKSIpLCBjYW1lcmE6IGNhbWVyYSkpCisgICAgICAgIHNjcmVlbi5mcmFtZShzaXplLCBzY2FsZTogMSwgdGltZTogMCkKKyAgICAgICAgbGV0IGVsZW1lbnQgPSB0cnkgWENUVW53cmFwKHNjcmVlbi5ydW50aW1lLnJvb3QuY2hpbGRyZW4uZmlyc3QpCisgICAgICAgIGxldCBwcm9qZWN0aW9uID0gdHJ5IFhDVFVud3JhcChzY3JlZW4uc2NlbmVzPy5wYW5lbHM/LmRyaXZlcj8ucGFuZWxQcm9qZWN0aW9uKG9mOiBlbGVtZW50KSkKKyAgICAgICAgZnVuYyBwcm9qZWN0ZWQoXyBwb2ludDogQ0dQb2ludCkgdGhyb3dzIC0+IENHUG9pbnQgeworICAgICAgICAgICAgbGV0IHQgPSB0cnkgWENUVW53cmFwKHByb2plY3Rpb24udGFuZ2VudChhdDogcG9pbnQpKQorICAgICAgICAgICAgcmV0dXJuIENHUG9pbnQoeDogdC5hICogcG9pbnQueCArIHQuYyAqIHBvaW50LnkgKyB0LnR4LCB5OiB0LmIgKiBwb2ludC54ICsgdC5kICogcG9pbnQueSArIHQudHkpCisgICAgICAgIH0KKyAgICAgICAgZnVuYyBhc3NlcnRGcmFtZShfIGFjdHVhbDogQ0dSZWN0LCBfIGV4cGVjdGVkOiBDR1JlY3QsIGZpbGU6IFN0YXRpY1N0cmluZyA9ICNmaWxlUGF0aCwgbGluZTogVUludCA9ICNsaW5lKSB7CisgICAgICAgICAgICBYQ1RBc3NlcnRFcXVhbChhY3R1YWwubWluWCwgZXhwZWN0ZWQubWluWCwgYWNjdXJhY3k6IDFlLTYsIGZpbGU6IGZpbGUsIGxpbmU6IGxpbmUpCisgICAgICAgICAgICBYQ1RBc3NlcnRFcXVhbChhY3R1YWwubWluWSwgZXhwZWN0ZWQubWluWSwgYWNjdXJhY3k6IDFlLTYsIGZpbGU6IGZpbGUsIGxpbmU6IGxpbmUpCisgICAgICAgICAgICBYQ1RBc3NlcnRFcXVhbChhY3R1YWwud2lkdGgsIGV4cGVjdGVkLndpZHRoLCBhY2N1cmFjeTogMWUtNiwgZmlsZTogZmlsZSwgbGluZTogbGluZSkKKyAgICAgICAgICAgIFhDVEFzc2VydEVxdWFsKGFjdHVhbC5oZWlnaHQsIGV4cGVjdGVkLmhlaWdodCwgYWNjdXJhY3k6IDFlLTYsIGZpbGU6IGZpbGUsIGxpbmU6IGxpbmUpCisgICAgICAgIH0KKworICAgICAgICBsZXQgbWlkZGxlID0gQ0dQb2ludCh4OiBlbGVtZW50LmZyYW1lLndpZHRoIC8gMiwgeTogZWxlbWVudC5mcmFtZS5oZWlnaHQgLyAyKQorICAgICAgICBzY3JlZW4ubW92ZSh0cnkgcHJvamVjdGVkKG1pZGRsZSksIGhlbGQ6IGZhbHNlKQorICAgICAgICBzY3JlZW4ua2V5KCJ0YWIiLCBtb2RpZmllcnM6IDApCisgICAgICAgIGxldCBjb250cm9sID0gdHJ5IFhDVFVud3JhcChzY3JlZW4uZm9jdXNlZCkKKyAgICAgICAgWENUQXNzZXJ0RXF1YWwoY29udHJvbC5zdHlsZS5pZCwgImZvY3VzIikKKyAgICAgICAgbGV0IGxvY2FsID0gQ0dSZWN0KG9yaWdpbjogLnplcm8sIHNpemU6IGNvbnRyb2wuZnJhbWUuc2l6ZSkKKyAgICAgICAgbGV0IGNlbnRlckZyYW1lID0gc2NyZWVuLndpbmRvdyhjb250cm9sKS5ib3VuZHMobG9jYWwpCisgICAgICAgIGxldCByaW5nID0gdHJ5IFhDVFVud3JhcChzY3JlZW4uZm9jdXNSaW5nKQorICAgICAgICBsZXQgYWNjZXNzID0gdHJ5IFhDVFVud3JhcChzY3JlZW4uYWNjZXNzTm9kZXMocmVhZHNTZW5zaXRpdmU6IHRydWUpLmZpcnN0IHsgJDAuZWxlbWVudCA9PT0gY29udHJvbCB9KQorICAgICAgICBYQ1RBc3NlcnRGYWxzZShhY2Nlc3MuZnJhbWUuaXNFbXB0eSkKKyAgICAgICAgWENUQXNzZXJ0VHJ1ZShhY2Nlc3MuZm9jdXNlZCkKKyAgICAgICAgYXNzZXJ0RnJhbWUocmluZy5mcmFtZSwgY2VudGVyRnJhbWUuaW5zZXRCeShkeDogLTMsIGR5OiAtMykpCisgICAgICAgIGFzc2VydEZyYW1lKGFjY2Vzcy5mcmFtZSwgY2VudGVyRnJhbWUpCisKKyAgICAgICAgZm9yIHBvaW50IGluIFtDR1BvaW50KHg6IDE1LCB5OiAyNSksIENHUG9pbnQoeDogODUsIHk6IDc1KV0geworICAgICAgICAgICAgbGV0IGltYWdlID0gdHJ5IHByb2plY3RlZChwb2ludCkKKyAgICAgICAgICAgIHNjcmVlbi5tb3ZlKGltYWdlLCBoZWxkOiBmYWxzZSkKKyAgICAgICAgICAgIGxldCBwb2ludGVyRnJhbWUgPSBzY3JlZW4ud2luZG93KGNvbnRyb2wpLmJvdW5kcyhsb2NhbCkKKyAgICAgICAgICAgIFhDVEFzc2VydEdyZWF0ZXJUaGFuKGFicyhwb2ludGVyRnJhbWUud2lkdGggLSBjZW50ZXJGcmFtZS53aWR0aCkgKyBhYnMocG9pbnRlckZyYW1lLmhlaWdodCAtIGNlbnRlckZyYW1lLmhlaWdodCksIDAuMSkKKyAgICAgICAgICAgIGFzc2VydEZyYW1lKHRyeSBYQ1RVbndyYXAoc2NyZWVuLmZvY3VzUmluZykuZnJhbWUsIHJpbmcuZnJhbWUpCisgICAgICAgICAgICBsZXQgbm9kZSA9IHRyeSBYQ1RVbndyYXAoc2NyZWVuLmFjY2Vzc05vZGVzKHJlYWRzU2Vuc2l0aXZlOiB0cnVlKS5maXJzdCB7ICQwLmVsZW1lbnQgPT09IGNvbnRyb2wgfSkKKyAgICAgICAgICAgIGFzc2VydEZyYW1lKG5vZGUuZnJhbWUsIGFjY2Vzcy5mcmFtZSkKKyAgICAgICAgICAgIFhDVEFzc2VydFRydWUobm9kZS5mb2N1c2VkKQorICAgICAgICAgICAgWENUQXNzZXJ0RXF1YWwoc2NyZWVuLndpbmRvdyhjb250cm9sKS5ib3VuZHMobG9jYWwpLCBwb2ludGVyRnJhbWUpCisgICAgICAgIH0KICAgICB9CiAKICAgICBmdW5jIHRlc3RBU2xhbnRlZFZpZXdJbkFQYW5lbElzRHJhd25BbmRUYXBwZWRJbkl0c1BsYWNlKCkgdGhyb3dzIHsK'
+          PATCH_SHA = '3b082e7c77a5ec828de0d1d2ee7f6037f96d735c44245cd39a8b584ac0bc18f0'
+          SOURCES = {'Devkit/desktop/Sources/LoomDesktop/ScenePanels.swift': '96ae22b9f4abae09cee064108c3b77b64015f022', 'Devkit/desktop/Sources/LoomDesktop/Screen.swift': 'e3f375e8df6cfb7b402ac23028548d84e555b5e0', 'Devkit/desktop/Sources/LoomDesktop/Painter.swift': 'ee305ee8323f43393dc22283b3bf50063c2e609c', 'Devkit/desktop/Sources/LoomDesktop/KeyboardFocus.swift': 'c9384407bc81e279d0dd0a85ed641078b0379cb6', 'Devkit/desktop/Tests/LoomDesktopTests/ScenePanelTests.swift': '60d8d4c9d3854e0babcc02b01a28af8b658e3f51', 'Sources/Loom3D/Portable/PanelProjection3D.swift': '7a6b3ef54e3fda4d12985845b068eba20596ad1f', 'Devkit/desktop/Sources/LoomDesktop/Access.swift': '06a1ff54db5fa62633fea1bba5da0efad7a4ca52', 'Devkit/desktop/Package.swift': '1b934bc6511d4e60f733ebd988a2aad8f944efdc', 'Devkit/desktop/Tests/LoomDesktopTests/KeyboardFocusTests.swift': 'd381a578bdc37ad5cdc9188a97787f70283a90d4'}
+          POST = {'Devkit/desktop/Sources/LoomDesktop/KeyboardFocus.swift': '5fda053f4be8a00f099298b87aa84d3136e5ce89', 'Devkit/desktop/Sources/LoomDesktop/Screen.swift': '89af0bb61157291c7043f950e8e252a5beb10db6', 'Devkit/desktop/Sources/LoomDesktop/ScenePanels.swift': 'baaf1abef396a35304cdec82606a68e7cbb371e4', 'Devkit/desktop/Sources/LoomDesktop/Painter.swift': '746a5609c0bf7615751a5a29365d0d91f9449796', 'Devkit/desktop/Tests/LoomDesktopTests/ScenePanelTests.swift': '464dc3f4301a20dc64fc7a256ffbb8a3a760ec9f'}
+          EXPECTED = ['testTheViewsOfAPanelAreInTheScene', 'testAFadedRoundedAndTurnedViewIsDrawnLikeInTheWindow', 'testAPanelIsDrawnAgainOnlyWhenItsViewsChange', 'testAPanelFollowsAnAnimationInItsViewsToTheEnd', 'testATapReachesAViewThroughThePerspective', 'testFocusAndAccessibilityFramesStayStillWhenThePointerMovesOverAPerspectivePanel', 'testASlantedViewInAPanelIsDrawnAndTappedInItsPlace', 'testTheNearestSolidPanelTakesTheTap', 'testOnlyInteractiveViewsOfAPanelKeepATapFromTheScene', 'testASliderInAPanelFollowsTheDragThroughTheProjection', 'testAMouseMoveOverAPanelAsksForAFrameOnlyWhenItChangesItsViews', 'testAHiddenSceneGivesBackThePicturesAndDrawsThemAgain', 'testAPanelThatTradesPlacesWithAnotherIsDrawnAgain', 'testOnlyTheFirstSceneHoldsPanelsAndASceneWithoutThemKeepsNone', 'testBodiesBesideAPanelAreDrawnAsWithoutIt', 'testALayersPanelIsNotDrawnAndTakesNoTap']
+          REGRESSION = ['testFocusAndAccessibilityFramesStayStillWhenThePointerMovesOverAPerspectivePanel']
+          FAILS = ['testFocusAndAccessibilityFramesStayStillWhenThePointerMovesOverAPerspectivePanel']
+          FIXTURE = 'Scene3D(camera: .perspective(fov: 50, position: [2, 2, 5], target: [0, 0, 0]), background: "#000000") {\n    Panel3D(.texture, width: 2) {\n        Button("Focus") { }.frame(width: 40, height: 40).id("focus")\n    }.frame(width: 100, height: 100).rotation([0, 30, 0])\n}.frame(width: 200, height: 200)\n'
+          TEST = 'Devkit/desktop/Tests/LoomDesktopTests/ScenePanelTests.swift'
+          root = Path.cwd()
+          loom = root / 'loom'
+          out = root / 'evidence'
+          out.mkdir(exist_ok=True)
+          
+          def check(c, reason):
+              if not c: raise RuntimeError(reason)
+          
+          def git(*args):
+              return subprocess.check_output(['git', *args], cwd=loom)
+          
+          def blob(data):
+              return hashlib.sha1(f'blob {len(data)}\0'.encode() + data).hexdigest()
+          
+          def run_tests(name, test_filter):
+              xml = out / (name + '.xml')
+              log = out / (name + '.log')
+              cmd = ['swift','test','--parallel','--num-workers','1','--xunit-output',str(xml),'--filter',test_filter]
+              result = subprocess.run(cmd, cwd=loom/'Devkit/desktop', stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+              log.write_bytes(result.stdout)
+              output = result.stdout.decode('utf-8','replace')
+              print(output, flush=True)
+              check(xml.is_file(), f'{name}: SwiftPM did not produce xUnit, no pass claim')
+              cases = ET.parse(xml).findall('.//testcase')
+              check(cases, f'{name}: no actual tests')
+              names = [c.get('name','') for c in cases]
+              check(len(set(names)) == len(names), f'{name}: duplicate case names')
+              errors = [c.get('name') for c in cases if c.find('error') is not None]
+              skipped = [c.get('name') for c in cases if c.find('skipped') is not None]
+              failures = [c.get('name') for c in cases if c.find('failure') is not None]
+              check(not errors and not skipped, f'{name}: errors={errors} skipped={skipped}')
+              if name in ('red', 'green'):
+                  check(set(names) == set(EXPECTED), f'{name}: suite mismatch {names}')
+              if name == 'red':
+                  check(set(failures) == set(FAILS), f'expected only regression failures {FAILS}, got {failures}')
+                  check(result.returncode == 1, f'red unexpectedly exited {result.returncode}')
+                  diagnostics = [l for l in output.splitlines() if re.search(r'\.swift:\d+(?::\d+)?: error:', l)]
+                  check(diagnostics, 'no actual XCTest assertion failure diagnostic')
+                  check(all('ScenePanelTests.swift:' in l and any(n in l for n in FAILS) for l in diagnostics), 'unrelated error in baseline')
+              else:
+                  check(not failures and result.returncode == 0, f'{name}: failures={failures} exit={result.returncode}')
+              print(f'{name}: {len(cases)} actual cases, {len(failures)} failures, 0 skips',flush=True)
+              return {'names':names, 'failures':failures, 'exit':result.returncode}
+          
+          def screenshots(stage):
+              package = loom/'Devkit/desktop'
+              fixture = out/'panel-focus.loom'
+              fixture.write_text(FIXTURE, encoding='utf-8')
+              log = out/f'{stage}-screenshots.log'
+              try:
+                  exe_name = 'LoomDesktop.exe' if sys.platform == 'win32' else 'LoomDesktop'
+                  bin_dir = Path(subprocess.check_output(['swift','build','--show-bin-path'],cwd=package,text=True).strip())
+                  exe = bin_dir/exe_name
+                  check(exe.is_file(),f'actual executable not found: {exe}')
+                  for suffix, hover in [('left','75,85'),('right','125,115')]:
+                      target = out/f'{stage}-{suffix}.png'
+                      args = [str(exe), str(fixture), '--size','200x200','--scale','1','--key','tab','--hover',hover,'--shot',str(target),'--tree',str(out/f'{stage}-{suffix}.json')]
+                      result = subprocess.run(args,cwd=package,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=90)
+                      with log.open('ab') as stream: stream.write(result.stdout)
+                      check(result.returncode == 0 and target.is_file() and target.read_bytes()[:8] == b'\x89PNG\r\n\x1a\n',f'{stage}/{suffix}: no valid native capture')
+                  return {'captured':True}
+              except Exception as exc:
+                  with log.open('a', encoding='utf-8') as stream: stream.write(str(exc)+'\n')
+                  print(f'{stage} visual capture unavailable: {exc}')
+                  return {'captured':False,'reason':str(exc)}
+          
+          def main():
+              check(git('rev-parse','HEAD').decode().strip() == BASE, 'wrong pinned source')
+              check(sys.platform.startswith('linux') or sys.platform == 'win32','real Linux/Windows required')
+              version = subprocess.check_output(['swift','--version'],text=True)
+              print(version); (out/'swift-version.txt').write_text(version)
+              check('6.2.3' in version,'unexpected Swift version')
+              for path, digest in SOURCES.items():
+                  raw = git('show',f'HEAD:{path}')
+                  check(blob(raw) == digest, f'wrong base blob {path}')
+                  if path in POST: (loom/path).write_bytes(raw)
+              patch = out/'scene-panel-focus.patch'
+              data = base64.b64decode(PATCH,validate=True)
+              check(hashlib.sha256(data).hexdigest()==PATCH_SHA,'wrong patch hash')
+              patch.write_bytes(data)
+              git('apply','--check',str(patch))
+              git('apply','--include='+TEST,str(patch))
+              check(blob((loom/TEST).read_bytes())==POST[TEST],'wrong test fixture')
+              results = {'base':BASE,'patch_sha256':PATCH_SHA,'platform':sys.platform}
+              results['red'] = run_tests('red','ScenePanelTests')
+              results['red_visual'] = screenshots('red')
+              git('apply','--exclude='+TEST,str(patch))
+              for path, digest in POST.items(): check(blob((loom/path).read_bytes())==digest,f'wrong postimage {path}')
+              results['green'] = run_tests('green','ScenePanelTests')
+              results['green_visual'] = screenshots('green')
+              results['adjacent'] = run_tests('adjacent','KeyboardFocusTests|AccessFrameTests|AccessTests')
+              (out/'result.json').write_text(json.dumps(results,indent=2),encoding='utf-8')
+          
+          if __name__ == '__main__': main()
+          PY
+          python3 panel-qa.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: scene-panel-focus-${{ matrix.os }}
+          if-no-files-found: warn
+          path: evidence/
