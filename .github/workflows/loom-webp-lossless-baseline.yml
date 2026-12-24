@@ -41,6 +41,19 @@ jobs:
             test "$mode" = 100644 || test "$mode" = 100755
             test "$(git hash-object --no-filters "pkg/$path")" = "$hash"
           done < reports/source-blobs.txt
+          git -C fetch show FETCH_HEAD:Tests/LoomGLTFTests/GLTFPNGTests.swift > fixture-GLTFPNGTests.swift
+          test "$(git hash-object --no-filters fixture-GLTFPNGTests.swift)" = 4ff4f0ce067f6995e88f5a4c6d54ee9d49515f41
+          git -C fetch ls-tree FETCH_HEAD Tests/LoomGLTFTests/GLTFPNGTests.swift >> reports/source-blobs.txt
+          python3 -B - <<'PY'
+          from pathlib import Path
+          raw = Path("fixture-GLTFPNGTests.swift").read_bytes()
+          start = b"extension GLTFPNG.Image {"
+          end = b"\nfinal class GLTFPNGTests: XCTestCase {"
+          assert raw.count(start) == raw.count(end) == 1
+          i, j = raw.index(start), raw.index(end)
+          assert i < j
+          Path("pkg/Tests/LoomGLTFTests/TextureSizeFixture.swift").write_bytes(b"import Foundation\nimport XCTest\n@testable import LoomGLTF\n\n" + raw[i:j])
+          PY
           cat > inputs/asset-list.txt <<'ASSETS'
           Avocado Avocado_baseColor.png 38630edf8d0c8444b1a76dbfb2bcebe050d07303
           Avocado Avocado_normal.png 268387b9c6efe55b84164acc52d6bf20689a89fa
