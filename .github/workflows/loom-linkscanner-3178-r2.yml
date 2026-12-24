@@ -1,0 +1,204 @@
+name: Loom #3178 exact LinkScanner regression tests
+on:
+  push:
+    branches: [qa/loom-linkscanner-3178-r2]
+    paths: [.github/workflows/loom-linkscanner-3178-r2.yml]
+permissions:
+  contents: read
+concurrency:
+  group: qa-loom-linkscanner-3178-r2
+  cancel-in-progress: false
+jobs:
+  tests:
+    if: github.repository == 'ymiletsgo-design/telegram-macos' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [focused, full]
+    steps:
+      - name: Run red and green against exact Loom source
+        shell: bash
+        env:
+          QA_MODE: ${{ matrix.mode }}
+        run: |
+          #!/usr/bin/env bash
+          set -euo pipefail
+          LOOM_PIN=191bb3dae55281d8534858f87a113fc5982677cb
+          IMAGE=swift:6.4.4-noble@sha256:bebbd782deedca01bba833c13bc9c59fdedfe021d6ef297d257e2ea316998a64
+          S=Sources/LoomCore/LinkScanner.swift
+          T=Tests/LoomTests/LinkScannerTests.swift
+          B=Sources/LoomCore/TextBuiltins.swift
+          A=Tests/LoomTests/LinkScannerAdjacentSchemeTests.swift
+          ORIG_A=b64813fbc902746e3e31e2fe6781c6a0b57ebfaa
+          ORIG_S=d61b6f083c232fc895c6b2025bfee44b25da0182
+          ORIG_T=bace55b2d82c638495d7b6afea903665fe5e1aa5
+          ORIG_B=6f2f79c7bb53d9f8f043c9b7b513f63becdb7476
+          NEW_S=ee076a2b42a727ff2da28e53db664c286c744cfa
+          NEW_T=5136f69698c4e27e20735b24127995c756ddb8dc
+          RED=testSentenceMarksAtTheEndOfLinksStayOutside
+          MODE="${QA_MODE:?}"
+          test "$MODE" = focused || test "$MODE" = full
+          mkdir -p qa-work/{pkg,reports,fetch}
+          cd qa-work
+          printf '%s\n' "$LOOM_PIN" "$IMAGE" "$MODE" "$ORIG_S" "$ORIG_T" "$ORIG_B" "$NEW_S" "$NEW_T" > reports/pins.txt
+          git init --quiet fetch
+          git -C fetch remote add upstream https://github.com/TelegramMessenger/Loom.git
+          git -C fetch config remote.upstream.promisor true
+          git -C fetch config remote.upstream.partialclonefilter blob:none
+          GIT_TERMINAL_PROMPT=0 git -C fetch fetch --quiet --depth=1 --no-tags --filter=blob:none upstream "$LOOM_PIN"
+          test "$(git -C fetch rev-parse FETCH_HEAD)" = "$LOOM_PIN"
+          if [ "$MODE" = focused ]; then
+            git -C fetch archive FETCH_HEAD -- "$S" "$T" "$B" "$A" | tar -xf - -C pkg
+          else
+            git -C fetch archive FETCH_HEAD -- Package.swift Sources Tests Benchmarks Plugins | tar -xf - -C pkg
+          fi
+          for pair in "$S:$ORIG_S" "$T:$ORIG_T" "$B:$ORIG_B" "$A:$ORIG_A"; do path=${pair%:*}; expected=${pair#*:}; test "$(git hash-object --no-filters "pkg/$path")" = "$expected"; done
+          base64 -d > reports/reviewed.patch <<'PATCH'
+          LS0tIGEvU291cmNlcy9Mb29tQ29yZS9MaW5rU2Nhbm5lci5zd2lmdAorKysgYi9Tb3VyY2VzL0xv
+          b21Db3JlL0xpbmtTY2FubmVyLnN3aWZ0CkBAIC0xNzYsMTAgKzE3NiwxMCBAQAogICAgICAgICBn
+          dWFyZCAhdW5pdHNbcmFuZ2VdLmNvbnRhaW5zKHdoZXJlOiBpc0JyZWFrKSBlbHNlIHsgcmV0dXJu
+          IGZhbHNlIH0KICAgICAgICAgdmFyIGxpbWl0ID0gcmFuZ2UudXBwZXJCb3VuZAogICAgICAgICB3
+          aGlsZSBsaW1pdCA8IHVuaXRzLmNvdW50LCBvcGVuaW5nQnJhY2tldChmb3I6IHVuaXRzW2xpbWl0
+          XSkgIT0gbmlsIHsgbGltaXQgKz0gMSB9Ci0gICAgICAgIHJldHVybiB0YWlsRW5kKHVuaXRzLCBm
+          cm9tOiByYW5nZS5sb3dlckJvdW5kLCBiZWZvcmU6IGxpbWl0KSA9PSByYW5nZS51cHBlckJvdW5k
+          Ci0gICAgfQotCi0gICAgcHJpdmF0ZSBzdGF0aWMgZnVuYyB0YWlsRW5kKF8gdW5pdHM6IFtVSW50
+          MTZdLCBmcm9tIHN0YXJ0OiBJbnQsIGJlZm9yZSBsaW1pdDogSW50LCBtYWlsdG9RdWVyeTogQm9v
+          bCA9IGZhbHNlKSAtPiBJbnQgeworICAgICAgICByZXR1cm4gdGFpbEVuZCh1bml0cywgZnJvbTog
+          cmFuZ2UubG93ZXJCb3VuZCwgYmVmb3JlOiBsaW1pdCwgdHJpbXNTZW50ZW5jZU1hcmtzOiBmYWxz
+          ZSkgPT0gcmFuZ2UudXBwZXJCb3VuZAorICAgIH0KKworICAgIHByaXZhdGUgc3RhdGljIGZ1bmMg
+          dGFpbEVuZChfIHVuaXRzOiBbVUludDE2XSwgZnJvbSBzdGFydDogSW50LCBiZWZvcmUgbGltaXQ6
+          IEludCwgbWFpbHRvUXVlcnk6IEJvb2wgPSBmYWxzZSwgdHJpbXNTZW50ZW5jZU1hcmtzOiBCb29s
+          ID0gdHJ1ZSkgLT4gSW50IHsKICAgICAgICAgdmFyIG9wZW46IFtVSW50MTZdID0gW10KICAgICAg
+          ICAgdmFyIGVuZCA9IHN0YXJ0CiAgICAgICAgIHdoaWxlIGVuZCA8IGxpbWl0IHsKQEAgLTE5OCw3
+          ICsxOTgsNyBAQAogICAgICAgICAgICAgfQogICAgICAgICAgICAgZW5kICs9IDEKICAgICAgICAg
+          fQotICAgICAgICB3aGlsZSBlbmQgPiBzdGFydCwgaXNUcmFpbGluZyh1bml0c1tlbmQgLSAxXSkg
+          eyBlbmQgLT0gMSB9CisgICAgICAgIHdoaWxlIGVuZCA+IHN0YXJ0LCBpc1RyYWlsaW5nKHVuaXRz
+          W2VuZCAtIDFdLCB0cmltc1NlbnRlbmNlTWFya3M6IHRyaW1zU2VudGVuY2VNYXJrcykgeyBlbmQg
+          LT0gMSB9CiAgICAgICAgIHJldHVybiBlbmQKICAgICB9CiAKQEAgLTI5Niw5ICsyOTYsMTAgQEAK
+          ICAgICAgICAgfQogICAgIH0KIAotICAgIHByaXZhdGUgc3RhdGljIGZ1bmMgaXNUcmFpbGluZyhf
+          IHVuaXQ6IFVJbnQxNikgLT4gQm9vbCB7CisgICAgcHJpdmF0ZSBzdGF0aWMgZnVuYyBpc1RyYWls
+          aW5nKF8gdW5pdDogVUludDE2LCB0cmltc1NlbnRlbmNlTWFya3M6IEJvb2wpIC0+IEJvb2wgewog
+          ICAgICAgICBzd2l0Y2ggdW5pdCB7CiAgICAgICAgIGNhc2UgMzMsIDM5LCA0MCwgNDQsIDQ2LCA1
+          OCwgNTksIDYzLCA5MSwgMTIzLCAweDIwMTksIDB4MjAyNjogcmV0dXJuIHRydWUKKyAgICAgICAg
+          Y2FzZSAweDA1QzMsIDB4MDYwQywgMHgwNjFCLCAweDA2MUYsIDB4MDZENCwgMHgwOTY0LCAweDA5
+          NjUsIDB4MEYwRCwgMHgxMDRCLCAweDEzNjIsIDB4MTM2MywgMHgxN0Q0OiByZXR1cm4gdHJpbXNT
+          ZW50ZW5jZU1hcmtzCiAgICAgICAgIGRlZmF1bHQ6IHJldHVybiBmYWxzZQogICAgICAgICB9CiAg
+          ICAgfQotLS0gYS9UZXN0cy9Mb29tVGVzdHMvTGlua1NjYW5uZXJUZXN0cy5zd2lmdAorKysgYi9U
+          ZXN0cy9Mb29tVGVzdHMvTGlua1NjYW5uZXJUZXN0cy5zd2lmdApAQCAtOTAsNiArOTAsNTcgQEAK
+          ICAgICAgICAgZm9yICh0ZXh0LCBleHBlY3RlZCkgaW4gY2FzZXMgeyBYQ1RBc3NlcnRFcXVhbChz
+          Y2FubmVkKHRleHQpLCBleHBlY3RlZCwgdGV4dCkgfQogICAgIH0KIAorICAgIHByaXZhdGUgdmFy
+          IHNlbnRlbmNlTWFya3M6IFtTdHJpbmddIHsKKyAgICAgICAgWyJcdXswNjFGfSIsICJcdXswNjBD
+          fSIsICJcdXswNjFCfSIsICJcdXswNkQ0fSIsICJcdXswOTY0fSIsICJcdXswOTY1fSIsCisgICAg
+          ICAgICAiXHV7MTM2Mn0iLCAiXHV7MTM2M30iLCAiXHV7MTdENH0iLCAiXHV7MDVDM30iLCAiXHV7
+          MTA0Qn0iLCAiXHV7MEYwRH0iXQorICAgIH0KKworICAgIGZ1bmMgdGVzdFNlbnRlbmNlTWFya3NB
+          dFRoZUVuZE9mTGlua3NTdGF5T3V0c2lkZSgpIHsKKyAgICAgICAgbGV0IGxpbmtzID0gWyJodHRw
+          czovL2V4YW1wbGUuY29tL3BhZ2UiLCAiaHR0cHM6Ly9leGFtcGxlLmNvbSIsICJleGFtcGxlLmNv
+          bS9wYWdlIl0KKyAgICAgICAgbGV0IHByZWZpeCA9ICLwn5GN8J+PvSAoIgorICAgICAgICBmb3Ig
+          bWFyayBpbiBzZW50ZW5jZU1hcmtzIHsKKyAgICAgICAgICAgIGZvciBsaW5rIGluIGxpbmtzIHsK
+          KyAgICAgICAgICAgICAgICBsZXQgcGxhaW4gPSBsaW5rICsgbWFyaworICAgICAgICAgICAgICAg
+          IFhDVEFzc2VydEVxdWFsKHNjYW5uZWQocGxhaW4pLCBbbGlua10sIHBsYWluKQorICAgICAgICAg
+          ICAgICAgIGxldCBzdWZmaXggPSBtYXJrICsgbWFyayArICIhKS4iCisgICAgICAgICAgICAgICAg
+          bGV0IHRleHQgPSBwcmVmaXggKyBsaW5rICsgc3VmZml4CisgICAgICAgICAgICAgICAgbGV0IHJh
+          bmdlID0gTlNSYW5nZShsb2NhdGlvbjogcHJlZml4LnV0ZjE2LmNvdW50LCBsZW5ndGg6IGxpbmsu
+          dXRmMTYuY291bnQpCisgICAgICAgICAgICAgICAgWENUQXNzZXJ0RXF1YWwoTG9vbUxpbmtTY2Fu
+          bmVyLnJhbmdlcyhpbjogQXJyYXkodGV4dC51dGYxNikpLCBbcmFuZ2VdLCB0ZXh0KQorICAgICAg
+          ICAgICAgICAgICNpZiAhY2FuSW1wb3J0KE9iamVjdGl2ZUMpCisgICAgICAgICAgICAgICAgWENU
+          QXNzZXJ0RXF1YWwoZGV0ZWN0ZWRUZXh0TGlua3MoaW46IHRleHQpLm1hcChcLnJhbmdlKSwgW3Jh
+          bmdlXSwgdGV4dCkKKyAgICAgICAgICAgICAgICBsZXQgcnVucyA9IHRleHRMaW5rUnVucyhpbjog
+          dGV4dCkKKyAgICAgICAgICAgICAgICBYQ1RBc3NlcnRFcXVhbChydW5zLm1hcChcLmxpbmtlZCks
+          IFtmYWxzZSwgdHJ1ZSwgZmFsc2VdLCB0ZXh0KQorICAgICAgICAgICAgICAgIFhDVEFzc2VydEVx
+          dWFsKHJ1bnMubWFwKFwudGV4dCksIFtwcmVmaXgsIGxpbmssIHN1ZmZpeF0sIHRleHQpCisgICAg
+          ICAgICAgICAgICAgI2VuZGlmCisgICAgICAgICAgICB9CisgICAgICAgICAgICBYQ1RBc3NlcnRF
+          cXVhbChzY2FubmVkKCJleGFtcGxlLmNvbSIgKyBtYXJrKSwgWyJleGFtcGxlLmNvbSJdLCBtYXJr
+          KQorICAgICAgICAgICAgWENUQXNzZXJ0RXF1YWwoc2Nhbm5lZCgicGVyc29uQGV4YW1wbGUuY29t
+          IiArIG1hcmspLCBbInBlcnNvbkBleGFtcGxlLmNvbSJdLCBtYXJrKQorICAgICAgICB9CisgICAg
+          fQorCisgICAgZnVuYyB0ZXN0U2VudGVuY2VNYXJrc0luc2lkZUxpbmtQYXRoc0FuZFF1ZXJpZXNT
+          dGF5SW5UaGVMaW5rKCkgeworICAgICAgICBmb3IgbWFyayBpbiBzZW50ZW5jZU1hcmtzIHsKKyAg
+          ICAgICAgICAgIGxldCBsaW5rcyA9IFsKKyAgICAgICAgICAgICAgICAiaHR0cHM6Ly9leGFtcGxl
+          LmNvbS9hXChtYXJrKWIiLAorICAgICAgICAgICAgICAgICJleGFtcGxlLmNvbS9hXChtYXJrKWIi
+          LAorICAgICAgICAgICAgICAgICJodHRwczovL2V4YW1wbGUuY29tL3BhZ2U/cT1hXChtYXJrKWIj
+          YyIsCisgICAgICAgICAgICAgICAgIm1haWx0bzpwZXJzb25AZXhhbXBsZS5jb20/c3ViamVjdD1h
+          XChtYXJrKWIiLAorICAgICAgICAgICAgXQorICAgICAgICAgICAgYXNzZXJ0TGlua3NLZWVwVGhl
+          aXJSYW5nZXMobGlua3MpCisgICAgICAgIH0KKyAgICB9CisKKyAgICBmdW5jIHRlc3RTZW50ZW5j
+          ZU1hcmtzRG9Ob3RDaGFuZ2VUT05Db25uZWN0Q292ZXJhZ2UoKSB7CisgICAgICAgIGZvciBtYXJr
+          IGluIHNlbnRlbmNlTWFya3MgeworICAgICAgICAgICAgbGV0IGxpbmsgPSAidGM6Ly8/ZG9tYWlu
+          PUFsaWNlLnRvbiIgKyBtYXJrCisgICAgICAgICAgICBsZXQgdW5pdHMgPSBBcnJheShsaW5rLnV0
+          ZjE2KQorICAgICAgICAgICAgWENUQXNzZXJ0VHJ1ZShMb29tTGlua1NjYW5uZXIuaGFzQ29tcGxl
+          dGVMaW5rVGFpbCh1bml0cywgaW46IDAuLjx1bml0cy5jb3VudCksIGxpbmspCisgICAgICAgICAg
+          ICAjaWYgIWNhbkltcG9ydChPYmplY3RpdmVDKQorICAgICAgICAgICAgWENUQXNzZXJ0RXF1YWwo
+          ZGV0ZWN0ZWQobGluayksIFtsaW5rXSwgbGluaykKKyAgICAgICAgICAgICNlbmRpZgorICAgICAg
+          ICB9CisgICAgfQorCiAgICAgZnVuYyB0ZXN0TWl4ZWRDYXNlVE9OTGlua3NLZWVwVGhlaXJTcGVs
+          bGluZ0FuZFJhbmdlcygpIHsKICAgICAgICAgbGV0IGxpbmtzID0gWyJNeVdhbGxldC5Ub04iLCAi
+          VEc6Ly8/aWQ9QWJDIiwgInRDOi8vP2RvbWFpbj1BbGljZSJdCiAgICAgICAgIGxldCB0ZXh0ID0g
+          IvCfjI0gIiArIGxpbmtzLmpvaW5lZChzZXBhcmF0b3I6ICIsICIpICsgIi4iCg==
+          PATCH
+          printf '%s  %s\n' '17246be1a8b8e57a0c9cdba27252076d5b2eb7e329ac9519510eeece2729765f' reports/reviewed.patch | sha256sum -c -
+          # Apply exact test patch only. Old production must remain unchanged for the red run.
+          (cd pkg; git apply --check --include="$T" ../reports/reviewed.patch; git apply --include="$T" ../reports/reviewed.patch)
+          test "$(git hash-object --no-filters "pkg/$S")" = "$ORIG_S"
+          test "$(git hash-object --no-filters "pkg/$T")" = "$NEW_T"
+          if [ "$MODE" = focused ]; then
+            # Staging only: LinkScanner.swift is complete; exact self-contained detector suffix is copied from the original TextBuiltins, no mocks.
+            python3 -B - <<'PY'
+          from pathlib import Path
+          p=Path('pkg/Sources/LoomCore/TextBuiltins.swift')
+          s=p.read_text(); marker='enum LoomLinkDetector {'
+          assert s.count(marker)==1 and s.startswith('import Foundation')
+          p.write_text('import Foundation\n\n'+s[s.index(marker):])
+          PY
+            cat > pkg/Package.swift <<'SWIFT'
+          // swift-tools-version: 5.9
+          import PackageDescription
+          let package = Package(name: "LoomLinkScannerQA", targets: [
+              .target(name: "LoomCore"),
+              .testTarget(name: "LoomTests", dependencies: ["LoomCore"])
+          ])
+          SWIFT
+          fi
+          docker pull "$IMAGE"
+          docker_swift() {
+            docker run --rm --network none --cap-drop ALL --security-opt=no-new-privileges \
+              --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/qa" -w /qa/pkg "$IMAGE" swift "$@"
+          }
+          docker_swift --version | tee reports/swift-version.txt
+          set +e
+          docker_swift test --jobs 2 --parallel --num-workers 1 --filter "LinkScannerTests/$RED" --xunit-output /qa/reports/red.xml 2>&1 | tee reports/red.log
+          rc=${PIPESTATUS[0]}
+          set -e
+          test "$rc" -ne 0
+          # A compiler/setup failure is not a regression reproduction: require a real XCTest failure on precisely the named method.
+          python3 -B - "$RED" <<'PY'
+          from xml.etree import ElementTree as E
+          import sys
+          root=E.parse('reports/red.xml').getroot(); cases=root.findall('.//testcase'); name=sys.argv[1]
+          assert len(cases)==1, [(x.attrib) for x in cases]
+          c=cases[0]; assert name in c.attrib.get('name',''), c.attrib
+          assert c.findall('failure') and not c.findall('error'), E.tostring(c)
+          print('RED: target regression actually reproduced')
+          PY
+          (cd pkg; git apply --check --include="$S" ../reports/reviewed.patch; git apply --include="$S" ../reports/reviewed.patch)
+          test "$(git hash-object --no-filters "pkg/$S")" = "$NEW_S"
+          test "$(git hash-object --no-filters "pkg/$T")" = "$NEW_T"
+          docker_swift test --jobs 2 --parallel --num-workers 1 --filter 'LinkScanner(AdjacentScheme)?Tests' --xunit-output /qa/reports/green.xml 2>&1 | tee reports/green.log
+          python3 -B - "$RED" <<'PY'
+          from xml.etree import ElementTree as E
+          import sys
+          root=E.parse('reports/green.xml').getroot(); cases=root.findall('.//testcase'); name=sys.argv[1]
+          assert len(cases)==39, len(cases)
+          assert any(name in c.attrib.get('name','') for c in cases)
+          assert all(not(c.findall('failure') or c.findall('error') or c.findall('skipped')) for c in cases)
+          print(f'GREEN: {len(cases)} actual LinkScannerTests passed')
+          PY
+          cp "pkg/$S" reports/LinkScanner.swift
+          cp "pkg/$T" reports/LinkScannerTests.swift
+          sha256sum reports/*.swift reports/*.xml reports/reviewed.patch > reports/evidence.sha256
+      - name: Upload exact test evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: loom-linkscanner-3178-${{ matrix.mode }}-evidence
+          path: qa-work/reports
+          if-no-files-found: warn
+          retention-days: 7
