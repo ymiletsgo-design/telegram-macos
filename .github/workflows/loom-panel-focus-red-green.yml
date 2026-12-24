@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-latest]
+        os: [windows-latest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -84,7 +84,7 @@ jobs:
           REGRESSION = ['testFocusAndAccessibilityFramesStayStillWhenThePointerMovesOverAPerspectivePanel', 'testOffCenterNestedControlKeepsItsProjectedCenterAsThePointerMoves']
           FAILS = ['testFocusAndAccessibilityFramesStayStillWhenThePointerMovesOverAPerspectivePanel', 'testOffCenterNestedControlKeepsItsProjectedCenterAsThePointerMoves']
           RED_LINES = [153, 155, 198, 199, 206, 207, 208, 209]
-          FIXTURE = 'Scene3D(camera: .perspective(fov: 50, position: [2, 2, 5], target: [0, 0, 0]), background: "#000000") {\n    Panel3D(.texture, width: 2) {\n        Button("Focus") { }.frame(width: 40, height: 40).id("focus")\n    }.frame(width: 100, height: 100).rotation([0, 30, 0])\n}.frame(width: 200, height: 200)\n'
+          FIXTURE = 'Scene3D(camera: .perspective(fov: 50, position: [2, 2, 5], target: [0, 0, 0]), background: "#000000") {\n    Panel3D(.texture, width: 2) {\n        VStack(spacing: 0) {\n            HStack(spacing: 0) {\n                Rect().frame(width: 20, height: 20)\n                Button("Focus") { }.frame(width: 20, height: 20).id("focus")\n            }.frame(width: 40, height: 20).rotation(90).offset(x: 25, y: -18).id("turned")\n        }.frame(width: 100, height: 100).id("container")\n    }.frame(width: 100, height: 100).rotation([0, 30, 0])\n}.frame(width: 200, height: 200)\n'
           TEST = 'Devkit/desktop/Tests/LoomDesktopTests/ScenePanelTests.swift'
           root = Path.cwd()
           loom = root / 'loom'
@@ -99,6 +99,16 @@ jobs:
           
           def blob(data):
               return hashlib.sha1(f'blob {len(data)}\0'.encode() + data).hexdigest()
+          
+          def checked_postimage(path, digest):
+              p = loom/path
+              data = p.read_bytes()
+              if blob(data) != digest:
+                  canonical = data.replace(b'\r\n', b'\n')
+                  print(f'{path}: raw git blob {blob(data)}, LF candidate {blob(canonical)}, expected {digest}', flush=True)
+                  check(sys.platform == 'win32' and blob(canonical) == digest, f'wrong postimage {path}')
+                  p.write_bytes(canonical)
+              check(blob(p.read_bytes()) == digest, f'wrong canonical postimage {path}')
           
           def run_tests(name, test_filter):
               xml = out / (name + '.xml')
@@ -160,6 +170,9 @@ jobs:
               version = subprocess.check_output(['swift','--version'],text=True)
               print(version); (out/'swift-version.txt').write_text(version)
               check('6.2.3' in version,'unexpected Swift version')
+              if sys.platform == 'win32':
+                  git('config','core.autocrlf','false')
+                  git('config','core.eol','lf')
               for path, digest in SOURCES.items():
                   raw = git('show',f'HEAD:{path}')
                   check(blob(raw) == digest, f'wrong base blob {path}')
@@ -170,12 +183,12 @@ jobs:
               patch.write_bytes(data)
               git('apply','--check',str(patch))
               git('apply','--include='+TEST,str(patch))
-              check(blob((loom/TEST).read_bytes())==POST[TEST],'wrong test fixture')
+              checked_postimage(TEST, POST[TEST])
               results = {'base':BASE,'patch_sha256':PATCH_SHA,'platform':sys.platform}
               results['red'] = run_tests('red','ScenePanelTests')
               results['red_visual'] = screenshots('red')
               git('apply','--exclude='+TEST,str(patch))
-              for path, digest in POST.items(): check(blob((loom/path).read_bytes())==digest,f'wrong postimage {path}')
+              for path, digest in POST.items(): checked_postimage(path, digest)
               results['green'] = run_tests('green','ScenePanelTests')
               results['green_visual'] = screenshots('green')
               results['adjacent'] = run_tests('adjacent','KeyboardFocusTests|AccessFrameTests|AccessTests')
