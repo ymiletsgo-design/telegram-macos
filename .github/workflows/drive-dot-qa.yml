@@ -1,0 +1,226 @@
+name: Private Windows clipboard red-green
+on:
+  workflow_dispatch:
+  push:
+    branches: [qa/windows-clipboard-drive-dot-r2]
+    paths: [.github/workflows/drive-dot-qa.yml]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: TelegramMessenger/Loom
+          ref: 26c66451fa7d1feabfd25ee5e2c40e194340a794
+          path: upstream
+          persist-credentials: false
+          fetch-depth: 1
+          sparse-checkout: |
+            Devkit/desktop/Sources/WindowsClipboard/Clipboard.swift
+            Devkit/desktop/Sources/WindowsClipboard/Formats.swift
+            Devkit/desktop/Sources/WindowsClipboard/Drop.swift
+            Devkit/desktop/Tests/WindowsClipboardTests/ClipboardTests.swift
+            Devkit/desktop/Tests/WindowsClipboardTests/DropTests.swift
+          sparse-checkout-cone-mode: false
+      - name: Install official Swift 6.2.3 and verify Authenticode
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $url = 'https://download.swift.org/swift-6.2.3-release/windows10/swift-6.2.3-RELEASE/swift-6.2.3-RELEASE-windows10.exe'
+          $expected = '10A4D887C383BEC128F3F11B8CAAAE8FBD0D13FF10CC9844C578B6560F1F3E77'
+          $installer = Join-Path $env:RUNNER_TEMP 'official-swift-6.2.3.exe'
+          Invoke-WebRequest -Uri $url -OutFile $installer
+          $actual = (Get-FileHash -Path $installer -Algorithm SHA256).Hash
+          if ($actual -ne $expected) { throw "Swift installer digest mismatch: $actual" }
+          $signature = Get-AuthenticodeSignature -FilePath $installer
+          if ($signature.Status -ne 'Valid' -or $null -eq $signature.SignerCertificate) {
+            throw "Swift installer signature not trusted: $($signature.Status)"
+          }
+          Write-Host "Verified Swift publisher: $($signature.SignerCertificate.Subject); SHA256 $actual"
+          $installLog = Join-Path $env:RUNNER_TEMP 'swift-install.log'
+          $process = Start-Process -FilePath $installer -ArgumentList @('/quiet','/norestart','/log',('"' + $installLog + '"')) -Wait -PassThru
+          if ($process.ExitCode -notin @(0,3010)) { throw "Swift installer failed: $($process.ExitCode)" }
+          $registeredPaths = @(
+            [Environment]::GetEnvironmentVariable('Path', 'User')
+            [Environment]::GetEnvironmentVariable('Path', 'Machine')
+          ) -join ';'
+          $paths = @(($registeredPaths -split ';') | Where-Object { $_ } | Select-Object -Unique)
+          $env:Path = (@($paths) + @($env:Path)) -join ';'
+          for ($i = $paths.Count - 1; $i -ge 0; $i--) {
+            Add-Content -Path $env:GITHUB_PATH -Value $paths[$i] -Encoding utf8
+          }
+          foreach ($name in @('SDKROOT','SWIFTSDKROOT','SWIFT_ROOT','SWIFT_EXEC','DEVELOPER_DIR','TOOLCHAINS')) {
+            $value = [Environment]::GetEnvironmentVariable($name, 'User')
+            if (-not $value) { $value = [Environment]::GetEnvironmentVariable($name, 'Machine') }
+            if ($value) {
+              Set-Item -Path "Env:$name" -Value $value
+              Add-Content -Path $env:GITHUB_ENV -Value "$name=$value" -Encoding utf8
+            }
+          }
+          $compiler = Get-Command swift -ErrorAction Stop
+          Write-Host "Compiler: $($compiler.Source)"
+          $version = swift --version | Out-String
+          if ($LASTEXITCODE -ne 0 -or $version -notmatch 'Swift version 6\.2\.3\b' -or $version -notmatch 'x86_64.*windows') {
+            throw "Unexpected Swift version/target: $version"
+          }
+          Write-Host $version
+      - name: Native Windows Swift XCTest through production Clipboard
+        shell: pwsh
+        run: |
+          @'
+          from pathlib import Path
+          import base64, hashlib, json, os, re, shutil, subprocess, sys
+          from xml.etree import ElementTree as ET
+          
+          BASE = "26c66451fa7d1feabfd25ee5e2c40e194340a794"
+          FILES = {
+            "Devkit/desktop/Sources/WindowsClipboard/Clipboard.swift": "95ef8a09bfb9ee2c655a8ac68c8a98bb90812419",
+            "Devkit/desktop/Sources/WindowsClipboard/Formats.swift": "797f568509400f71dcf314c0bcbede7198280df1",
+            "Devkit/desktop/Sources/WindowsClipboard/Drop.swift": "169f00b515abcd1ecd8be5dc666dcfa78c9c5194",
+            "Devkit/desktop/Tests/WindowsClipboardTests/ClipboardTests.swift": "32b91b7abd7276f201c8cedae4254a74d8ad92cf",
+            "Devkit/desktop/Tests/WindowsClipboardTests/DropTests.swift": "a7a34c378851088faa606eedfb1528d585289834"
+          }
+          SOURCE = "Devkit/desktop/Sources/WindowsClipboard/"
+          TESTS = "Devkit/desktop/Tests/WindowsClipboardTests/"
+          PATCH_SHA = "fd0951d8c65311f4aace2f9a762927b24522e29fbd411ee17ad99caf195f4c25"
+          PATCH = "ZGlmZiAtLWdpdCBhL0RldmtpdC9kZXNrdG9wL1NvdXJjZXMvV2luZG93c0NsaXBib2FyZC9Ecm9wLnN3aWZ0IGIvRGV2a2l0L2Rlc2t0b3AvU291cmNlcy9XaW5kb3dzQ2xpcGJvYXJkL0Ryb3Auc3dpZnQKaW5kZXggMTY5ZjAwYjUxNWFiY2QxZWNkOGJlNWRjNjY2ZGNmYTc4YzljNTE5NC4uNGYyMjY5NjFjZjk3ZGU3NDUyODMzYWYyZmViYmFjYjI5OGZmZjc3MiAxMDA2NDQKLS0tIGEvRGV2a2l0L2Rlc2t0b3AvU291cmNlcy9XaW5kb3dzQ2xpcGJvYXJkL0Ryb3Auc3dpZnQKKysrIGIvRGV2a2l0L2Rlc2t0b3AvU291cmNlcy9XaW5kb3dzQ2xpcGJvYXJkL0Ryb3Auc3dpZnQKQEAgLTExLDcgKzExLDEyIEBAIGV4dGVuc2lvbiBXaW5kb3dzRm9ybWF0IHsKICAgICB9CiAKICAgICBzdGF0aWMgZnVuYyBpbmZlcnJlZFVSTChfIHRleHQ6IFN0cmluZykgLT4gU3RyaW5nPyB7Ci0gICAgICAgIGlmIGhhc0RyaXZlUm9vdCh0ZXh0Wy4uLl0pLCAhdGV4dC5kcm9wRmlyc3QoMikuaGFzUHJlZml4KCIvLyIpIHsgcmV0dXJuIG5pbCB9CisgICAgICAgIGlmIGhhc0RyaXZlUHJlZml4KHRleHRbLi4uXSkgeworICAgICAgICAgICAgbGV0IHRhaWwgPSB0ZXh0LnV0ZjguZHJvcEZpcnN0KDIpCisgICAgICAgICAgICBsZXQgY29tcG9uZW50ID0gdGFpbC5wcmVmaXgoMykucHJlZml4IHsgJDAgIT0gNDcgJiYgJDAgIT0gOTIgfQorICAgICAgICAgICAgaWYgY29tcG9uZW50LmlzRW1wdHkgJiYgIXRhaWwuaXNFbXB0eSAmJiAhdGFpbC5zdGFydHMod2l0aDogIi8vIi51dGY4KSB7IHJldHVybiBuaWwgfQorICAgICAgICAgICAgaWYgY29tcG9uZW50LmVsZW1lbnRzRXF1YWwoIi4iLnV0ZjgpIHx8IGNvbXBvbmVudC5lbGVtZW50c0VxdWFsKCIuLiIudXRmOCkgeyByZXR1cm4gbmlsIH0KKyAgICAgICAgfQogICAgICAgICByZXR1cm4gdXJsKHRleHQpCiAgICAgfQogCkBAIC04MSw5ICs4NiwxNCBAQCBleHRlbnNpb24gQ2xpcGJvYXJkIHsKIH0KIAogZXh0ZW5zaW9uIFdpbmRvd3NGb3JtYXQgeworICAgIHByaXZhdGUgc3RhdGljIGZ1bmMgaGFzRHJpdmVQcmVmaXgoXyBwYXRoOiBTdWJzdHJpbmcpIC0+IEJvb2wgeworICAgICAgICBndWFyZCBsZXQgbGV0dGVyID0gcGF0aC51dGY4LmZpcnN0LCAoNjUuLi45MCkuY29udGFpbnMobGV0dGVyICYgMHhkZikgZWxzZSB7IHJldHVybiBmYWxzZSB9CisgICAgICAgIHJldHVybiBwYXRoLnV0ZjguZHJvcEZpcnN0KCkuZmlyc3QgPT0gNTgKKyAgICB9CisKICAgICBwcml2YXRlIHN0YXRpYyBmdW5jIGhhc0RyaXZlUm9vdChfIHBhdGg6IFN1YnN0cmluZykgLT4gQm9vbCB7Ci0gICAgICAgIGxldCBwcmVmaXggPSBBcnJheShwYXRoLnV0ZjgucHJlZml4KDMpKQotICAgICAgICByZXR1cm4gcHJlZml4LmNvdW50ID09IDMgJiYgKDY1Li4uOTApLmNvbnRhaW5zKHByZWZpeFswXSAmIDB4ZGYpICYmIHByZWZpeFsxXSA9PSA1OCAmJiAocHJlZml4WzJdID09IDQ3IHx8IHByZWZpeFsyXSA9PSA5MikKKyAgICAgICAgZ3VhcmQgaGFzRHJpdmVQcmVmaXgocGF0aCksIGxldCBzZXBhcmF0b3IgPSBwYXRoLnV0ZjguZHJvcEZpcnN0KDIpLmZpcnN0IGVsc2UgeyByZXR1cm4gZmFsc2UgfQorICAgICAgICByZXR1cm4gc2VwYXJhdG9yID09IDQ3IHx8IHNlcGFyYXRvciA9PSA5MgogICAgIH0KIAogICAgIHN0YXRpYyBmdW5jIHBhdGgoXyB1cmw6IFVSTCkgLT4gU3RyaW5nPyB7CmRpZmYgLS1naXQgYS9EZXZraXQvZGVza3RvcC9UZXN0cy9XaW5kb3dzQ2xpcGJvYXJkVGVzdHMvRHJvcFRlc3RzLnN3aWZ0IGIvRGV2a2l0L2Rlc2t0b3AvVGVzdHMvV2luZG93c0NsaXBib2FyZFRlc3RzL0Ryb3BUZXN0cy5zd2lmdAppbmRleCBhN2EzNGMzNzg4NTEwODhmYWE2MDZlZWRmYjE1MjhkNTg1Mjg5ODM0Li4zYWQ1MTlhNDQ2ODU4YzVkNDBlOTEwZjUyMTM2ZTQ5ZTRiZjUzZGM2IDEwMDY0NAotLS0gYS9EZXZraXQvZGVza3RvcC9UZXN0cy9XaW5kb3dzQ2xpcGJvYXJkVGVzdHMvRHJvcFRlc3RzLnN3aWZ0CisrKyBiL0RldmtpdC9kZXNrdG9wL1Rlc3RzL1dpbmRvd3NDbGlwYm9hcmRUZXN0cy9Ecm9wVGVzdHMuc3dpZnQKQEAgLTM4LDYgKzM4LDIxIEBAIGZpbmFsIGNsYXNzIERyb3BUZXN0czogWENUZXN0Q2FzZSB7CiAgICAgICAgIFhDVEFzc2VydEVxdWFsKGJvYXJkLnVybCwgIng6L3Jlc291cmNlIikKICAgICB9CiAKKyAgICBmdW5jIHRlc3REcml2ZVJlbGF0aXZlRG90U2VnbWVudHNTdGF5UGxhaW5UZXh0VW5sZXNzRXhwbGljaXRseUNvcGllZEFzQVVSTCgpIHsKKyAgICAgICAgbGV0IGJvYXJkID0gQ2xpcGJvYXJkKEZha2VPd25lcigpKQorICAgICAgICBmb3IgcGF0aCBpbiBbIkM6Li4vcmVwb3J0cy9ub3Rlcy50eHQiLCAiZDouL25vdGVzLnR4dCIsICMiQzouLlxub3Rlcy50eHQiIywgIkM6LiIsICJkOi4uIl0geworICAgICAgICAgICAgWENUQXNzZXJ0VHJ1ZShib2FyZC5jb3B5KHBhdGgpKQorICAgICAgICAgICAgWENUQXNzZXJ0TmlsKGJvYXJkLnVybCwgcGF0aCkKKyAgICAgICAgICAgIFhDVEFzc2VydEVxdWFsKGJvYXJkLnRleHQsIHBhdGgpCisgICAgICAgIH0KKyAgICAgICAgZm9yIGxpbmsgaW4gWyJ4Oi8vZXhhbXBsZS5vcmcvYSIsICJ4Om9wYXF1ZSIsICJ4Oi53ZWxsLWtub3duIiwgIng6Li4uL3BhdGgiLCAieHk6Li4vdmFsdWUiXSB7CisgICAgICAgICAgICBYQ1RBc3NlcnRUcnVlKGJvYXJkLmNvcHkobGluaykpCisgICAgICAgICAgICBYQ1RBc3NlcnRFcXVhbChib2FyZC51cmwsIGxpbmspCisgICAgICAgIH0KKyAgICAgICAgWENUQXNzZXJ0VHJ1ZShib2FyZC5jb3B5VVJMKCJ4Oi4uL2V4cGxpY2l0IikpCisgICAgICAgIFhDVEFzc2VydEVxdWFsKGJvYXJkLnVybCwgIng6Li4vZXhwbGljaXQiKQorICAgIH0KKwogICAgIGZ1bmMgdGVzdFVOQ0Ryb3BQcmVzZXJ2ZXNDb21iaW5pbmdNYXJrc0F0Q29tcG9uZW50U3RhcnRzKCkgdGhyb3dzIHsKICAgICAgICAgbGV0IGNhc2VzID0gWwogICAgICAgICAgICAgKCMiXFxob3N0XHNoYXJlXHR3by50eHQiIywgImZpbGU6Ly9ob3N0L3NoYXJlL3R3by50eHQiKSwK"
+          REGRESSION = "testDriveRelativeDotSegmentsStayPlainTextUnlessExplicitlyCopiedAsAURL"
+          EXPECTED = {
+              REGRESSION,
+              "testURLPriorityAndFallback", "testDrivePathsStayPlainText",
+              "testUNCDropPreservesCombiningMarksAtComponentStarts",
+              "testLocalFileURLRoundTripPreservesLeadingCombiningMark",
+              "testDropOrderAndCorruptLists",
+          }
+          
+          def require(condition, reason):
+              if not condition:
+                  raise RuntimeError(reason)
+          
+          def blob(data):
+              return hashlib.sha1(f"blob {len(data)}\0".encode() + data).hexdigest()
+          
+          def validate(xml, output, exit_code, red, fixture=False):
+              cases = ET.fromstring(xml).findall(".//testcase")
+              require(len(cases) == len(EXPECTED), "unexpected test count")
+              names = [c.get("name", "") for c in cases]
+              require(set(names) == EXPECTED, f"wrong test names: {names}")
+              require(all(c.get("classname", "").split(".")[-1] == "DropTests" for c in cases), "wrong test suite")
+              require(not any(c.find("skipped") is not None or c.find("error") is not None for c in cases), "skip or unexpected test error")
+              failed = [c.get("name") for c in cases if c.find("failure") is not None]
+              require(failed == ([REGRESSION] if red else []), f"unexpected failing tests: {failed}")
+              require(exit_code == (1 if red else 0), f"unexpected SwiftPM exit: {exit_code}")
+              diagnostics = [line for line in output.splitlines() if re.search(r"\.swift:\d+(?::\d+)?: error:", line)]
+              if red:
+                  require(diagnostics, "no actual XCTest failure diagnostic")
+                  for line in diagnostics:
+                      require("DropTests.swift:" in line and REGRESSION in line and "XCTAssertNil failed" in line, f"unrelated failure: {line}")
+                  require(any("C:../reports/notes.txt" in line for line in diagnostics), "expected representative drive-relative failure absent")
+              else:
+                  require(not diagnostics, f"unexpected diagnostics: {diagnostics}")
+              print(f"{'fixture guard only' if fixture else 'RED' if red else 'GREEN'}: {len(cases)} cases, {len(failed)} failed, 0 skipped")
+          
+          def fixtures():
+              def xml(fail=None, skip=None):
+                  root = ET.Element("testsuites")
+                  suite = ET.SubElement(root, "testsuite")
+                  for n in sorted(EXPECTED):
+                      c = ET.SubElement(suite, "testcase", classname="WindowsClipboardTests.DropTests", name=n)
+                      if n == fail:
+                          ET.SubElement(c, "failure", message="failure")
+                      if n == skip:
+                          ET.SubElement(c, "skipped")
+                  return ET.tostring(root)
+              diagnostic = f"D:\\qa\\Tests\\DropTests.swift:45: error: DropTests.{REGRESSION} : XCTAssertNil failed: C:../reports/notes.txt"
+              validate(xml(REGRESSION), diagnostic, 1, True, fixture=True)
+              validate(xml(), "", 0, False, fixture=True)
+              for args in [
+                  (xml(REGRESSION), "", 1, True),
+                  (xml(REGRESSION), diagnostic.replace("XCTAssertNil", "XCTAssertEqual"), 1, True),
+                  (xml("testDrivePathsStayPlainText"), diagnostic, 1, True),
+                  (xml(REGRESSION), diagnostic, 0, True),
+                  (xml(skip="testDrivePathsStayPlainText"), "", 0, False),
+                  (xml(), diagnostic, 0, False),
+              ]:
+                  try:
+                      validate(*args, fixture=True)
+                  except RuntimeError:
+                      continue
+                  raise AssertionError("guard accepted invalid evidence")
+              print("XML/log guard fixtures passed; not Swift tests")
+          
+          def run_test(package, evidence, name, red):
+              xml = evidence / f"{name}.xml"
+              log = evidence / f"{name}.log"
+              cmd = ["swift", "test", "--parallel", "--num-workers", "1", "--xunit-output", str(xml), "--filter", "DropTests"]
+              result = subprocess.run(cmd, cwd=package, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+              log.write_bytes(result.stdout)
+              output = result.stdout.decode("utf-8", errors="replace")
+              print(output)
+              require(xml.exists(), "SwiftPM did not write xUnit result")
+              validate(xml.read_bytes(), output, result.returncode, red)
+          
+          def main():
+              require(sys.platform == "win32", "actual Windows host required")
+              info = subprocess.check_output(["swift", "--version"], text=True)
+              require("Swift version 6.2.3" in info and "windows" in info.lower(), info)
+              print(info)
+              root = Path.cwd()
+              upstream = root / "upstream"
+              evidence = root / "drive-dot-evidence"
+              evidence.mkdir()
+              (evidence / "swift-version.txt").write_text(info, encoding="utf-8")
+              require(subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=upstream).decode().strip() == BASE, "wrong upstream revision")
+              stage = root / "staged"
+              for path, digest in FILES.items():
+                  data = subprocess.check_output(["git", "show", f"HEAD:{path}"], cwd=upstream)
+                  require(blob(data) == digest, f"mismatched blob {path}")
+                  target = stage / path
+                  target.parent.mkdir(parents=True, exist_ok=True)
+                  target.write_bytes(data)
+              subprocess.run(["git", "init", "--quiet"], cwd=stage, check=True)
+              patch = evidence / "drive-dot-r1.patch"
+              payload = base64.b64decode(PATCH, validate=True)
+              require(hashlib.sha256(payload).hexdigest() == PATCH_SHA, "wrong patch")
+              patch.write_bytes(payload)
+              subprocess.run(["git", "apply", "--check", str(patch)], cwd=stage, check=True)
+              subprocess.run(["git", "apply", "--include=" + TESTS + "DropTests.swift", str(patch)], cwd=stage, check=True)
+              require(blob((stage / (TESTS+"DropTests.swift")).read_bytes()) == "3ad519a446858c5d40e910f52136e49e4bf53dc6", "wrong patched test")
+              package = root / "package"
+              src = package / "Sources" / "WindowsClipboard"
+              tests = package / "Tests" / "WindowsClipboardTests"
+              src.mkdir(parents=True)
+              tests.mkdir(parents=True)
+              (package / "Package.swift").write_text('// swift-tools-version: 5.9\nimport PackageDescription\nlet package = Package(name: "DriveDotQA", targets: [.target(name: "WindowsClipboard"), .testTarget(name: "WindowsClipboardTests", dependencies: ["WindowsClipboard"])])\n', encoding="utf-8")
+              for name in ["Clipboard.swift", "Formats.swift", "Drop.swift"]:
+                  shutil.copyfile(stage / (SOURCE+name), src / name)
+              shutil.copyfile(stage / (TESTS+"DropTests.swift"), tests / "DropTests.swift")
+              fixture = (stage / (TESTS+"ClipboardTests.swift")).read_bytes()
+              marker = b"\nfinal class ClipboardTests: XCTestCase {"
+              require(fixture.count(marker) == 1, "FakeOwner extraction anchor changed")
+              (tests / "FakeOwner.swift").write_bytes(fixture.split(marker, 1)[0])
+              run_test(package, evidence, "red", True)
+              subprocess.run(["git", "apply", "--include=" + SOURCE + "Drop.swift", str(patch)], cwd=stage, check=True)
+              updated = (stage / (SOURCE+"Drop.swift")).read_bytes()
+              require(blob(updated) == "4f226961cf97de7452833af2febbacb298fff772", "wrong patched production")
+              (src / "Drop.swift").write_bytes(updated)
+              run_test(package, evidence, "green", False)
+              (evidence / "result.json").write_text(json.dumps({"base":BASE, "patch":PATCH_SHA, "red_cases":6, "red_failed":1, "green_cases":6, "green_failed":0, "native_clipboard":False, "full_app":False}, indent=2), encoding="utf-8")
+          
+          if __name__ == "__main__":
+              if "--guard-fixtures" in sys.argv:
+                  fixtures()
+              else:
+                  main()
+          '@ | Set-Content -Encoding utf8 -Path drive-dot-qa.py
+          python drive-dot-qa.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: windows-clipboard-evidence
+          path: drive-dot-evidence/
+          if-no-files-found: warn
