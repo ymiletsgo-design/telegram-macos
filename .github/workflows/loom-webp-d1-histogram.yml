@@ -1,0 +1,226 @@
+name: Private Loom lossless WebP D1 histogram
+on:
+  push:
+    branches: [qa/loom-webp-d1-histogram]
+    paths: [.github/workflows/loom-webp-d1-histogram.yml]
+permissions:
+  contents: read
+concurrency:
+  group: qa-loom-webp-d1-histogram
+  cancel-in-progress: false
+jobs:
+  histogram:
+    if: github.repository == 'ymiletsgo-design/telegram-macos' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Count exact distance-one copy lengths without timing
+        shell: bash
+        run: |
+          #!/usr/bin/env bash
+          # Untimed QA instrumentation only; no speed claim.
+          set -euo pipefail
+          export LOOM_PIN=6415498f0ec5d6dcd8836dc0211a3ee6ee475dfe
+          export ASSET_PIN=6927e3f720516e33929f0361d564a2c075f4b3d2
+          IMAGE=swift:6.4.4-noble@sha256:bebbd782deedca01bba833c13bc9c59fdedfe021d6ef297d257e2ea316998a64
+          test "$(uname -m)" = x86_64
+          test "$(df -BG --output=avail . | tail -1 | tr -dc 0-9)" -ge 10
+          mkdir qa-work
+          cd qa-work
+          mkdir pkg inputs reports
+          git init -q fetch
+          git -C fetch remote add upstream https://github.com/TelegramMessenger/Loom.git
+          git -C fetch config remote.upstream.promisor true
+          git -C fetch config remote.upstream.partialclonefilter blob:none
+          GIT_TERMINAL_PROMPT=0 git -C fetch fetch --quiet --depth=1 --no-tags --filter=blob:none upstream "$LOOM_PIN"
+          test "$(git -C fetch rev-parse FETCH_HEAD)" = "$LOOM_PIN"
+          git -C fetch archive FETCH_HEAD -- Sources/LoomGLTF Sources/LoomSIMD Sources/LoomPortableSIMD Sources/LoomModelPayload Sources/LoomWireBytes | tar -xf - -C pkg
+          git -C fetch ls-tree -r FETCH_HEAD -- Sources/LoomGLTF Sources/LoomSIMD Sources/LoomPortableSIMD Sources/LoomModelPayload Sources/LoomWireBytes > reports/source-blobs.txt
+          while read -r mode type hash path; do
+            test "$type" = blob
+            test "$mode" = 100644 || test "$mode" = 100755
+            test "$(git hash-object --no-filters "pkg/$path")" = "$hash"
+          done < reports/source-blobs.txt
+          cat > inputs/asset-list.txt <<'ASSETS'
+          Avocado Avocado_baseColor.png 38630edf8d0c8444b1a76dbfb2bcebe050d07303
+          Avocado Avocado_normal.png 268387b9c6efe55b84164acc52d6bf20689a89fa
+          Avocado Avocado_roughnessMetallic.png 97c7f735395fa4798d85660d70146eb893f41336
+          WaterBottle WaterBottle_baseColor.png f28c3f27d6dcfc1316a6cc00a4111b89cd4438b8
+          WaterBottle WaterBottle_emissive.png 338905ffcef57d75868a2eb8abe2325291691089
+          WaterBottle WaterBottle_occlusionRoughnessMetallic.png 0999b4fd02a582785c39055e86fed916eb5df486
+          BoomBox BoomBox_baseColor.png 992429df5b1808b2f2c825e42eb3c576ee3885c9
+          BoomBox BoomBox_normal.png 6953c0249b79e99656ff9401129bafa74466e0e8
+          ASSETS
+          while read -r model file hash; do
+            curl --fail --silent --show-error --location --max-time 60 --retry 2 -o "inputs/$file" "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/$ASSET_PIN/Models/$model/glTF/$file"
+            test "$(git hash-object --no-filters "inputs/$file")" = "$hash"
+          done < inputs/asset-list.txt
+          for model in Avocado WaterBottle BoomBox; do
+            curl --fail --silent --show-error --location --max-time 30 -o "reports/license-$model.md" "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/$ASSET_PIN/Models/$model/README.md"
+            grep -F 'Creative Commons Zero v1.0 Universal' "reports/license-$model.md"
+          done
+          cp inputs/asset-list.txt reports/
+          printf '%s\n' "$LOOM_PIN" "$ASSET_PIN" "$IMAGE" > reports/pins.txt
+          test "$(git hash-object pkg/Sources/LoomGLTF/GLTFWebPLossless.swift)" = 03e9181507803fdd5d2a9a46cb93377c02e3f539
+          base64 -d > reports/instrumentation.patch <<'PATCH'
+          LS0tIGEvU291cmNlcy9Mb29tR0xURi9HTFRGV2ViUExvc3NsZXNzLnN3aWZ0CisrKyBiL1NvdXJj
+          ZXMvTG9vbUdMVEYvR0xURldlYlBMb3NzbGVzcy5zd2lmdApAQCAtMzQzLDYgKzM0MywxMCBAQAog
+          ICAgICAgICBsZXQgdGlsZUNvbHVtbnMgPSBibG9ja3Mod2lkdGgsIHRpbGVCaXRzKQogICAgICAg
+          ICBsZXQgdGlsZU1hc2sgPSB0aWxlcy5pc0VtcHR5ID8gSW50Lm1heCA6ICgxIDw8IHRpbGVCaXRz
+          KSAtIDEKICAgICAgICAgdmFyIHBsYWNlID0gMAorICAgICAgICB2YXIgcWFDb3B5UnVucyA9IDAs
+          IHFhQ29weVBpeGVscyA9IDAKKyAgICAgICAgdmFyIHFhUnVucyA9IFtJbnRdKHJlcGVhdGluZzog
+          MCwgY291bnQ6IDgpCisgICAgICAgIHZhciBxYVBpeGVscyA9IFtJbnRdKHJlcGVhdGluZzogMCwg
+          Y291bnQ6IDgpCisgICAgICAgIGRlZmVyIHsgcHJpbnQoIlFBX0QxXHRcKGNvdW50KVx0XChwbGFj
+          ZSlcdFwoY2FjaGVCaXRzKVx0XChxYUNvcHlSdW5zKVx0XChxYUNvcHlQaXhlbHMpXHRcKHFhUnVu
+          cy5tYXAgeyBTdHJpbmcoJDApIH0uam9pbmVkKHNlcGFyYXRvcjogIiwiKSlcdFwocWFQaXhlbHMu
+          bWFwIHsgU3RyaW5nKCQwKSB9LmpvaW5lZChzZXBhcmF0b3I6ICIsIikpIikgfQogICAgICAgICB2
+          YXIgY29sdW1uID0gMAogICAgICAgICB2YXIgcm93ID0gMAogICAgICAgICBsZXQgZ3JvdXBzID0g
+          Y29kZXMuZ3JvdXBzCkBAIC0zNjMsNiArMzY3LDIzIEBACiAgICAgICAgICAgICAgICAgICAgIGRp
+          c3RhbmNlID0gbWF4KDEsIChuZWFyYnkgPj4gNCkgKiB3aWR0aCArIDggLSBuZWFyYnkgJiAxNSkK
+          ICAgICAgICAgICAgICAgICB9CiAgICAgICAgICAgICAgICAgZ3VhcmQgIXJlYWRlci5pc092ZXJy
+          dW4sIGRpc3RhbmNlIDw9IHBsYWNlLCBsZW5ndGggPD0gY291bnQgLSBwbGFjZSBlbHNlIHsgcmV0
+          dXJuIG5pbCB9CisgICAgICAgICAgICAgICAgcWFDb3B5UnVucyArPSAxCisgICAgICAgICAgICAg
+          ICAgcWFDb3B5UGl4ZWxzICs9IGxlbmd0aAorICAgICAgICAgICAgICAgIGlmIGRpc3RhbmNlID09
+          IDEgeworICAgICAgICAgICAgICAgICAgICBsZXQgYmluOiBJbnQKKyAgICAgICAgICAgICAgICAg
+          ICAgc3dpdGNoIGxlbmd0aCB7CisgICAgICAgICAgICAgICAgICAgIGNhc2UgMTogYmluID0gMAor
+          ICAgICAgICAgICAgICAgICAgICBjYXNlIDIuLi43OiBiaW4gPSAxCisgICAgICAgICAgICAgICAg
+          ICAgIGNhc2UgOC4uLjMxOiBiaW4gPSAyCisgICAgICAgICAgICAgICAgICAgIGNhc2UgMzIuLi42
+          MzogYmluID0gMworICAgICAgICAgICAgICAgICAgICBjYXNlIDY0Li4uMTI3OiBiaW4gPSA0Cisg
+          ICAgICAgICAgICAgICAgICAgIGNhc2UgMTI4Li4uMjU1OiBiaW4gPSA1CisgICAgICAgICAgICAg
+          ICAgICAgIGNhc2UgMjU2Li4uMTAyMzogYmluID0gNgorICAgICAgICAgICAgICAgICAgICBkZWZh
+          dWx0OiBiaW4gPSA3CisgICAgICAgICAgICAgICAgICAgIH0KKyAgICAgICAgICAgICAgICAgICAg
+          cWFSdW5zW2Jpbl0gKz0gMQorICAgICAgICAgICAgICAgICAgICBxYVBpeGVsc1tiaW5dICs9IGxl
+          bmd0aAorICAgICAgICAgICAgICAgIH0KICAgICAgICAgICAgICAgICBmb3IgaW5kZXggaW4gcGxh
+          Y2UuLjwocGxhY2UgKyBsZW5ndGgpIHsgcGl4ZWxzW2luZGV4XSA9IHBpeGVsc1tpbmRleCAtIGRp
+          c3RhbmNlXSB9CiAgICAgICAgICAgICAgICAgaWYgY2FjaGVCaXRzID4gMCB7CiAgICAgICAgICAg
+          ICAgICAgICAgIGZvciBpbmRleCBpbiBwbGFjZS4uPChwbGFjZSArIGxlbmd0aCkgeyBjYWNoZVtJ
+          bnQoKHBpeGVsc1tpbmRleF0gJiogMHgxRTM1X0E3QkQpICY+PiBjYWNoZVNoaWZ0KV0gPSBwaXhl
+          bHNbaW5kZXhdIH0K
+          PATCH
+          echo 'aaf62965389e5fd9b0035b9fd397c0fca86ad31bdf9e3bab15d2f3b2e282a81a  reports/instrumentation.patch' | sha256sum -c -
+          git -C pkg apply --check ../reports/instrumentation.patch
+          git -C pkg apply ../reports/instrumentation.patch
+          test "$(git hash-object pkg/Sources/LoomGLTF/GLTFWebPLossless.swift)" = 5a569cd8ae15cbd323407a9648439fe58630a458
+          printf 'baseline %s\ninstrumented %s\n' 03e9181507803fdd5d2a9a46cb93377c02e3f539 5a569cd8ae15cbd323407a9648439fe58630a458 > reports/instrumented-blobs.txt
+          cat > pkg/Package.swift <<'SWIFT'
+           // swift-tools-version: 5.9
+          import PackageDescription
+          let package = Package(name: "WebPHistogram", targets: [
+              .target(name: "LoomPortableSIMD"),
+              .target(name: "LoomSIMD", dependencies: ["LoomPortableSIMD"]),
+              .target(name: "LoomWireBytes"),
+              .target(name: "LoomModelPayload", dependencies: ["LoomSIMD", "LoomWireBytes"]),
+              .target(name: "LoomGLTF", dependencies: ["LoomSIMD", "LoomModelPayload", "LoomWireBytes"]),
+              .executableTarget(name: "webpbench", dependencies: ["LoomGLTF", "LoomWireBytes"])
+          ])
+          SWIFT
+          # Match SwiftPM's required version directive without leading whitespace.
+          sed -i '1s/^ //' pkg/Package.swift
+          mkdir pkg/Sources/webpbench
+          cat > pkg/Sources/webpbench/main.swift <<'SWIFT'
+          import Foundation
+          @testable import LoomGLTF
+          let args = CommandLine.arguments
+          precondition(args.count == 3)
+          let bytes = [UInt8](try Data(contentsOf: URL(fileURLWithPath: args[1])))
+          guard let image = GLTFWebP.rgba(bytes, maxSourcePixels: 16_777_216), image.width == 2048, image.height == 2048, image.pixels.count == 16777216 else { fatalError("invalid texture") }
+          try Data(image.pixels).write(to: URL(fileURLWithPath: args[2]))
+          SWIFT
+          cat > Dockerfile <<DOCKER
+          FROM $IMAGE
+          RUN apt-get update --snapshot 20261220T000000Z \\
+           && apt-get install -y --no-install-recommends --snapshot 20261220T000000Z webp \\
+           && rm -rf /var/lib/apt/lists/*
+          DOCKER
+          docker build --quiet --tag loom-webp-histogram - < Dockerfile
+          box() {
+            docker run --rm --network none --cap-drop ALL --security-opt=no-new-privileges \
+              --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/qa" -w /qa loom-webp-histogram "$@"
+          }
+          box bash -c 'swift --version; cwebp -version; dpkg-query -W webp' > reports/tool-versions.txt
+          box bash -euo pipefail -c '
+          while read -r model file hash; do
+            cwebp -quiet -lossless -exact -m 4 "inputs/$file" -o "inputs/${file%.png}.webp"
+          done < inputs/asset-list.txt
+          sha256sum inputs/*.png inputs/*.webp > reports/input-sha256.txt
+          swift build --package-path pkg -c release -Xswiftc -enable-testing --jobs 2
+          '
+          cat > reports/expected-input-sha256.txt <<'HASH'
+          385dce948c3b9e8bc93e1c930d796e72b02cbd474b121a160d577de95ebbb48f  inputs/Avocado_baseColor.png
+          25783c211761b7e32497fdd3e2490f3bac05b738e5e2bc62fc5b78a270bb4e50  inputs/Avocado_normal.png
+          33ee80f7ccfd36825acfbd5ef0a51326bea49e33efed852dca44798798bd6901  inputs/Avocado_roughnessMetallic.png
+          099816a7afc5f6690494313ac8039806fd6d5b84179126a808b2678aaab3563a  inputs/BoomBox_baseColor.png
+          c9a7904e7f25246ac47f86c337cfd4ec8e103fff83e07d3af472e5c620ec6f27  inputs/BoomBox_normal.png
+          62d0ad9b4e2c75e9bc7d67644a50d697563000ffa586d2e185ea38f5000e0a63  inputs/WaterBottle_baseColor.png
+          e9b03ea395b0182917f876befda2d31639ce46058c832dd64e5ad02cde5bddb9  inputs/WaterBottle_emissive.png
+          10cc809d9762e8c671f1ae73618dd5fdd07792d2c6ec9c4691cdb991617c9369  inputs/WaterBottle_occlusionRoughnessMetallic.png
+          a0661ed6f20d5b726ba0df1f47fa4450fdd65a18fac9dfcef27d976e5a9e1062  inputs/Avocado_baseColor.webp
+          89cc2b69410b1498ab21e37bb5aac142b3d21e96feb358d167164850dc421800  inputs/Avocado_normal.webp
+          babc953f287603766446e464af7c6f45c84919ef5f7805015feab4cae6518a9a  inputs/Avocado_roughnessMetallic.webp
+          d993e74a3e04d61ebad6e86eed88abf3d23155624f6fe264526d70ecdbea3572  inputs/BoomBox_baseColor.webp
+          19b23fdcdd403690df1bd2220a21832f7595124a346343900f3a091191f8248a  inputs/BoomBox_normal.webp
+          29acf1b0674887313d206eaec71e9259675c5d85720ff3fbf582a228531bbc09  inputs/WaterBottle_baseColor.webp
+          8be15f2db276bf90b84b2a131430d365c19f60ae461ef9733fdd8b419f8c9a71  inputs/WaterBottle_emissive.webp
+          e464b2d51e1fb958a3d4088dec34037f61ea4a614de34d9a3b3db8e4df094b4f  inputs/WaterBottle_occlusionRoughnessMetallic.webp
+          HASH
+          cmp reports/expected-input-sha256.txt reports/input-sha256.txt
+          sha256sum -c reports/expected-input-sha256.txt
+          cat > reports/expected-output-sha256.txt <<'HASH'
+          bfb6d6cb1a24eef6dbcc301ad39a294be14ae863582162102acdb156d97e096a  reports/Avocado_baseColor.rgba
+          ce9deb52e4b5379f67a4085499b7b3ff24cb3c1756bd0c0153267218538b56bc  reports/Avocado_normal.rgba
+          79256bbdd9f19077c1ad44d405b7be07754dc895f4c25a8e84d0a011e22893f4  reports/Avocado_roughnessMetallic.rgba
+          91f5cf35c72ba725a6d3885734b6805693a488830b1b0256899690f2c3f9527b  reports/BoomBox_baseColor.rgba
+          650679ead9958fb60c46a856923e78ba2bf0568611192a28f45ab40da9f8322c  reports/BoomBox_normal.rgba
+          40478fc8ea6d3f211b351b46943e24972a75dae0d81306690bc6c09fc18f5ce5  reports/WaterBottle_baseColor.rgba
+          c07648f0345adfd8e7f32b11395ff03e541820d17930730f330a9730da8e6d7e  reports/WaterBottle_emissive.rgba
+          9998fb164d06df35d11261d25099c694ebb8696c7e8af0795a5861444f35866e  reports/WaterBottle_occlusionRoughnessMetallic.rgba
+          HASH
+          box bash -euo pipefail -c '
+          for file in inputs/*.webp; do
+            name=$(basename "$file" .webp)
+            timeout 60s pkg/.build/release/webpbench "$file" "reports/$name.rgba" > "reports/$name.histogram.txt"
+            test "$(stat -c %s "reports/$name.rgba")" = 16777216
+            sha256sum "reports/$name.rgba" >> reports/output-sha256.txt
+            rm "reports/$name.rgba"
+          done
+          '
+          cmp reports/expected-output-sha256.txt reports/output-sha256.txt
+          python3 -B - <<'PY'
+          from pathlib import Path
+          root=Path("reports")
+          rows=["image\tcolors_calls\tall_copy_runs\tall_copy_pixels\td1_runs\td1_pixels\td1_64plus_runs\td1_64plus_pixels\td1_64plus_cached_runs\td1_64plus_cached_pixels\tbin_runs_1_2to7_8to31_32to63_64to127_128to255_256to1023_1024plus\tbin_pixels_same"]
+          inputs=sorted(Path("inputs").glob("*.webp")); assert len(inputs)==8
+          for p in inputs:
+              total_runs=total_pixels=cached_runs=cached_pixels=0; runs=[0]*8; pixels=[0]*8; calls=0
+              for line in (root/(p.stem+".histogram.txt")).read_text().splitlines():
+                  fields=line.split("\t"); assert len(fields)==8 and fields[0]=="QA_D1",line
+                  count,place,cache,cr,cp=map(int,fields[1:6]); r=list(map(int,fields[6].split(","))); q=list(map(int,fields[7].split(",")))
+                  assert 0<count==place<=16_777_216 and 0<=cache<=11 and 0<=cr<=cp<=count
+                  assert len(r)==len(q)==8 and all(x>=0 for x in r+q) and sum(r)<=cr and sum(q)<=cp
+                  assert all(lo*a<=v<=hi*a for a,v,lo,hi in zip(r,q,(1,2,8,32,64,128,256,1024),(1,7,31,63,127,255,1023,4096)))
+                  calls+=1; total_runs+=cr; total_pixels+=cp
+                  runs=[a+b for a,b in zip(runs,r)]; pixels=[a+b for a,b in zip(pixels,q)]
+                  if cache: cached_runs+=sum(r[4:]); cached_pixels+=sum(q[4:])
+              assert calls>0
+              rows.append('\t'.join(map(str,[p.stem,calls,total_runs,total_pixels,sum(runs),sum(pixels),sum(runs[4:]),sum(pixels[4:]),cached_runs,cached_pixels,','.join(map(str,runs)),','.join(map(str,pixels))])))
+          (root/"histogram-summary.tsv").write_text('\n'.join(rows)+'\n')
+          print('\n'.join(rows)); print("Untimed baseline instrumentation only; includes every colors() stream, including transforms. All eight actual RGBA hashes match earlier uninstrumented Release. No speed claim.")
+          PY
+      - name: Preserve bounded textual evidence only
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: loom-webp-d1-histogram-evidence
+          path: |
+            qa-work/reports/pins.txt
+            qa-work/reports/source-blobs.txt
+            qa-work/reports/instrumented-blobs.txt
+            qa-work/reports/instrumentation.patch
+            qa-work/reports/asset-list.txt
+            qa-work/reports/license-*.md
+            qa-work/reports/tool-versions.txt
+            qa-work/reports/*sha256.txt
+            qa-work/reports/*.histogram.txt
+            qa-work/reports/histogram-summary.tsv
+          if-no-files-found: error
+          retention-days: 5
