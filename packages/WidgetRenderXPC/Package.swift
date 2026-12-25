@@ -115,8 +115,18 @@ if portableOnly {
         && (try? String(contentsOfFile: sandbox + "/Package.swift", encoding: .utf8))?.contains("#if os(macOS)") != true {
         missing.append("widget-sandbox")
     }
+#elseif os(Windows)
+    let packages = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+    let loom = packages.appendingPathComponent("Loom").appendingPathComponent("Package.swift")
+    let sandbox = packages.deletingLastPathComponent().appendingPathComponent("third-party").appendingPathComponent("widget-sandbox").appendingPathComponent("Package.swift")
+    if (try? String(contentsOf: loom, encoding: .utf8)) == nil {
+        missing.append("Loom")
+    }
+    if (try? String(contentsOf: sandbox, encoding: .utf8))?.contains("#if os(macOS)") != true {
+        missing.append("widget-sandbox")
+    }
 #else
-    missing.append("Linux")
+    missing.append("Linux or Windows")
 #endif
     if missing.isEmpty {
         package.dependencies.append(.package(name: "PlatformIsolation", path: "../PlatformIsolation"))
