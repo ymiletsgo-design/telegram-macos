@@ -1,4 +1,4 @@
-name: Qualify ChatHeaderPanels on Windows
+name: Qualify ChatHeaderPanels on Windows (official NoAsserts)
 on:
   push:
     branches: [qa/chat-header-windows-3286]
@@ -46,6 +46,18 @@ jobs:
         with:
           swift-version: swift-6.4.4-release
           swift-build: 6.4.4-RELEASE
+          installer-args: 'OptionsInstallAssertsToolchain=0 OptionsInstallNoAssertsToolchain=1'
+      - name: Select documented official NoAsserts toolchain
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $bin = Join-Path $env:LOCALAPPDATA 'Programs\Swift\Toolchains\6.4.4+NoAsserts\usr\bin'
+          foreach ($n in @('swift.exe','swiftc.exe','swift-frontend.exe')) {
+            if (-not (Test-Path (Join-Path $bin $n))) { throw "Expected official NoAsserts toolchain binary $n" }
+          }
+          $env:Path = "$bin;$env:Path"
+          $bin | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          (Get-Command swift).Source
+          (Get-Command swiftc).Source
       - name: Verify native toolchain and exact public sources
         working-directory: src
         run: |
@@ -77,6 +89,9 @@ jobs:
           git -C submodules/telegram-ios submodule update --init -- third-party/mtproto-engine
           if ($LASTEXITCODE) { throw 'Exact mtproto-engine checkout failed' }
           Assert-Git $env:MTPROTO_SHA (git -C submodules/telegram-ios/third-party/mtproto-engine rev-parse HEAD) 'mtproto checked out'
+          $swiftPath = (Get-Command swift).Source
+          if ($swiftPath -notmatch '[\\/]6\.4\.4\+NoAsserts[\\/]') { throw "Expected official Swift 6.4.4 NoAsserts, got $swiftPath" }
+          if ((Get-Command swiftc).Source -notmatch '[\\/]6\.4\.4\+NoAsserts[\\/]') { throw 'Wrong swiftc compiler selected' }
           $swift = swift --version
           $swiftExit = $LASTEXITCODE
           $rust = rustc -Vv
