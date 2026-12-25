@@ -1,0 +1,126 @@
+name: Loom DrawnRows shared lower-bound native QA
+on:
+  push:
+    branches: [qa/loom-drawn-rows-3576]
+    paths: [.github/workflows/loom-drawn-rows-3576.yml]
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: Native platform (choose macos only when a runner is available)
+        required: true
+        default: linux
+        type: choice
+        options:
+          - linux
+          - macos
+permissions:
+  contents: read
+jobs:
+  native:
+    if: github.repository == 'ymiletsgo-design/telegram-macos' && github.event.repository.private == false
+    runs-on: ${{ github.event_name == 'workflow_dispatch' && inputs.platform == 'macos' && 'macos-latest' || 'ubuntu-24.04' }}
+    timeout-minutes: 120
+    env:
+      LOOM_PORTABLE: '1'
+      PATCH_MANIFEST: '{"base":"b38377052d569daeccf6c286bf70de53fc60fb3e","patch_sha256":"411d4e4f46626bc2ab808482fbafc02a8f6da7f4399faa6ab4dbea9e23105d9b","post":{"Sources/LoomUI/Portable/DrawnRows.swift":"1e39a697896c7e556ab13fe524b48a682266ffe8"},"pre":{"Sources/LoomUI/Portable/DrawnRows.swift":"427718d49ee8b7be6ffba474de68814400ad916d"}}'
+      CANDIDATE_PATCH: 'ZGlmZiAtLWdpdCBhL1NvdXJjZXMvTG9vbVVJL1BvcnRhYmxlL0RyYXduUm93cy5zd2lmdCBiL1NvdXJjZXMvTG9vbVVJL1BvcnRhYmxlL0RyYXduUm93cy5zd2lmdAppbmRleCA0Mjc3MThkLi4xZTM5YTY5IDEwMDY0NAotLS0gYS9Tb3VyY2VzL0xvb21VSS9Qb3J0YWJsZS9EcmF3blJvd3Muc3dpZnQKKysrIGIvU291cmNlcy9Mb29tVUkvUG9ydGFibGUvRHJhd25Sb3dzLnN3aWZ0CkBAIC0xNiwyMCArMTYsMTIgQEAgc3RydWN0IExvb21EcmF3blJvd3MgewogICAgICAgICBsZXQgaG9yaXpvbnRhbCA9IHJvd3MubGF5b3V0UGFyZW50S2luZCA9PSAuaGxpc3QKICAgICAgICAgbGV0IHBhZCA9IChob3Jpem9udGFsID8gcm93cy5sYXlvdXRQYXJlbnQ/LnN0eWxlLmxvZ2ljYWxQYWRkaW5nLmxlYWRpbmcgOiByb3dzLmxheW91dFBhcmVudD8uc3R5bGUucGFkZGluZy50b3ApID8/IDAKICAgICAgICAgbGV0IG9mZnNldHMgPSByb3dzLnJvd09mZnNldHMKLSAgICAgICAgZnVuYyBsb3dlcihfIHk6IENHRmxvYXQpIC0+IEludCB7Ci0gICAgICAgICAgICB2YXIgYSA9IDAsIGIgPSBvZmZzZXRzLmNvdW50Ci0gICAgICAgICAgICB3aGlsZSBhIDwgYiB7Ci0gICAgICAgICAgICAgICAgbGV0IG0gPSAoYSArIGIpIC8gMgotICAgICAgICAgICAgICAgIGlmIG9mZnNldHNbbV0gPCB5IHsgYSA9IG0gKyAxIH0gZWxzZSB7IGIgPSBtIH0KLSAgICAgICAgICAgIH0KLSAgICAgICAgICAgIHJldHVybiBhCi0gICAgICAgIH0KICAgICAgICAgbGV0IG1pcnJvcmVkID0gcm93cy5sYXlvdXRQYXJlbnQuZmxhdE1hcCB7IGhvcml6b250YWwgJiYgJDAucmlnaHRUb0xlZnQgPyAkMC5mcmFtZS53aWR0aCA6IG5pbCB9CiAgICAgICAgIGxldCBuZWFyID0gbWlycm9yZWQubWFwIHsgJDAgLSB2aXNpYmxlLm1heFggfSA/PyAoaG9yaXpvbnRhbCA/IHZpc2libGUubWluWCA6IHZpc2libGUubWluWSkKICAgICAgICAgbGV0IGZhciA9IG1pcnJvcmVkLm1hcCB7ICQwIC0gdmlzaWJsZS5taW5YIH0gPz8gKGhvcml6b250YWwgPyB2aXNpYmxlLm1heFggOiB2aXNpYmxlLm1heFkpCi0gICAgICAgIHZhciBsbyA9IG1heCgwLCBsb3dlcihuZWFyIC0gbWFyZ2luIC0gcGFkKSAtIDEpCisgICAgICAgIHZhciBsbyA9IG1heCgwLCBMb29tUm93U2VhcmNoLmZpcnN0KGF0T3JBZnRlcjogbmVhciAtIG1hcmdpbiAtIHBhZCwgaW46IG9mZnNldHMpIC0gMSkKICAgICAgICAgaWYgcm93cy5pc0xhenlHcmlkLCBsbyA8IG9mZnNldHMuY291bnQgeyBsbyA9IHJvd3MuZ3JpZFJvd1N0YXJ0KGxvKSB9Ci0gICAgICAgIGxldCBoaSA9IG1pbihvZmZzZXRzLmNvdW50LCBsb3dlcihmYXIgKyBtYXJnaW4gLSBwYWQpICsgMSkKKyAgICAgICAgbGV0IGhpID0gbWluKG9mZnNldHMuY291bnQsIExvb21Sb3dTZWFyY2guZmlyc3QoYXRPckFmdGVyOiBmYXIgKyBtYXJnaW4gLSBwYWQsIGluOiBvZmZzZXRzKSArIDEpCiAgICAgICAgIHJldHVybiBsby4uPG1heChsbywgaGkpCiAgICAgfQogCg=='
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: TelegramMessenger/Loom
+          ref: b38377052d569daeccf6c286bf70de53fc60fb3e
+          path: loom
+          persist-credentials: false
+      - name: Select upstream matching SDK and XCTest
+        if: runner.os == 'macOS'
+        run: sudo xcode-select --switch /Applications/Xcode_26.2.app
+      - name: Import official Swift signing keys
+        if: runner.os == 'Linux'
+        shell: bash
+        run: curl --fail --silent --show-error --location --compressed https://www.swift.org/keys/all-keys.asc | gpg --batch --import -
+      - uses: swift-actions/setup-swift@364295d9c23900ce04d4e5cc708387921b4e50f9
+        with:
+          swift-version: '6.2.3'
+      - name: Verify native toolchain and exact public checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          { swift --version; command -v swift; uname -a; } | tee evidence/toolchain.log
+          grep -F 'Swift version 6.2.3' evidence/toolchain.log
+          test "$(git -C loom rev-parse HEAD)" = b38377052d569daeccf6c286bf70de53fc60fb3e
+      - name: Actual focused before-after DrawnRowsTests
+        shell: bash
+        run: |
+          cat > qualify.py <<'PYTHON'
+          from pathlib import Path
+          import base64, hashlib, json, os, subprocess, sys
+          import xml.etree.ElementTree as ET
+          ROOT=Path.cwd()
+          REPO=ROOT/'loom'
+          OUT=ROOT/'evidence'
+          OUT.mkdir(exist_ok=True)
+          M=json.loads(os.environ['PATCH_MANIFEST'])
+          PATCH=base64.b64decode(os.environ['CANDIDATE_PATCH'],validate=True)
+          UNCHANGED=json.loads("{\"Sources/LoomUI/Portable/LazyRowWindow.swift\":\"44bbaa56103473619ae08d90240477f31100a2b9\",\"Tests/LoomUIPortableTests/DrawnRowsTests.swift\":\"0d9a7eaca8daf6319f29e589289216fc19846bdc\",\"Package.swift\":\"59fa6ea730f2dea89b1f36cdb1771323c0f433b6\"}")
+          TEST_NAMES=json.loads("[\"testTheRangeHoldsEveryRowInTheMarginAndOneMoreOnEachSide\",\"testAHorizontalListCountsFromItsReadingEdgeAndAGridFromItsRow\",\"testRangesAreMergedCutAndSubtracted\",\"testTheCreatedSpanGrowsOnlyWithWhatIsStillNear\",\"testAListMovesWithoutAWalkWhileItsRowsCoverTheScreen\",\"testAListOfSeveralPartsMovesOnlyWhenEveryPartIsReady\",\"testAStickyHeaderHasToBeDrawn\",\"testANestedListIsWalkedWhenItsWindowLeavesWhatWasCreated\"]")
+          
+          ENV=os.environ.copy()
+          ENV['LOOM_PORTABLE']='1'
+          def require(ok,msg):
+              if not ok: raise RuntimeError(msg)
+          def blob(b): return hashlib.sha1(b'blob '+str(len(b)).encode()+b'\0'+b).hexdigest()
+          def git(*args): return subprocess.check_output(['git',*args],cwd=REPO)
+          def run(cmd,label):
+              with (OUT/(label+'.log')).open('wb') as log:
+                  proc=subprocess.run(cmd,cwd=REPO,stdout=log,stderr=subprocess.STDOUT,env=ENV,timeout=9000)
+              print(label,proc.returncode,flush=True)
+              require(proc.returncode==0,label+' failed')
+          def unchanged():
+              for p,want in UNCHANGED.items():
+                  require(blob(git('show','HEAD:'+p))==want,p+' wrong pinned reference')
+                  require(blob((REPO/p).read_bytes())==want,p+' unexpected reference change')
+          def tests(label):
+              xml=OUT/(label+'.xml')
+              args=['swift','test','-c','release','-j','3','--parallel','--num-workers','1','--disable-swift-testing','--xunit-output',str(xml),'--filter',r'LoomUIPortableTests\.DrawnRowsTests/']
+              if sys.platform=='darwin': args += ['-Xswiftc','-Xfrontend','-Xswiftc','-disable-round-trip-debug-types']
+              run(args,label)
+              cases=ET.parse(xml).findall('.//testcase')
+              names={(c.get('classname'),c.get('name')) for c in cases}
+              expected={('LoomUIPortableTests.DrawnRowsTests',n) for n in TEST_NAMES}
+              require(len(cases)==len(names)==len(expected)==8,'test inventory size differs')
+              require(names==expected,'unexpected/missing test inventory: '+str(sorted(expected-names)))
+              require(not any(c.find(k) is not None for c in cases for k in ('failure','error','skipped')),'failed/skipped tests')
+              return sorted(names)
+          def main():
+              require(sys.platform in ('linux','darwin'),'qualification only defined for Linux/macOS')
+              require(git('rev-parse','HEAD').decode().strip()==M['base'],'wrong pin')
+              require(hashlib.sha256(PATCH).hexdigest()==M['patch_sha256'],'wrong patch')
+              require(set(M['pre'])==set(M['post'])=={'Sources/LoomUI/Portable/DrawnRows.swift'},'wrong scope')
+              for p,want in M['pre'].items():
+                  require(blob(git('show','HEAD:'+p))==want,p+' wrong baseline blob')
+                  require(blob((REPO/p).read_bytes())==want,p+' wrong baseline bytes')
+              unchanged()
+              require(not git('diff','--name-only').strip(),'unexpected baseline modification')
+              before=tests('baseline-drawn-rows')
+              patch=OUT/'candidate.patch';patch.write_bytes(PATCH)
+              git('apply','--check',str(patch));git('apply','--index',str(patch))
+              require(set(git('diff','--cached','--name-only').decode().splitlines())==set(M['post']),'extra staged paths')
+              for p,want in M['post'].items():
+                  require(blob(git('show',':'+p))==want,p+' wrong staged blob')
+                  require(blob((REPO/p).read_bytes())==want,p+' wrong worktree bytes')
+              unchanged()
+              require(not git('diff','--name-only').strip(),'unstaged modification')
+              after=tests('candidate-drawn-rows')
+              require(before==after,'test inventory changed')
+              (OUT/'verified-tests.json').write_text(json.dumps({'base':M['base'],'patch_sha256':M['patch_sha256'],'platform':sys.platform,'mode':'real Swift XCTest, portable Loom UI package','reference_blobs':UNCHANGED,'baseline':before,'candidate':after},indent=2))
+              print('Exact native regression inventory:',len(before),'before /',len(after),'after',flush=True)
+          main()
+          PYTHON
+          python3 qualify.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: drawn-rows-${{ runner.os }}
+          if-no-files-found: warn
+          path: evidence/
