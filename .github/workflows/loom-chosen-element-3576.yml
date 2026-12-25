@@ -1,0 +1,118 @@
+name: Shared chosen alternative lookup native QA
+on:
+  push:
+    branches: [qa/loom-chosen-element-3576]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    if: github.repository == 'ymiletsgo-design/telegram-macos' && github.event.repository.private == false
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest, macos-latest]
+    env:
+      PATCH_MANIFEST: '{"also_verified_unchanged_at":"508ac5a3a6967c5dba0c715a04dceea8e1afd36c","base":"f903242d98aab86f4e8ceab1611f999c4e0e380e","patch_sha256":"f6486587b79a67d825a09eeae3c4d8ecffd7c51c415c8b4eabe0a71c0ddd0f5e","post":{"Devkit/desktop/Sources/LoomDesktop/DocumentTests.swift":"1dc39ec6f09ea869275742ddd6937953cdb7806d","Devkit/desktop/Sources/LoomDesktop/ScrollActions.swift":"bc63312c6bb1c8a20bfebdb08bcd61ca08a8e75d","Sources/LoomCore/ChosenElementLookup.swift":"11d5d29752ca8f93b71b65bc120f6c314b30aafc","Sources/LoomUI/Mac/LoomView.swift":"de72bdde69d68fff9c3393a75bb9dc39b38835e9","Sources/LoomUI/Portable/PortableLoomView.swift":"3e1b992e80dc51cfe1d5aef650d64a8c696d856c","Tests/LoomTests/ChosenElementLookupTests.swift":"45720c93f54fd734b6e23169db8970d26cec6214"},"pre":{"Devkit/desktop/Sources/LoomDesktop/DocumentTests.swift":"486ade7446f7279a3ca6eacca3ba9330301eb1aa","Devkit/desktop/Sources/LoomDesktop/ScrollActions.swift":"84c7019ab8489831fb257ca5eeffe2606a5f9366","Sources/LoomCore/ChosenElementLookup.swift":null,"Sources/LoomUI/Mac/LoomView.swift":"f4120cf21a7a3e7d3bc60202f5befb4e825b3f34","Sources/LoomUI/Portable/PortableLoomView.swift":"f78b14c1f6e522de436f526cf5f0911adb4ee951","Tests/LoomTests/ChosenElementLookupTests.swift":null}}'
+      CANDIDATE_PATCH: 'ZGlmZiAtLWdpdCBhL0RldmtpdC9kZXNrdG9wL1NvdXJjZXMvTG9vbURlc2t0b3AvRG9jdW1lbnRUZXN0cy5zd2lmdCBiL0RldmtpdC9kZXNrdG9wL1NvdXJjZXMvTG9vbURlc2t0b3AvRG9jdW1lbnRUZXN0cy5zd2lmdAppbmRleCA0ODZhZGU3Li4xZGMzOWVjIDEwMDY0NAotLS0gYS9EZXZraXQvZGVza3RvcC9Tb3VyY2VzL0xvb21EZXNrdG9wL0RvY3VtZW50VGVzdHMuc3dpZnQKKysrIGIvRGV2a2l0L2Rlc2t0b3AvU291cmNlcy9Mb29tRGVza3RvcC9Eb2N1bWVudFRlc3RzLnN3aWZ0CkBAIC02NTYsMTEgKzY1Niw3IEBAIGVudW0gRGVza3RvcERvY3VtZW50VGVzdHMgewogICAgIH0KIAogICAgIHByaXZhdGUgc3RhdGljIGZ1bmMgZmluZEVsZW1lbnQoaWQ6IFN0cmluZywgaW4gZWxlbWVudDogRWxlbWVudCkgLT4gRWxlbWVudD8gewotICAgICAgICBpZiBlbGVtZW50LnN0eWxlLmlkID09IGlkIHsgcmV0dXJuIGVsZW1lbnQgfQotICAgICAgICBmb3IgY2hpbGQgaW4gZWxlbWVudC5jaGlsZHJlbiB3aGVyZSBlbGVtZW50Lmhvc3RzQ2hvc2VuQWx0ZXJuYXRpdmUoY2hpbGQpIHsKLSAgICAgICAgICAgIGlmIGxldCBtYXRjaCA9IGZpbmRFbGVtZW50KGlkOiBpZCwgaW46IGNoaWxkKSB7IHJldHVybiBtYXRjaCB9Ci0gICAgICAgIH0KLSAgICAgICAgcmV0dXJuIG5pbAorICAgICAgICBlbGVtZW50LmZpcnN0Q2hvc2VuRWxlbWVudCh3aXRoSWQ6IGlkKQogICAgIH0KIAogICAgIHByaXZhdGUgc3RhdGljIGZ1bmMgZmlyc3RTY3JvbGxhYmxlKGluIHNlc3Npb246IERlc2t0b3BUZXN0U2NyZWVuLCBpbmNsdWRlSG9yaXpvbnRhbDogQm9vbCkgLT4gRWxlbWVudD8gewpkaWZmIC0tZ2l0IGEvRGV2a2l0L2Rlc2t0b3AvU291cmNlcy9Mb29tRGVza3RvcC9TY3JvbGxBY3Rpb25zLnN3aWZ0IGIvRGV2a2l0L2Rlc2t0b3AvU291cmNlcy9Mb29tRGVza3RvcC9TY3JvbGxBY3Rpb25zLnN3aWZ0CmluZGV4IDg0YzcwMTkuLmJjNjMzMTIgMTAwNjQ0Ci0tLSBhL0RldmtpdC9kZXNrdG9wL1NvdXJjZXMvTG9vbURlc2t0b3AvU2Nyb2xsQWN0aW9ucy5zd2lmdAorKysgYi9EZXZraXQvZGVza3RvcC9Tb3VyY2VzL0xvb21EZXNrdG9wL1Njcm9sbEFjdGlvbnMuc3dpZnQKQEAgLTEzMCwxOSArMTMwLDEyIEBAIGZpbmFsIGNsYXNzIFNjcm9sbEFjdGlvbnMgewogCiAgICAgcHJpdmF0ZSBmdW5jIGZpbmQoXyBpZDogU3RyaW5nLCBfIHNlc3Npb246IExvb21MYXlvdXRTZXNzaW9uLCBfIHNjcmVlbjogU2NyZWVuKSAtPiBFbGVtZW50PyB7CiAgICAgICAgIGd1YXJkIGxldCByb290ID0gc2Vzc2lvbi5ydW50aW1lLnJvb3QgZWxzZSB7IHJldHVybiBuaWwgfQotICAgICAgICBmdW5jIG1hdGNoKF8gbm9kZTogRWxlbWVudCkgLT4gRWxlbWVudD8gewotICAgICAgICAgICAgaWYgbm9kZS5zdHlsZS5pZCA9PSBpZCB7IHJldHVybiBub2RlIH0KLSAgICAgICAgICAgIGZvciBjaGlsZCBpbiBub2RlLmNoaWxkcmVuIHdoZXJlIG5vZGUuaG9zdHNDaG9zZW5BbHRlcm5hdGl2ZShjaGlsZCkgewotICAgICAgICAgICAgICAgIGlmIGxldCB0YXJnZXQgPSBtYXRjaChjaGlsZCkgeyByZXR1cm4gdGFyZ2V0IH0KLSAgICAgICAgICAgIH0KLSAgICAgICAgICAgIHJldHVybiBuaWwKLSAgICAgICAgfQotICAgICAgICBpZiBsZXQgZWxlbWVudCA9IG1hdGNoKHJvb3QpIHsgcmV0dXJuIGVsZW1lbnQgfQorICAgICAgICBpZiBsZXQgZWxlbWVudCA9IHJvb3QuZmlyc3RDaG9zZW5FbGVtZW50KHdpdGhJZDogaWQpIHsgcmV0dXJuIGVsZW1lbnQgfQogICAgICAgICB2YXIgcm93OiBFbGVtZW50PwogICAgICAgICB3aGlsZSBsZXQgY3JlYXRlZCA9IHNlc3Npb24ucnVudGltZS5yZWFsaXplUm93KHdpdGhJZDogaWQsIGluOiByb3cpIHsKICAgICAgICAgICAgIHNlc3Npb24ua2VwdEVsZW1lbnRzLmFwcGVuZChjcmVhdGVkKQogICAgICAgICAgICAgc2NyZWVuLnJlbGF5b3V0KCkKLSAgICAgICAgICAgIGlmIGxldCBlbGVtZW50ID0gbWF0Y2gocm9vdCkgeyByZXR1cm4gZWxlbWVudCB9CisgICAgICAgICAgICBpZiBsZXQgZWxlbWVudCA9IHJvb3QuZmlyc3RDaG9zZW5FbGVtZW50KHdpdGhJZDogaWQpIHsgcmV0dXJuIGVsZW1lbnQgfQogICAgICAgICAgICAgcm93ID0gY3JlYXRlZAogICAgICAgICB9CiAgICAgICAgIHJldHVybiBuaWwKZGlmZiAtLWdpdCBhL1NvdXJjZXMvTG9vbUNvcmUvQ2hvc2VuRWxlbWVudExvb2t1cC5zd2lmdCBiL1NvdXJjZXMvTG9vbUNvcmUvQ2hvc2VuRWxlbWVudExvb2t1cC5zd2lmdApuZXcgZmlsZSBtb2RlIDEwMDY0NAppbmRleCAwMDAwMDAwLi4xMWQ1ZDI5Ci0tLSAvZGV2L251bGwKKysrIGIvU291cmNlcy9Mb29tQ29yZS9DaG9zZW5FbGVtZW50TG9va3VwLnN3aWZ0CkBAIC0wLDAgKzEsOSBAQAorZXh0ZW5zaW9uIEVsZW1lbnQgeworICAgIHB1YmxpYyBmdW5jIGZpcnN0Q2hvc2VuRWxlbWVudCh3aXRoSWQgaWQ6IFN0cmluZykgLT4gRWxlbWVudD8geworICAgICAgICBpZiBzdHlsZS5pZCA9PSBpZCB7IHJldHVybiBzZWxmIH0KKyAgICAgICAgZm9yIGNoaWxkIGluIGNoaWxkcmVuIHdoZXJlIGhvc3RzQ2hvc2VuQWx0ZXJuYXRpdmUoY2hpbGQpIHsKKyAgICAgICAgICAgIGlmIGxldCBmb3VuZCA9IGNoaWxkLmZpcnN0Q2hvc2VuRWxlbWVudCh3aXRoSWQ6IGlkKSB7IHJldHVybiBmb3VuZCB9CisgICAgICAgIH0KKyAgICAgICAgcmV0dXJuIG5pbAorICAgIH0KK30KZGlmZiAtLWdpdCBhL1NvdXJjZXMvTG9vbVVJL01hYy9Mb29tVmlldy5zd2lmdCBiL1NvdXJjZXMvTG9vbVVJL01hYy9Mb29tVmlldy5zd2lmdAppbmRleCBmNDEyMGNmLi5kZTcyYmRkIDEwMDY0NAotLS0gYS9Tb3VyY2VzL0xvb21VSS9NYWMvTG9vbVZpZXcuc3dpZnQKKysrIGIvU291cmNlcy9Mb29tVUkvTWFjL0xvb21WaWV3LnN3aWZ0CkBAIC0yOTA0LDE0ICsyOTA0LDcgQEAgcHVibGljIGZpbmFsIGNsYXNzIExvb21WaWV3OiBOU1ZpZXcsIExvb21SdW50aW1lRGVsZWdhdGUsIE5TVGV4dEZpZWxkRGVsZWdhdGUsIEwKICAgICB9CiAKICAgICBwdWJsaWMgZnVuYyBlbGVtZW50KGlkOiBTdHJpbmcsIHdpdGhpbiByb290OiBFbGVtZW50KSAtPiBFbGVtZW50PyB7Ci0gICAgICAgIGZ1bmMgdmlzaXQoXyBlbGVtZW50OiBFbGVtZW50KSAtPiBFbGVtZW50PyB7Ci0gICAgICAgICAgICBpZiBlbGVtZW50LnN0eWxlLmlkID09IGlkIHsgcmV0dXJuIGVsZW1lbnQgfQotICAgICAgICAgICAgZm9yIGNoaWxkIGluIGVsZW1lbnQuY2hpbGRyZW4gd2hlcmUgZWxlbWVudC5ob3N0c0Nob3NlbkFsdGVybmF0aXZlKGNoaWxkKSB7Ci0gICAgICAgICAgICAgICAgaWYgbGV0IGZvdW5kID0gdmlzaXQoY2hpbGQpIHsgcmV0dXJuIGZvdW5kIH0KLSAgICAgICAgICAgIH0KLSAgICAgICAgICAgIHJldHVybiBuaWwKLSAgICAgICAgfQotICAgICAgICByZXR1cm4gdmlzaXQocm9vdCkKKyAgICAgICAgcm9vdC5maXJzdENob3NlbkVsZW1lbnQod2l0aElkOiBpZCkKICAgICB9CiAKICAgICBwcml2YXRlIGZ1bmMgdGV4dElucHV0RWxlbWVudChpZDogU3RyaW5nKSAtPiBFbGVtZW50PyB7CmRpZmYgLS1naXQgYS9Tb3VyY2VzL0xvb21VSS9Qb3J0YWJsZS9Qb3J0YWJsZUxvb21WaWV3LnN3aWZ0IGIvU291cmNlcy9Mb29tVUkvUG9ydGFibGUvUG9ydGFibGVMb29tVmlldy5zd2lmdAppbmRleCBmNzhiMTRjLi4zZTFiOTkyIDEwMDY0NAotLS0gYS9Tb3VyY2VzL0xvb21VSS9Qb3J0YWJsZS9Qb3J0YWJsZUxvb21WaWV3LnN3aWZ0CisrKyBiL1NvdXJjZXMvTG9vbVVJL1BvcnRhYmxlL1BvcnRhYmxlTG9vbVZpZXcuc3dpZnQKQEAgLTkwOCwxNCArOTA4LDcgQEAgcHVibGljIGZpbmFsIGNsYXNzIExvb21WaWV3OiBMb29tSG9zdFZpZXcsIExvb21SdW50aW1lRGVsZWdhdGUsIExvb21Eb2N1bWVudEhvc3QKICAgICBwdWJsaWMgZnVuYyB0ZXh0TGluayhhdCBwb2ludDogQ0dQb2ludCkgLT4gKGVsZW1lbnQ6IEVsZW1lbnQsIHRhcmdldDogU3RyaW5nKT8geyBzdXJmYWNlLnRleHRMaW5rKGF0OiBwb2ludCkgfQogCiAgICAgcHVibGljIGZ1bmMgZWxlbWVudChpZDogU3RyaW5nLCB3aXRoaW4gcm9vdDogRWxlbWVudCkgLT4gRWxlbWVudD8gewotICAgICAgICBmdW5jIHZpc2l0KF8gZWxlbWVudDogRWxlbWVudCkgLT4gRWxlbWVudD8gewotICAgICAgICAgICAgaWYgZWxlbWVudC5zdHlsZS5pZCA9PSBpZCB7IHJldHVybiBlbGVtZW50IH0KLSAgICAgICAgICAgIGZvciBjaGlsZCBpbiBlbGVtZW50LmNoaWxkcmVuIHdoZXJlIGVsZW1lbnQuaG9zdHNDaG9zZW5BbHRlcm5hdGl2ZShjaGlsZCkgewotICAgICAgICAgICAgICAgIGlmIGxldCBmb3VuZCA9IHZpc2l0KGNoaWxkKSB7IHJldHVybiBmb3VuZCB9Ci0gICAgICAgICAgICB9Ci0gICAgICAgICAgICByZXR1cm4gbmlsCi0gICAgICAgIH0KLSAgICAgICAgcmV0dXJuIHZpc2l0KHJvb3QpCisgICAgICAgIHJvb3QuZmlyc3RDaG9zZW5FbGVtZW50KHdpdGhJZDogaWQpCiAgICAgfQogCiAgICAgcHVibGljIGZ1bmMgaG9zdFRvb2x0aXBzKF8gcmVjdHM6IFtDR1JlY3RdLCBfIHRleHQ6IEBlc2NhcGluZyAoKSAtPiBTdHJpbmcpIC0+IEFueU9iamVjdCB7CmRpZmYgLS1naXQgYS9UZXN0cy9Mb29tVGVzdHMvQ2hvc2VuRWxlbWVudExvb2t1cFRlc3RzLnN3aWZ0IGIvVGVzdHMvTG9vbVRlc3RzL0Nob3NlbkVsZW1lbnRMb29rdXBUZXN0cy5zd2lmdApuZXcgZmlsZSBtb2RlIDEwMDY0NAppbmRleCAwMDAwMDAwLi40NTcyMGM5Ci0tLSAvZGV2L251bGwKKysrIGIvVGVzdHMvTG9vbVRlc3RzL0Nob3NlbkVsZW1lbnRMb29rdXBUZXN0cy5zd2lmdApAQCAtMCwwICsxLDY5IEBACitpbXBvcnQgWENUZXN0CitpbXBvcnQgTG9vbUNvbXBpbGVyCitpbXBvcnQgTG9vbUNvcmUKKworZmluYWwgY2xhc3MgQ2hvc2VuRWxlbWVudExvb2t1cFRlc3RzOiBYQ1Rlc3RDYXNlIHsKKyAgICBwcml2YXRlIGZ1bmMgc3RvcmVkKF8gaWQ6IFN0cmluZywgaW4gcm9vdDogRWxlbWVudCkgLT4gW0VsZW1lbnRdIHsKKyAgICAgICAgdmFyIGZvdW5kOiBbRWxlbWVudF0gPSByb290LnN0eWxlLmlkID09IGlkID8gW3Jvb3RdIDogW10KKyAgICAgICAgcm9vdC5mb3JFYWNoRGVzY2VuZGFudCB7IGlmICQwLnN0eWxlLmlkID09IGlkIHsgZm91bmQuYXBwZW5kKCQwKSB9IH0KKyAgICAgICAgcmV0dXJuIGZvdW5kCisgICAgfQorCisgICAgZnVuYyB0ZXN0Um9vdEZpcnN0U3RvcmVkT3JkZXJTdWJ0cmVlQW5kTWlzc2luZ0lkKCkgdGhyb3dzIHsKKyAgICAgICAgbGV0IHJ1bnRpbWUgPSBMb29tUnVudGltZShkb2N1bWVudDogdHJ5IExvb21Db21waWxlci5jb21waWxlKCIiIgorICAgICAgICBWU3RhY2sgeworICAgICAgICAgICAgUmVjdCgpLmlkKCJvdXRlciIpCisgICAgICAgICAgICBWU3RhY2sgeyBSZWN0KCkuaWQoImR1cGxpY2F0ZSIpIH0uaWQoImZpcnN0IikKKyAgICAgICAgICAgIFZTdGFjayB7IFJlY3QoKS5pZCgiZHVwbGljYXRlIikgfS5pZCgic2Vjb25kIikKKyAgICAgICAgICAgIFJlY3QoKS5oaWRkZW4odHJ1ZSkuaWQoImhpZGRlbiIpCisgICAgICAgIH0uaWQoIm91dGVyIikKKyAgICAgICAgIiIiKSkKKyAgICAgICAgbGV0IHJvb3QgPSB0cnkgWENUVW53cmFwKHJ1bnRpbWUucm9vdCkKKyAgICAgICAgbGV0IG1hdGNoZXMgPSBzdG9yZWQoIm91dGVyIiwgaW46IHJvb3QpCisgICAgICAgIFhDVEFzc2VydEVxdWFsKG1hdGNoZXMuY291bnQsIDIpCisgICAgICAgIGxldCBvdXRlciA9IHRyeSBYQ1RVbndyYXAobWF0Y2hlcy5maXJzdCkKKyAgICAgICAgWENUQXNzZXJ0VHJ1ZShyb290LmZpcnN0Q2hvc2VuRWxlbWVudCh3aXRoSWQ6ICJvdXRlciIpID09PSBvdXRlcikKKyAgICAgICAgWENUQXNzZXJ0VHJ1ZShvdXRlci5maXJzdENob3NlbkVsZW1lbnQod2l0aElkOiAib3V0ZXIiKSA9PT0gb3V0ZXIpCisgICAgICAgIGxldCBkdXBsaWNhdGVzID0gc3RvcmVkKCJkdXBsaWNhdGUiLCBpbjogb3V0ZXIpCisgICAgICAgIFhDVEFzc2VydEVxdWFsKGR1cGxpY2F0ZXMuY291bnQsIDIpCisgICAgICAgIFhDVEFzc2VydFRydWUob3V0ZXIuZmlyc3RDaG9zZW5FbGVtZW50KHdpdGhJZDogImR1cGxpY2F0ZSIpID09PSBkdXBsaWNhdGVzLmZpcnN0KQorICAgICAgICBsZXQgc2Vjb25kID0gdHJ5IFhDVFVud3JhcChzdG9yZWQoInNlY29uZCIsIGluOiBvdXRlcikuZmlyc3QpCisgICAgICAgIFhDVEFzc2VydFRydWUoc2Vjb25kLmZpcnN0Q2hvc2VuRWxlbWVudCh3aXRoSWQ6ICJkdXBsaWNhdGUiKSA9PT0gZHVwbGljYXRlcy5sYXN0KQorICAgICAgICBYQ1RBc3NlcnROaWwoc2Vjb25kLmZpcnN0Q2hvc2VuRWxlbWVudCh3aXRoSWQ6ICJmaXJzdCIpKQorICAgICAgICBYQ1RBc3NlcnROaWwob3V0ZXIuZmlyc3RDaG9zZW5FbGVtZW50KHdpdGhJZDogIm1pc3NpbmciKSkKKyAgICAgICAgbGV0IGhpZGRlbiA9IHRyeSBYQ1RVbndyYXAoc3RvcmVkKCJoaWRkZW4iLCBpbjogb3V0ZXIpLmZpcnN0KQorICAgICAgICBYQ1RBc3NlcnRUcnVlKG91dGVyLmZpcnN0Q2hvc2VuRWxlbWVudCh3aXRoSWQ6ICJoaWRkZW4iKSA9PT0gaGlkZGVuKQorICAgIH0KKworICAgIGZ1bmMgdGVzdERpcmVjdEFuZEdyb3VwZWRBbHRlcm5hdGl2ZXNLZWVwT25seVRoZUNob3NlbkJyYW5jaCgpIHRocm93cyB7CisgICAgICAgIGZvciBncm91cGVkIGluIFtmYWxzZSwgdHJ1ZV0geworICAgICAgICAgICAgbGV0IGJyYW5jaGVzID0gIiIiCisgICAgICAgICAgICBIU3RhY2sgeworICAgICAgICAgICAgICAgIFJlY3QoKS5pZCgiZHVwbGljYXRlIikKKyAgICAgICAgICAgICAgICBSZWN0KCkuaWQoIndpZGUtb25seSIpCisgICAgICAgICAgICB9LmlkKCJ3aWRlIikKKyAgICAgICAgICAgIFZTdGFjayB7CisgICAgICAgICAgICAgICAgUmVjdCgpLmlkKCJkdXBsaWNhdGUiKQorICAgICAgICAgICAgICAgIFJlY3QoKS5pZCgibmFycm93LW9ubHkiKQorICAgICAgICAgICAgfS5pZCgibmFycm93IikKKyAgICAgICAgICAgICIiIgorICAgICAgICAgICAgbGV0IGNvbnRlbnQgPSBncm91cGVkID8gIkdyb3VwIHtcbiIgKyBicmFuY2hlcyArICJcbn0iIDogYnJhbmNoZXMKKyAgICAgICAgICAgIGxldCBydW50aW1lID0gTG9vbVJ1bnRpbWUoZG9jdW1lbnQ6IHRyeSBMb29tQ29tcGlsZXIuY29tcGlsZSgiVmlld1RoYXRGaXRzIHtcbiIgKyBjb250ZW50ICsgIlxufS5pZChcImZpdFwiKSIpKQorICAgICAgICAgICAgbGV0IHJvb3QgPSB0cnkgWENUVW53cmFwKHJ1bnRpbWUucm9vdCkKKyAgICAgICAgICAgIGxldCBmaXQgPSB0cnkgWENUVW53cmFwKHN0b3JlZCgiZml0IiwgaW46IHJvb3QpLmZpcnN0KQorICAgICAgICAgICAgWENUQXNzZXJ0RXF1YWwoZml0LmxheW91dENoaWxkcmVuLmNvdW50LCAyKQorICAgICAgICAgICAgbGV0IHdpZGUgPSB0cnkgWENUVW53cmFwKHN0b3JlZCgid2lkZSIsIGluOiBmaXQpLmZpcnN0KQorICAgICAgICAgICAgbGV0IG5hcnJvdyA9IHRyeSBYQ1RVbndyYXAoc3RvcmVkKCJuYXJyb3ciLCBpbjogZml0KS5maXJzdCkKKyAgICAgICAgICAgIGxldCBmaXJzdCA9IHRyeSBYQ1RVbndyYXAoc3RvcmVkKCJkdXBsaWNhdGUiLCBpbjogd2lkZSkuZmlyc3QpCisgICAgICAgICAgICBsZXQgc2Vjb25kID0gdHJ5IFhDVFVud3JhcChzdG9yZWQoImR1cGxpY2F0ZSIsIGluOiBuYXJyb3cpLmZpcnN0KQorICAgICAgICAgICAgZm9yIGNob2ljZSBpbiBbMCwgMSwgMF0geworICAgICAgICAgICAgICAgIGZpdC5maXRzQ2hvaWNlID0gY2hvaWNlCisgICAgICAgICAgICAgICAgWENUQXNzZXJ0VHJ1ZShyb290LmZpcnN0Q2hvc2VuRWxlbWVudCh3aXRoSWQ6ICJkdXBsaWNhdGUiKSA9PT0gKGNob2ljZSA9PSAwID8gZmlyc3QgOiBzZWNvbmQpKQorICAgICAgICAgICAgICAgIFhDVEFzc2VydE5pbChmaXQuZmlyc3RDaG9zZW5FbGVtZW50KHdpdGhJZDogY2hvaWNlID09IDAgPyAibmFycm93LW9ubHkiIDogIndpZGUtb25seSIpKQorICAgICAgICAgICAgICAgIFhDVEFzc2VydE5vdE5pbChmaXQuZmlyc3RDaG9zZW5FbGVtZW50KHdpdGhJZDogY2hvaWNlID09IDAgPyAid2lkZS1vbmx5IiA6ICJuYXJyb3ctb25seSIpKQorICAgICAgICAgICAgfQorICAgICAgICAgICAgWENUQXNzZXJ0VHJ1ZShuYXJyb3cuZmlyc3RDaG9zZW5FbGVtZW50KHdpdGhJZDogIm5hcnJvdyIpID09PSBuYXJyb3cpCisgICAgICAgICAgICBYQ1RBc3NlcnRUcnVlKG5hcnJvdy5maXJzdENob3NlbkVsZW1lbnQod2l0aElkOiAiZHVwbGljYXRlIikgPT09IHNlY29uZCkKKyAgICAgICAgfQorICAgIH0KK30K'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: TelegramMessenger/Loom
+          ref: f903242d98aab86f4e8ceab1611f999c4e0e380e
+          path: loom
+          persist-credentials: false
+      - uses: ./loom/.github/actions/setup-ffmpeg
+      - name: Install Linux host dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y imagemagick libasound2-dev libfontconfig-dev libwayland-dev libx11-xcb-dev libxcb-randr0-dev libxcb-xfixes0-dev libxkbcommon-dev libxkbcommon-x11-dev mesa-vulkan-drivers pkg-config x11-apps xdotool xvfb valgrind
+      - name: Import Swift signing keys
+        if: runner.os == 'Linux'
+        run: curl --fail --silent --show-error --location --compressed https://www.swift.org/keys/all-keys.asc | gpg --batch --import -
+      - uses: swift-actions/setup-swift@364295d9c23900ce04d4e5cc708387921b4e50f9
+        if: runner.os == 'Linux'
+        with:
+          swift-version: '6.2.3'
+      - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
+        if: runner.os == 'Windows'
+        with:
+          swift-version: swift-6.2.3-release
+          swift-build: 6.2.3-RELEASE
+      - name: Build repository's actual GPUI host with capture
+        if: runner.os != 'macOS'
+        shell: bash
+        working-directory: loom/Devkit/desktop
+        run: |
+          set -euo pipefail
+          swift --version
+          rustc --version
+          test "$(git rev-parse HEAD)" = f903242d98aab86f4e8ceab1611f999c4e0e380e
+          mkdir -p "$GITHUB_WORKSPACE/evidence"
+          export CARGO_PROFILE_RELEASE_LTO=thin
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            name=loom_gpui.dll
+            link=()
+          else
+            name=libloom_gpui.so
+            link=(-- -C "link-arg=-Wl,-soname,$name")
+          fi
+          library=$(cd ../gpui && cargo rustc --release --locked --lib --crate-type cdylib --features capture --message-format=json-render-diagnostics ${link[@]+"${link[@]}"} | python3 ../desktop/package-library.py "$name")
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            library=$(cygpath -m "$library")
+            cp "$library/loom_gpui.dll.lib" "$library/loom_gpui.lib"
+            printf '%s\n' "$(cygpath -w "$library")" >> "$GITHUB_PATH"
+          else
+            printf 'LD_LIBRARY_PATH=%s\n' "$library" >> "$GITHUB_ENV"
+          fi
+          printf 'LOOM_HOST_LIBRARY=%s\n' "$library" >> "$GITHUB_ENV"
+          printf '%s\n' "$library" > "$GITHUB_WORKSPACE/evidence/host-library.txt"
+          test -f "$library/$name"
+
+      - name: Run real host before/after test suites
+        shell: bash
+        run: |
+          cat > qualify.py <<'PYTHON'
+          import os,sys,subprocess,pathlib,base64,json,hashlib,xml.etree.ElementTree as ET
+          ROOT=pathlib.Path.cwd(); REPO=ROOT/'loom'; E=ROOT/'evidence'; E.mkdir(exist_ok=True)
+          M=json.loads(os.environ['PATCH_MANIFEST']); B=base64.b64decode(os.environ['CANDIDATE_PATCH']); mac=os.environ['RUNNER_OS']=='macOS'; win=os.environ['RUNNER_OS']=='Windows'
+          def req(x,msg):
+           if not x: raise RuntimeError(msg)
+          def git(*args):return subprocess.check_output(['git',*args],cwd=REPO)
+          def blob(b):return hashlib.sha1(f'blob {len(b)}\0'.encode()+b).hexdigest()
+          def run(cmd,name,env=None):
+           with (E/(name+'.log')).open('wb') as f: p=subprocess.run(cmd,cwd=REPO,stdout=f,stderr=subprocess.STDOUT,env=env,timeout=9000)
+           print(name,p.returncode,flush=True);req(p.returncode==0,name+' failed')
+          def tests(phase,desktop=False):
+           xml=E/(phase+('-desktop' if desktop else '-root')+'.xml');env=os.environ.copy()
+           if not mac:env['LOOM_PORTABLE']='1'
+           regex='ScrollActionsTests|DocumentTests' if desktop else ('ViewThatFitsTests|FitsChoiceResetTests|ChosenElementLookupTests' if mac else 'ViewInspectionTests|FitsChoiceResetTests|ElementLookupTests|ChosenElementLookupTests')
+           cmd=['swift','test','-c','release','--parallel','--num-workers','1','--disable-swift-testing','--xunit-output',str(xml),'--filter',regex]
+           if desktop:cmd+=['--package-path',str(REPO/'Devkit/desktop')]
+           # Actual native suites; no fallback to stand-in host code.
+           run(cmd,xml.stem,env);cases=list(ET.parse(xml).iter('testcase'));s={(c.get('classname'),c.get('name')) for c in cases};req(len(s)==len(cases)>0,'missing/duplicate test');req(not any(c.find(k) is not None for c in cases for k in ('failure','error','skipped')),'failure/skip')
+           if desktop: req(any('ScrollActionsTests' in c for c,n in s) and any('DocumentTests' in c for c,n in s),'missing Desktop suites')
+           else: req(any('ViewThatFitsTests' in c for c,n in s) if mac else any('ViewInspectionTests' in c for c,n in s),'missing host suite')
+           return s
+          req(git('rev-parse','HEAD').decode().strip()==M['base'],'wrong pin');req(hashlib.sha256(B).hexdigest()==M['patch_sha256'],'wrong patch hash')
+          for p,h in M['pre'].items():
+           if h is None:req(not (REPO/p).exists(),p+' unexpectedly exists')
+           else:
+            raw=git('show','HEAD:'+p);req(blob(raw)==h,p+' bad preimage');(REPO/p).write_bytes(raw)
+          pre=tests('baseline');dpre=tests('baseline',True) if not mac else set()
+          patch=E/'candidate.patch';patch.write_bytes(B);git('apply','--cached','--check',str(patch));git('apply','--cached',str(patch));req(set(git('diff','--cached','--name-only').decode().splitlines())==set(M['post']),'unexpected changes')
+          for p,h in M['post'].items():
+           b=git('show',':'+p);req(blob(b)==h,p+' wrong staged blob');(REPO/p).write_bytes(b);req(blob((REPO/p).read_bytes())==h,p+' wrong working blob')
+          post=tests('candidate');dpost=tests('candidate',True) if not mac else set()
+          req(pre<=post,'root baseline tests lost');new=post-pre;req({n for c,n in new}=={'testRootFirstStoredOrderSubtreeAndMissingId','testDirectAndGroupedAlternativesKeepOnlyTheChosenBranch'} and len(new)==2 and all('ChosenElementLookupTests' in c for c,n in new),'missing/unexpected candidate tests');req(dpre==dpost,'desktop inventory changed');(E/'verified-tests.json').write_text(json.dumps({'base':M['base'],'patch_sha256':M['patch_sha256'],'root_baseline':sorted(pre),'root_candidate':sorted(post),'desktop_baseline':sorted(dpre),'desktop_candidate':sorted(dpost)},indent=2));print('root',len(pre),len(post),'desktop',len(dpre),len(dpost),flush=True)
+          PYTHON
+          python3 qualify.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: chosen-element-${{ matrix.os }}
+          path: evidence
+          if-no-files-found: warn
