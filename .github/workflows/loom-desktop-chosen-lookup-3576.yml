@@ -1,0 +1,180 @@
+name: Loom Desktop chosen-branch lookup native QA
+on:
+  push:
+    branches: [qa/loom-desktop-chosen-lookup-3576]
+    paths: [.github/workflows/loom-desktop-chosen-lookup-3576.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    if: github.repository == 'ymiletsgo-design/telegram-macos' && github.event.repository.private == false
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    env:
+      LOOM_PORTABLE: '1'
+      LOOM_HOST_CAPTURE: '1'
+      PATCH_MANIFEST: '{"base":"5c392c7c9f31eb1e5c0e22c11ad6ac78fe484fd4","patch_sha256":"dafc0a52b38deee4f06f030d2b3e25e668a9d78afbe545e860cc9ccfce499bab","post":{"Devkit/desktop/Sources/LoomDesktop/DocumentTests.swift":"7b30c5e05bf29d506ed8631e105d078cea9c3310","Devkit/desktop/Sources/LoomDesktop/ScrollActions.swift":"591c6b7c766c2c5a88c0b84c9143a3da37819238"},"pre":{"Devkit/desktop/Sources/LoomDesktop/DocumentTests.swift":"486ade7446f7279a3ca6eacca3ba9330301eb1aa","Devkit/desktop/Sources/LoomDesktop/ScrollActions.swift":"3946821a19bd7ff101083a467be3e7c80592d2a0"}}'
+      CANDIDATE_PATCH: 'ZGlmZiAtLWdpdCBhL0RldmtpdC9kZXNrdG9wL1NvdXJjZXMvTG9vbURlc2t0b3AvRG9jdW1lbnRUZXN0cy5zd2lmdCBiL0RldmtpdC9kZXNrdG9wL1NvdXJjZXMvTG9vbURlc2t0b3AvRG9jdW1lbnRUZXN0cy5zd2lmdAppbmRleCA0ODZhZGU3Li43YjMwYzVlIDEwMDY0NAotLS0gYS9EZXZraXQvZGVza3RvcC9Tb3VyY2VzL0xvb21EZXNrdG9wL0RvY3VtZW50VGVzdHMuc3dpZnQKKysrIGIvRGV2a2l0L2Rlc2t0b3AvU291cmNlcy9Mb29tRGVza3RvcC9Eb2N1bWVudFRlc3RzLnN3aWZ0CkBAIC0zOTksNyArMzk5LDcgQEAgZW51bSBEZXNrdG9wRG9jdW1lbnRUZXN0cyB7CiAgICAgICAgICAgICBmdW5jIHJlc3RvcmVTY3JvbGwoXyBzYXZlZDogRGVza3RvcFNjcm9sbFN0YXRlLCBpbiBzZXNzaW9uOiBEZXNrdG9wVGVzdFNjcmVlbikgewogICAgICAgICAgICAgICAgIGxldCB0YXJnZXQ6IEVsZW1lbnQ/CiAgICAgICAgICAgICAgICAgaWYgIXNhdmVkLnRhcmdldElELmlzRW1wdHkgewotICAgICAgICAgICAgICAgICAgICB0YXJnZXQgPSBmaW5kRWxlbWVudChpZDogc2F2ZWQudGFyZ2V0SUQsIGluOiBzZXNzaW9uLnJ1bnRpbWUucm9vdCkKKyAgICAgICAgICAgICAgICAgICAgdGFyZ2V0ID0gTG9vbUlucHV0TG9va3VwLmVsZW1lbnQoaWQ6IHNhdmVkLnRhcmdldElELCBpbjogc2Vzc2lvbi5ydW50aW1lLnJvb3QpCiAgICAgICAgICAgICAgICAgfSBlbHNlIHsKICAgICAgICAgICAgICAgICAgICAgdGFyZ2V0ID0gZmlyc3RTY3JvbGxhYmxlKGluOiBzZXNzaW9uLCBpbmNsdWRlSG9yaXpvbnRhbDogc2F2ZWQuaG9yaXpvbnRhbCkKICAgICAgICAgICAgICAgICB9CkBAIC02NTUsMTQgKzY1NSw2IEBAIGVudW0gRGVza3RvcERvY3VtZW50VGVzdHMgewogICAgICAgICByZXR1cm4gdHJ5IExvb21QcmV2aWV3U2hlZXQucmVwbHkocmVwb3J0czogcmVwb3J0cywgbGF5b3V0OiBsYXlvdXQsIG91dHB1dDogb3B0aW9ucy5vdXQsIHBuZ0RhdGE6IHBuZ0RhdGEpCiAgICAgfQogCi0gICAgcHJpdmF0ZSBzdGF0aWMgZnVuYyBmaW5kRWxlbWVudChpZDogU3RyaW5nLCBpbiBlbGVtZW50OiBFbGVtZW50KSAtPiBFbGVtZW50PyB7Ci0gICAgICAgIGlmIGVsZW1lbnQuc3R5bGUuaWQgPT0gaWQgeyByZXR1cm4gZWxlbWVudCB9Ci0gICAgICAgIGZvciBjaGlsZCBpbiBlbGVtZW50LmNoaWxkcmVuIHdoZXJlIGVsZW1lbnQuaG9zdHNDaG9zZW5BbHRlcm5hdGl2ZShjaGlsZCkgewotICAgICAgICAgICAgaWYgbGV0IG1hdGNoID0gZmluZEVsZW1lbnQoaWQ6IGlkLCBpbjogY2hpbGQpIHsgcmV0dXJuIG1hdGNoIH0KLSAgICAgICAgfQotICAgICAgICByZXR1cm4gbmlsCi0gICAgfQotCiAgICAgcHJpdmF0ZSBzdGF0aWMgZnVuYyBmaXJzdFNjcm9sbGFibGUoaW4gc2Vzc2lvbjogRGVza3RvcFRlc3RTY3JlZW4sIGluY2x1ZGVIb3Jpem9udGFsOiBCb29sKSAtPiBFbGVtZW50PyB7CiAgICAgICAgIGZ1bmMgZmluZChfIGVsZW1lbnQ6IEVsZW1lbnQpIC0+IEVsZW1lbnQ/IHsKICAgICAgICAgICAgIGlmIGVsZW1lbnQua2luZCA9PSAuc2Nyb2xsLCBlbGVtZW50Lm1heFNjcm9sbE9mZnNldCA+IDAsIHNlc3Npb24uaXNWaXNpYmxlKGVsZW1lbnQpIHsKZGlmZiAtLWdpdCBhL0RldmtpdC9kZXNrdG9wL1NvdXJjZXMvTG9vbURlc2t0b3AvU2Nyb2xsQWN0aW9ucy5zd2lmdCBiL0RldmtpdC9kZXNrdG9wL1NvdXJjZXMvTG9vbURlc2t0b3AvU2Nyb2xsQWN0aW9ucy5zd2lmdAppbmRleCAzOTQ2ODIxLi41OTFjNmI3IDEwMDY0NAotLS0gYS9EZXZraXQvZGVza3RvcC9Tb3VyY2VzL0xvb21EZXNrdG9wL1Njcm9sbEFjdGlvbnMuc3dpZnQKKysrIGIvRGV2a2l0L2Rlc2t0b3AvU291cmNlcy9Mb29tRGVza3RvcC9TY3JvbGxBY3Rpb25zLnN3aWZ0CkBAIC0xNDgsMTkgKzE0OCwxMiBAQCBmaW5hbCBjbGFzcyBTY3JvbGxBY3Rpb25zIHsKIAogICAgIHByaXZhdGUgZnVuYyBmaW5kKF8gaWQ6IFN0cmluZywgXyBzZXNzaW9uOiBMb29tTGF5b3V0U2Vzc2lvbiwgXyBzY3JlZW46IFNjcmVlbikgLT4gRWxlbWVudD8gewogICAgICAgICBndWFyZCBsZXQgcm9vdCA9IHNlc3Npb24ucnVudGltZS5yb290IGVsc2UgeyByZXR1cm4gbmlsIH0KLSAgICAgICAgZnVuYyBtYXRjaChfIG5vZGU6IEVsZW1lbnQpIC0+IEVsZW1lbnQ/IHsKLSAgICAgICAgICAgIGlmIG5vZGUuc3R5bGUuaWQgPT0gaWQgeyByZXR1cm4gbm9kZSB9Ci0gICAgICAgICAgICBmb3IgY2hpbGQgaW4gbm9kZS5jaGlsZHJlbiB3aGVyZSBub2RlLmhvc3RzQ2hvc2VuQWx0ZXJuYXRpdmUoY2hpbGQpIHsKLSAgICAgICAgICAgICAgICBpZiBsZXQgdGFyZ2V0ID0gbWF0Y2goY2hpbGQpIHsgcmV0dXJuIHRhcmdldCB9Ci0gICAgICAgICAgICB9Ci0gICAgICAgICAgICByZXR1cm4gbmlsCi0gICAgICAgIH0KLSAgICAgICAgaWYgbGV0IGVsZW1lbnQgPSBtYXRjaChyb290KSB7IHJldHVybiBlbGVtZW50IH0KKyAgICAgICAgaWYgbGV0IGVsZW1lbnQgPSBMb29tSW5wdXRMb29rdXAuZWxlbWVudChpZDogaWQsIGluOiByb290KSB7IHJldHVybiBlbGVtZW50IH0KICAgICAgICAgdmFyIHJvdzogRWxlbWVudD8KICAgICAgICAgd2hpbGUgbGV0IGNyZWF0ZWQgPSBzZXNzaW9uLnJ1bnRpbWUucmVhbGl6ZVJvdyh3aXRoSWQ6IGlkLCBpbjogcm93KSB7CiAgICAgICAgICAgICBzZXNzaW9uLmtlcHRFbGVtZW50cy5hcHBlbmQoY3JlYXRlZCkKICAgICAgICAgICAgIHNjcmVlbi5yZWxheW91dCgpCi0gICAgICAgICAgICBpZiBsZXQgZWxlbWVudCA9IG1hdGNoKHJvb3QpIHsgcmV0dXJuIGVsZW1lbnQgfQorICAgICAgICAgICAgaWYgbGV0IGVsZW1lbnQgPSBMb29tSW5wdXRMb29rdXAuZWxlbWVudChpZDogaWQsIGluOiByb290KSB7IHJldHVybiBlbGVtZW50IH0KICAgICAgICAgICAgIHJvdyA9IGNyZWF0ZWQKICAgICAgICAgfQogICAgICAgICByZXR1cm4gbmlsCg=='
+    steps:
+      - name: Preserve canonical source bytes on Windows
+        if: runner.os == 'Windows'
+        shell: bash
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: TelegramMessenger/Loom
+          ref: 5c392c7c9f31eb1e5c0e22c11ad6ac78fe484fd4
+          path: loom
+          persist-credentials: false
+      - uses: ./loom/.github/actions/setup-ffmpeg
+      - name: Install Linux native dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y imagemagick libasound2-dev libfontconfig-dev libwayland-dev libx11-xcb-dev libxcb-randr0-dev libxcb-xfixes0-dev libxkbcommon-dev libxkbcommon-x11-dev mesa-vulkan-drivers pkg-config x11-apps xdotool xvfb
+      - name: Import official Swift signing keys
+        if: runner.os == 'Linux'
+        run: curl --fail --silent --show-error --location --compressed https://www.swift.org/keys/all-keys.asc | gpg --batch --import -
+      - uses: swift-actions/setup-swift@364295d9c23900ce04d4e5cc708387921b4e50f9
+        if: runner.os == 'Linux'
+        with:
+          swift-version: '6.4.4'
+      - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
+        if: runner.os == 'Windows'
+        with:
+          swift-version: swift-6.4.4-release
+          swift-build: 6.4.4-RELEASE
+          installer-args: 'OptionsInstallAssertsToolchain=0 OptionsInstallNoAssertsToolchain=1'
+      - name: Select official NoAsserts release compiler
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $bin = Join-Path $env:LOCALAPPDATA 'Programs\Swift\Toolchains\6.4.4+NoAsserts\usr\bin'
+          foreach ($n in @('swift.exe','swiftc.exe','swift-frontend.exe')) {
+            if (-not (Test-Path (Join-Path $bin $n))) { throw "Expected official NoAsserts toolchain binary $n" }
+          }
+          $env:Path = "$bin;$env:Path"
+          $bin | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          (Get-Command swift).Source
+          (Get-Command swiftc).Source
+      - name: Build exact repository native GPUI capture host
+        shell: bash
+        working-directory: loom/Devkit/desktop
+        run: |
+          set -euo pipefail
+          mkdir -p "$GITHUB_WORKSPACE/evidence"
+          test "$(git rev-parse HEAD)" = 5c392c7c9f31eb1e5c0e22c11ad6ac78fe484fd4
+          { swift --version; command -v swift; command -v swiftc; (cd ../gpui && rustc --version && cargo --version); } | tee "$GITHUB_WORKSPACE/evidence/toolchain.log"
+          grep -F 'Swift version 6.4.4' "$GITHUB_WORKSPACE/evidence/toolchain.log"
+          grep -F 'rustc 1.100.0' "$GITHUB_WORKSPACE/evidence/toolchain.log"
+          export CARGO_PROFILE_RELEASE_LTO=thin
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            name=loom_gpui.dll
+            link=()
+          else
+            name=libloom_gpui.so
+            link=(-- -C "link-arg=-Wl,-soname,$name")
+          fi
+          library=$(cd ../gpui && cargo rustc --release --locked --lib --crate-type cdylib --features capture --message-format=json-render-diagnostics ${link[@]+"${link[@]}"} | python3 ../desktop/package-library.py "$name")
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            library=$(cygpath -m "$library")
+            cp "$library/loom_gpui.dll.lib" "$library/loom_gpui.lib"
+            printf '%s\n' "$(cygpath -w "$library")" >> "$GITHUB_PATH"
+          else
+            printf 'LD_LIBRARY_PATH=%s\n' "$library" >> "$GITHUB_ENV"
+          fi
+          printf 'LOOM_HOST_LIBRARY=%s\n' "$library" >> "$GITHUB_ENV"
+          printf '%s\n' "$library" > "$GITHUB_WORKSPACE/evidence/host-library.txt"
+          test -s "$library/$name"
+      - name: Real native before-after regression suites
+        shell: bash
+        run: |
+          cat > qualify.py <<'PYTHON'
+          from pathlib import Path
+          import base64, hashlib, json, os, subprocess, sys
+          import xml.etree.ElementTree as ET
+          ROOT=Path.cwd()
+          REPO=ROOT/'loom'
+          PACKAGE=REPO/'Devkit/desktop'
+          OUT=ROOT/'evidence'
+          OUT.mkdir(exist_ok=True)
+          M=json.loads(os.environ['PATCH_MANIFEST'])
+          PATCH=base64.b64decode(os.environ['CANDIDATE_PATCH'],validate=True)
+          TESTS=json.loads("{\"Devkit/desktop/Tests/LoomDesktopTests/ScrollActionsTests.swift\":{\"sha\":\"ef6980216b26b330e2c3f7b9ee7e9e2cbc47a965\",\"names\":[\"testScrollsSpringLikeMacOSAndStartNoFurtherThanAViewportAway\",\"testStripsSpringAcrossTheWholeDistance\",\"testAFlightFollowsATargetThatMoves\",\"testAFarScrollOfALazyListNeverShowsItsEndBeforeItLands\",\"testAFarScrollKeepsTheRowItAimsAt\",\"testHidingTargetStopsAnAnimatedScroll\",\"testScrollIgnoresTargetInsideHiddenContainer\",\"testScrollToAnUnselectedPage\",\"testGrabbingTheThumbStopsProgrammaticScrollingWithoutDragging\",\"testAProgrammaticScrollLeavesTheBarHidden\",\"testNavigationKeysInterruptProgrammaticScrolling\",\"testScrollToRealizesAndCentersALazyRow\",\"testCenterSurvivesMeasuringTallerRowsNearTheTarget\",\"testAnActionScrollsTheShownAlternativeOfViewThatFits\",\"testOffsetsRevealAndEdges\",\"testEveryStepOfARepeatedScrollCounts\",\"testEveryStepOfARepeatedScrollCountsFromTheLeadingEdge\",\"testHorizontalOffsetsAreMeasuredFromTheLeadingEdge\",\"testPointerScrollCancelsMotion\",\"testHorizontalOffsetsAndInterruption\",\"testNestedScrollContainersAnchorAndReveal\",\"testHorizontalRightToLeftAnchorsAndOffsets\",\"testScrollToUsesLayoutCoordinatesDespiteVisualTransforms\",\"testAScrollInAClosedPageLandsBeforeThePageOpens\",\"testAScrollToABuiltRowOfAClosedPageLandsBelowNewRows\"]},\"Devkit/desktop/Tests/LoomDesktopTests/DocumentTests.swift\":{\"sha\":\"8ad80b8aafc06e410982c108d9d52519e9173943\",\"names\":[\"testModeRejectsConflictingOptions\",\"testDocumentedExampleAndIsolation\",\"testVirtualTimeAndLibraryCalls\",\"testMockFormatsSetupAndSelection\",\"testEachNestedScreenUsesItsOwnLibraryAndMock\",\"testFixtureBesideAViewlessModuleCallsItsFunctions\",\"testExplicitPreludeIsUsedInNestedScreen\",\"testMenuAndSegmentSelection\",\"testAFrameUsesLayoutCoordinatesWhenItsListScrolls\",\"testLazyRowsAndReordering\",\"testADisabledRowStillTellsWhyAndADisabledButtonOrSwitchStaysStill\",\"testStringsFileGivesEveryScreenItsTexts\",\"testAnEmbeddedDocumentHasTheTextsAndOpeningAnotherScreenIsOnlyRecorded\",\"testActionsOfTheHostAreRecordedAndNotRun\",\"testSizeSlotsKeepTheirValuesUntilTheSizeChanges\",\"testFailureLocationsAndContinuationAfterCompilationFails\",\"testQueryValidateAndJournalOptionRules\",\"testQueryAndValidateUseRealDesktopFontMetrics\",\"testQueryAndValidateHonorScenarioWidthAndInset\",\"testJournalRecordsScenarioAndWritesVersionOneJSON\",\"testJournalWritesErrorEntryWhenScenarioFails\",\"testRecipesRunThroughQueryValidateAndJournal\",\"testInspectProfileAndBudgetOptionRules\",\"testInspectFormatsTreeAnswersQuestionsAndRejectsMissingElement\",\"testProfileReportsOpenUpdateAndScrollPhases\",\"testBudgetMeasuresScreenAndHonorsSidecarLimits\",\"testRecipesRunThroughInspectProfileAndBudget\",\"testContractTestAndRecordOptionRules\",\"testContractTestVerifiesValidBrokenAndReferenceContractsOnDesktop\",\"testRecordCapturesReplaysAnonymizesAndRejectsSensitiveScreens\",\"testRecipesRunThroughRecordAndProfileReportsElements\",\"testPreviewsOptionRules\",\"testPreviewsRendersContactSheetVariantsEditsAndComponentContract\",\"testPreviewsEnforcesPixelBudgetAndSupportsRecipes\"]}}")
+          
+          ENV=os.environ.copy()
+          ENV['LOOM_PORTABLE']='1'
+          ENV['LOOM_HOST_CAPTURE']='1'
+          def require(ok,msg):
+              if not ok: raise RuntimeError(msg)
+          def blob(b): return hashlib.sha1(b'blob '+str(len(b)).encode()+b'\0'+b).hexdigest()
+          def sha(path): return hashlib.sha256(path.read_bytes()).hexdigest()
+          def git(*args): return subprocess.check_output(['git',*args],cwd=REPO)
+          def run(cmd,label):
+              with (OUT/(label+'.log')).open('wb') as log:
+                  proc=subprocess.run(cmd,cwd=PACKAGE,stdout=log,stderr=subprocess.STDOUT,env=ENV,timeout=9000)
+              print(label,proc.returncode,flush=True)
+              require(proc.returncode==0,label+' failed')
+          def tests(label):
+              xml=OUT/(label+'.xml')
+              args=['swift','test','-c','release','-j','3','--parallel','--num-workers','1','--disable-swift-testing','--xunit-output',str(xml),'--filter',r'LoomDesktopTests\.(ScrollActionsTests|DocumentTests)/']
+              if sys.platform=='win32': args += ['-Xswiftc','-gnone']
+              else: args=['xvfb-run','-a']+args
+              run(args,label)
+              cases=ET.parse(xml).findall('.//testcase')
+              names={(c.get('classname'),c.get('name')) for c in cases}
+              expected={('LoomDesktopTests.'+Path(path).stem,n) for path,obj in TESTS.items() for n in obj['names']}
+              require(len(cases)==len(names)==len(expected)==59,'test inventory size differs')
+              require(names==expected,'unexpected/missing test inventory: '+str(sorted(expected-names)))
+              require(not any(c.find(k) is not None for c in cases for k in ('failure','error','skipped')),'failed/skipped tests')
+              return sorted(names)
+          def main():
+              require(git('rev-parse','HEAD').decode().strip()==M['base'],'wrong pin')
+              require(hashlib.sha256(PATCH).hexdigest()==M['patch_sha256'],'wrong patch')
+              require(set(M['pre'])==set(M['post']) and len(M['pre'])==2,'wrong production scope')
+              git('config','core.autocrlf','false')
+              for p,want in M['pre'].items():
+                  b=git('show','HEAD:'+p)
+                  require(blob(b)==want,p+' wrong baseline blob')
+                  if (REPO/p).read_bytes()!=b: (REPO/p).write_bytes(b)
+                  require(blob((REPO/p).read_bytes())==want,p+' wrong baseline bytes')
+              for p,obj in TESTS.items():
+                  b=git('show','HEAD:'+p)
+                  require(blob(b)==obj['sha'],p+' wrong test pin')
+                  if (REPO/p).read_bytes()!=b: (REPO/p).write_bytes(b)
+              require(not git('diff','--name-only').strip(),'unexpected baseline modification')
+              name='loom_gpui.dll' if sys.platform=='win32' else 'libloom_gpui.so'
+              host=Path(ENV['LOOM_HOST_LIBRARY'])/name
+              require(host.is_file(),'actual native host missing')
+              native_sha=sha(host)
+              before=tests('baseline-desktop')
+              patch=OUT/'candidate.patch';patch.write_bytes(PATCH)
+              git('apply','--check',str(patch));git('apply','--index',str(patch))
+              require(set(git('diff','--cached','--name-only').decode().splitlines())==set(M['post']),'extra staged paths')
+              for p,want in M['post'].items():
+                  b=git('show',':'+p)
+                  require(blob(b)==want,p+' wrong staged blob')
+                  (REPO/p).write_bytes(b)
+                  require(blob((REPO/p).read_bytes())==want,p+' wrong worktree bytes')
+              for p,obj in TESTS.items():require(blob((REPO/p).read_bytes())==obj['sha'],'unexpected test modification')
+              require(not git('diff','--name-only').strip(),'unstaged modification')
+              after=tests('candidate-desktop')
+              require(before==after,'test inventory changed')
+              require(sha(host)==native_sha,'native host differs between baseline and candidate')
+              (OUT/'verified-tests.json').write_text(json.dumps({'base':M['base'],'patch_sha256':M['patch_sha256'],'native_host':name,'native_sha256':native_sha,'baseline':before,'candidate':after},indent=2))
+              print('Exact native regression inventory:',len(before),'before /',len(after),'after',flush=True)
+          main()
+          PYTHON
+          python3 qualify.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: desktop-chosen-lookup-${{ matrix.os }}
+          if-no-files-found: warn
+          path: evidence/
