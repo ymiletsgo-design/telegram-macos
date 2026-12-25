@@ -12,12 +12,12 @@ jobs:
       CARGO_INCREMENTAL: '0'
       CARGO_TERM_COLOR: never
       RUST_BACKTRACE: '1'
-      GPUI_PIN: 2b879f9e0182b3ddd48b508c09fb0d564e358adf
+      GPUI_PIN: 4ffbf65aa3c51e0cfef410df575e2fae7f02625d
     steps:
       - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
         with:
           repository: TelegramMessenger/gpui
-          ref: 2b879f9e0182b3ddd48b508c09fb0d564e358adf
+          ref: 4ffbf65aa3c51e0cfef410df575e2fae7f02625d
           path: gpui
           persist-credentials: false
       - name: Native Linux dependencies (upstream pinned composite)
