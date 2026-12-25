@@ -1,0 +1,149 @@
+name: Native cold edit regression (baseline)
+on:
+  push:
+    branches: [qa/text-edit-restart-1542]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native-red:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    env:
+      APP_SHA: 9bc356843468b6e2731c682002d0403fc5684525
+      LOOM_SHA: 2f937cd393fc6c60fe5b44897e75e08e717b80ac
+      IOS_SHA: d97259c9d03100d284a1a1fe1da3428795872cfc
+      MTPROTO_SHA: 21baadcd1cf22e088d8310c0d86767efb5abff77
+      WIDGET_SHA: 2af83247afa3e645f0c8d324b1564911dc63653d
+      RUSTUP_TOOLCHAIN: '1.96.1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: TelegramMessenger/telegram-macos
+          ref: 9bc356843468b6e2731c682002d0403fc5684525
+          path: app
+          persist-credentials: false
+          submodules: false
+          fetch-depth: 0
+      - name: Install native dependencies
+        run: |
+          set -euo pipefail
+          mkdir evidence
+          { df -h; free -h; nproc; } | tee evidence/machine.log
+          sudo apt-get update
+          sudo apt-get install -y ca-certificates git python3 clang-18 lld-18 llvm-18 cmake ninja-build meson nasm gperf make perl pkg-config libasound2-dev libpulse-dev libpipewire-0.3-dev libglib2.0-dev libgbm-dev libdrm-dev libegl-dev libgl-dev zlib1g-dev libx11-dev libxcomposite-dev libxdamage-dev libxext-dev libxfixes-dev libxrandr-dev libxtst-dev libfontconfig-dev libwayland-dev libx11-xcb-dev libxcb-randr0-dev libxcb-xfixes0-dev libxkbcommon-dev libxkbcommon-x11-dev xvfb
+          rustup toolchain install 1.96.1 --profile minimal
+          curl --fail --silent --show-error --location --compressed https://www.swift.org/keys/all-keys.asc | gpg --batch --import -
+      - uses: swift-actions/setup-swift@364295d9c23900ce04d4e5cc708387921b4e50f9
+        with:
+          swift-version: '6.4.4'
+      - name: Verify genuine public source and exact submodules
+        working-directory: app
+        run: |
+          set -euo pipefail
+          git config --global url.https://github.com/.insteadOf git@github.com:
+          test "$(git rev-parse HEAD)" = "$APP_SHA"
+          test "$(git rev-parse HEAD:packages/Loom)" = "$LOOM_SHA"
+          test "$(git rev-parse HEAD:third-party/widget-sandbox)" = "$WIDGET_SHA"
+          test "$(git rev-parse HEAD:packages/ChatUI/Package.swift)" = 651e28a2efc8d12c8980123a141f9e68d8ffccc3
+          test "$(git rev-parse HEAD:packages/ChatUI/Tests/ChatUITests/ChatControllerHistoryTests.swift)" = a8785261b1e2450a375f05e9938c6831587cbf8c
+          git submodule update --init -- packages/Loom third-party/widget-sandbox submodules/tg_owt submodules/tgcalls
+          for p in packages/Loom third-party/widget-sandbox submodules/tg_owt submodules/tgcalls; do
+            test "$(git -C "$p" rev-parse HEAD)" = "$(git rev-parse HEAD:"$p")"
+            printf '%s %s\n' "$p" "$(git -C "$p" rev-parse HEAD)" | tee -a ../evidence/pins.log
+          done
+          git clone --filter=blob:none --single-branch --branch loom-macos-pin --no-checkout https://github.com/TelegramMessenger/Telegram-iOS.git submodules/telegram-ios
+          git -C submodules/telegram-ios checkout --detach "$IOS_SHA"
+          test "$(git -C submodules/telegram-ios rev-parse HEAD)" = "$IOS_SHA"
+          git -C submodules/telegram-ios submodule update --init -- third-party/mtproto-engine third-party/td/td
+          for p in third-party/mtproto-engine third-party/td/td; do
+            test "$(git -C submodules/telegram-ios/"$p" rev-parse HEAD)" = "$(git -C submodules/telegram-ios rev-parse HEAD:"$p")"
+            printf '%s %s\n' "$p" "$(git -C submodules/telegram-ios/"$p" rev-parse HEAD)" | tee -a ../evidence/pins.log
+          done
+          test "$(git -C submodules/telegram-ios/third-party/mtproto-engine rev-parse HEAD)" = "$MTPROTO_SHA"
+          { swift --version; rustc -Vv; cargo --version; uname -a; } | tee ../evidence/toolchain.log
+          grep -F 'Swift version 6.4.4' ../evidence/toolchain.log
+          grep -F 'x86_64' ../evidence/toolchain.log
+          printf 'TELEGRAM_ENGINE=%s\n' "$RUNNER_TEMP/engine" >> "$GITHUB_ENV"
+      - name: Stage actual TelegramEngine and native Rust engine
+        working-directory: app
+        run: |
+          set -euo pipefail
+          python3 -B tools/engine/stage.py "$TELEGRAM_ENGINE" 2>&1 | tee ../evidence/stage.log
+          (cd "$TELEGRAM_ENGINE"; cargo build --release --locked --manifest-path native/Cargo.toml) 2>&1 | tee ../evidence/rust.log
+          test -s "$TELEGRAM_ENGINE/native/target/release/libclient_native.a"
+          sha256sum "$TELEGRAM_ENGINE/native/target/release/libclient_native.a" "$TELEGRAM_ENGINE/native/Cargo.lock" | tee ../evidence/engine.sha256
+      - name: Build genuine native calls engine
+        working-directory: app
+        run: |
+          set -euo pipefail
+          python3 -B core-xprojects/calls/calls.py core-xprojects/calls/build --arch x64 --jobs 3 2>&1 | tee ../evidence/calls.log
+          lib="$PWD/core-xprojects/calls/build/x64/lib"
+          test -s "$lib/libcall_engine.so"; test -s "$lib/libcall_parts.so"
+          sha256sum "$lib/libcall_engine.so" "$lib/libcall_parts.so" | tee ../evidence/calls.sha256
+          LD_LIBRARY_PATH="$lib:${LD_LIBRARY_PATH:-}" ldd "$lib/libcall_engine.so" | tee ../evidence/calls-ldd.log
+          ! grep -F 'not found' ../evidence/calls-ldd.log
+          printf 'CLIENT_CALLS_LIBRARY=%s\n' "$lib" >> "$GITHUB_ENV"
+          printf 'LD_LIBRARY_PATH=%s\n' "$lib:${LD_LIBRARY_PATH:-}" >> "$GITHUB_ENV"
+      - name: Require actual ChatUI package and test graph
+        working-directory: app
+        run: |
+          set -euo pipefail
+          for p in ChatUI ChatHistoryModel ChatCore TelegramCoreBackend WidgetRenderXPC TelegramCallsCore; do
+            swift package --package-path "packages/$p" --manifest-cache none dump-package > "../evidence/$p.json"
+          done
+          swift package --package-path packages/ChatUI --manifest-cache none describe --type json > ../evidence/ui-desc.json
+          python3 - <<'PY'
+          import json, pathlib
+          def get(n): return json.loads(pathlib.Path('../evidence/'+n+'.json').read_text())
+          for pkg,prod,targets in [('ChatUI','ChatUI',['ChatUI','ChatUITests']),('ChatHistoryModel','ChatHistoryModel',['ChatHistoryModel','ChatHistoryModelTests']),('ChatCore','ChatCore',['ChatCore','ChatCoreTests']),('TelegramCoreBackend','TelegramEngineBackend',['TelegramEngineBackend']),('WidgetRenderXPC','WidgetRenderXPC',['WidgetRenderXPC']),('TelegramCallsCore','TelegramCallsCore',['TelegramCallsCore','CallEngine'])]:
+              g=get(pkg); assert prod in [x['name'] for x in g['products']], pkg; assert set(targets)<={x['name'] for x in g['targets']}, pkg
+          ui=get('ChatUI'); test=next(x for x in ui['targets'] if x['name']=='ChatUITests'); assert test['path']=='Tests/ChatUITests' and 'ChatControllerHistoryTests.swift' not in test.get('exclude',[])
+          desc=get('ui-desc'); test=next(x for x in desc['targets'] if x['name']=='ChatUITests'); sources=set(test['sources']); assert {'ChatControllerHistoryTests.swift','ChatHistoryMediaModeTests.swift','UITestBootstrap.swift'}<=sources
+          PY
+          git diff --exit-code -- packages/ChatUI packages/ChatHistoryModel packages/ChatCore
+      - name: Apply exact baseline-only black-box regression
+        working-directory: app
+        run: |
+          set -euo pipefail
+          printf '%s' 'LS0tIGEvcGFja2FnZXMvQ2hhdFVJL1Rlc3RzL0NoYXRVSVRlc3RzL0NoYXRDb250cm9sbGVySGlzdG9yeVRlc3RzLnN3aWZ0CisrKyBiL3BhY2thZ2VzL0NoYXRVSS9UZXN0cy9DaGF0VUlUZXN0cy9DaGF0Q29udHJvbGxlckhpc3RvcnlUZXN0cy5zd2lmdApAQCAtMTczLDYgKzE3MywzNyBAQAogfQogCiBleHRlbnNpb24gQ2hhdEhpc3RvcnlNZWRpYU1vZGVUZXN0cyB7CisgICAgZnVuYyB0ZXN0Q29sZE9yZGluYXJ5VGV4dEVkaXRSZW9wZW5zQWZ0ZXJNZW1vcnlJc0NsZWFyZWQoKSB0aHJvd3MgeworICAgICAgICBsZXQgY2hhdCA9IHRyeSBtYWtlQ2hhdCgpCisgICAgICAgIGxldCBpZCA9IE1lc3NhZ2VJZChwZWVySWQ6IGFubmEuaWQsIG5hbWVzcGFjZTogY2xvdWQsIGlkOiAxKQorICAgICAgICBjaGF0LmNvbnRleHQubXlQZWVyID0gbWFrZUNoYXRUZXN0VXNlcihpZDogY2hhdC5jb250ZXh0LnBlZXJJZCwgZmlyc3ROYW1lOiAiTWUiKQorICAgICAgICBsZXQgb3duID0gU3RvcmVNZXNzYWdlKGlkOiBpZCwgY3VzdG9tU3RhYmxlSWQ6IG5pbCwgZ2xvYmFsbHlVbmlxdWVJZDogbmlsLCBncm91cGluZ0tleTogbmlsLCB0aHJlYWRJZDogbmlsLAorICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgIHRpbWVzdGFtcDogY2hhdC5jb250ZXh0LnRpbWVzdGFtcCwgZmxhZ3M6IFtdLCB0YWdzOiBbXSwgZ2xvYmFsVGFnczogW10sIGxvY2FsVGFnczogW10sIGZvcndhcmRJbmZvOiBuaWwsCisgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgYXV0aG9ySWQ6IGNoYXQuY29udGV4dC5wZWVySWQsIHRleHQ6ICJvcmlnaW5hbCBtZXNzYWdlIiwgYXR0cmlidXRlczogW10sIG1lZGlhOiBbXSkKKyAgICAgICAgY2hhdC5zZWVkKFthbm5hXSwgW293biwgbWVzc2FnZSgyLCBpbjogYW5uYSldKQorICAgICAgICBjaGF0Lm9wZW4oYW5uYSkKKyAgICAgICAgY2hhdC50eXBlKCJvcmRpbmFyeSBkcmFmdCIsIGluOiBhbm5hKQorICAgICAgICBsZXQgaW50ZXJhY3Rpb24gPSBjaGF0LmNoYXQuY2hhdEludGVyYWN0aW9uCisgICAgICAgIGxldCB0YXJnZXQgPSB0cnkgWENUVW53cmFwKGNoYXQud3JpdGUgeyAkMC5nZXRNZXNzYWdlKGlkKSB9KQorICAgICAgICBpbnRlcmFjdGlvbi5iZWdpbkVkaXRpbmdNZXNzYWdlKHRhcmdldCkKKyAgICAgICAgWENUQXNzZXJ0VHJ1ZShjaGF0LnJlYWNoIHsgY2hhdC5zdGF0ZS5pbnRlcmZhY2VTdGF0ZS5lZGl0U3RhdGU/Lm1lc3NhZ2UuaWQgPT0gaWQgfSwgInRoZSBvcmlnaW5hbCBjb250cm9sbGVyIG11c3Qgb3BlbiB0aGUgZWRpdGFibGUgbWVzc2FnZSIpCisgICAgICAgIGludGVyYWN0aW9uLnVwZGF0ZSB7ICQwLnVwZGF0ZWRJbnRlcmZhY2VTdGF0ZSB7ICQwLndpdGhVcGRhdGVkSW5wdXRTdGF0ZShDaGF0VGV4dElucHV0U3RhdGUoaW5wdXRUZXh0OiAidW5maW5pc2hlZCBlZGl0IikpIH0gfQorICAgICAgICBYQ1RBc3NlcnRFcXVhbChjaGF0LnN0YXRlLmludGVyZmFjZVN0YXRlLmVkaXRTdGF0ZT8uaW5wdXRTdGF0ZS5pbnB1dFRleHQsICJ1bmZpbmlzaGVkIGVkaXQiKQorICAgICAgICBpbnRlcmFjdGlvbi5zYXZlU3RhdGUodHJ1ZSwgdW50aWw6IERpc3BhdGNoVGltZS5ub3coKSArIDIpCisgICAgICAgIGNoYXQuY2xvc2UoKQorICAgICAgICBpbnRlcmFjdGlvbi5zYXZlU3RhdGUodHJ1ZSwgdW50aWw6IERpc3BhdGNoVGltZS5ub3coKSArIDIpCisgICAgICAgIGNoYXQud3JpdGUgeyBfIGluICgpIH0KKyAgICAgICAgWENUQXNzZXJ0RXF1YWwoY2hhdC5zYXZlZFRleHQoaW46IGFubmEpLCAib3JkaW5hcnkgZHJhZnQiKQorICAgICAgICBDaGF0VW5maW5pc2hlZEVkaXRzLmtlZXAobmlsLCBjaGF0LmNvbnRleHQsIHBlZXJJZDogYW5uYS5pZCwgdGhyZWFkSWQ6IG5pbCkKKyAgICAgICAgY2hhdC5vcGVuKGFubmEpCisgICAgICAgIGd1YXJkIGNoYXQucmVhY2god2l0aGluOiAyLCB7IGNoYXQuc3RhdGUuaW50ZXJmYWNlU3RhdGUuZWRpdFN0YXRlPy5tZXNzYWdlLmlkID09IGlkIH0pIGVsc2UgeworICAgICAgICAgICAgWENURmFpbCgiY29sZCByZXN0b3JlIGRpZCBub3QgcmVhY2ggdGFyZ2V0IikKKyAgICAgICAgICAgIHJldHVybgorICAgICAgICB9CisgICAgICAgIFhDVEFzc2VydEVxdWFsKGNoYXQuc3RhdGUuaW50ZXJmYWNlU3RhdGUuZWRpdFN0YXRlPy5pbnB1dFN0YXRlLmlucHV0VGV4dCwgInVuZmluaXNoZWQgZWRpdCIpCisgICAgICAgIFhDVEFzc2VydEVxdWFsKGNoYXQudGV4dCwgIm9yZGluYXJ5IGRyYWZ0IikKKyAgICB9CisKICAgICBmdW5jIG1ha2VDaGF0KCkgdGhyb3dzIC0+IE9wZW5DaGF0IHsKICAgICAgICAgaW5zdGFsbFByZXZpZXdIb29rcygpCiAgICAgICAgIFRlbGVncmFtVXRpbHNIb29rcy5pbnN0YWxsKC5pbml0KGlzTGl0ZTogeyBfIGluIGZhbHNlIH0pKQo=' | base64 -d > ../evidence/black-box-red.patch
+          echo '64c46b34637c23974be255b00a1324e3d8ec4925b1d9392697fe0f088f8c528f  ../evidence/black-box-red.patch' | sha256sum -c -
+          git apply --check ../evidence/black-box-red.patch
+          git apply ../evidence/black-box-red.patch
+          test "$(git hash-object packages/ChatUI/Tests/ChatUITests/ChatControllerHistoryTests.swift)" = de67ce5a98824f8b3108aad64e52746eca893b22
+          git diff --name-only --ignore-submodules=all | tee ../evidence/changed-paths.txt
+          test "$(git diff --name-only --ignore-submodules=all)" = packages/ChatUI/Tests/ChatUITests/ChatControllerHistoryTests.swift
+      - name: Build actual native controller tests
+        working-directory: app
+        run: |
+          set -euo pipefail
+          swift build --build-tests --package-path packages/ChatUI --scratch-path "$RUNNER_TEMP/chat-ui" --manifest-cache none -j 3 2>&1 | tee ../evidence/build.log
+          swift test list --skip-build --package-path packages/ChatUI --scratch-path "$RUNNER_TEMP/chat-ui" --manifest-cache none | tee ../evidence/list.log
+          grep -F 'testColdOrdinaryTextEditReopensAfterMemoryIsCleared' ../evidence/list.log
+      - name: Existing controller baseline and real regression red
+        working-directory: app
+        run: |
+          set -euo pipefail
+          regex='ChatHistoryMediaModeTests/(testASendLeavesAnEditAndTheTextUnderIt|testAnEditOpenedRightAfterATextIsClosedByIt|testDirectMessageTopicsNeverMixOrReadEachOther|testPinnedAndScheduledModesShowTheirOwnMessages|testAccountSwitchFreesTheChatAndShowsOnlyTheNewAccount)'
+          xvfb-run -a swift test --skip-build --package-path packages/ChatUI --scratch-path "$RUNNER_TEMP/chat-ui" --manifest-cache none --filter "$regex" 2>&1 | tee ../evidence/existing.log
+          grep -E 'Executed 5 tests, with 0 failures' ../evidence/existing.log
+          for test in testASendLeavesAnEditAndTheTextUnderIt testAnEditOpenedRightAfterATextIsClosedByIt testDirectMessageTopicsNeverMixOrReadEachOther testPinnedAndScheduledModesShowTheirOwnMessages testAccountSwitchFreesTheChatAndShowsOnlyTheNewAccount; do
+            grep -E "Test Case .*${test}.* passed" ../evidence/existing.log
+          done
+          ! grep -Ei 'Test Case .* skipped|[1-9][0-9]* tests? skipped' ../evidence/existing.log
+          set +e
+          xvfb-run -a swift test --skip-build --package-path packages/ChatUI --scratch-path "$RUNNER_TEMP/chat-ui" --manifest-cache none --filter 'ChatHistoryMediaModeTests/testColdOrdinaryTextEditReopensAfterMemoryIsCleared' > ../evidence/red.log 2>&1
+          rc=$?
+          set -e
+          cat ../evidence/red.log
+          echo "$rc" > ../evidence/red.exit
+          test "$rc" = 1
+          grep -E 'ChatControllerHistoryTests\.swift:200:.*cold restore did not reach target' ../evidence/red.log
+          grep -E 'Executed 1 test[s]?, with 1 failure[s]?' ../evidence/red.log
+          echo 'actual native controller red only; no candidate tested' > ../evidence/verdict.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: native-chat-edit-baseline-evidence
+          path: evidence
+          if-no-files-found: warn
