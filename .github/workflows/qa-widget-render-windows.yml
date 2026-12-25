@@ -1,0 +1,168 @@
+name: WidgetRenderXPC native package QA
+on:
+  push:
+    branches: [qa/widget-render-windows-3296]
+    paths: [.github/workflows/qa-widget-render-windows.yml]
+permissions:
+  contents: read
+jobs:
+  package:
+    if: github.repository == 'ymiletsgo-design/telegram-macos' && github.event.repository.private == false
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-24.04]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: TelegramMessenger/telegram-macos
+          ref: 13125845147bd5f3c2beea0c0886165b9ff9c8c2
+          path: app
+          persist-credentials: false
+      - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
+        if: runner.os == 'Windows'
+        with:
+          swift-version: swift-6.4.4-release
+          swift-build: 6.4.4-RELEASE
+      - name: Fetch Linux Swift image
+        if: runner.os == 'Linux'
+        shell: bash
+        run: docker pull swift:6.4.4-noble@sha256:bebbd782deedca01bba833c13bc9c59fdedfe021d6ef297d257e2ea316998a64
+      - name: Materialize exact public dependency pins
+        shell: bash
+        working-directory: app
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 13125845147bd5f3c2beea0c0886165b9ff9c8c2
+          git -c url.https://github.com/.insteadOf=git@github.com: submodule update --init --depth 1 -- packages/Loom third-party/widget-sandbox
+          test "$(git -C packages/Loom rev-parse HEAD)" = 14e930c1fc31f2c54bce8c900900726383fa1b68
+          test "$(git -C third-party/widget-sandbox rev-parse HEAD)" = 2af83247afa3e645f0c8d324b1564911dc63653d
+          mkdir -p ../evidence
+          git rev-parse HEAD > ../evidence/app-pin.txt
+          git submodule status packages/Loom third-party/widget-sandbox > ../evidence/submodule-pins.txt
+      - name: Materialize reviewed patch and run real package QA
+        shell: bash
+        run: |
+          cat > candidate-patch.b64 <<'PATCH'
+          ZGlmZiAtLWdpdCBhL3BhY2thZ2VzL1dpZGdldFJlbmRlclhQQy9QYWNrYWdlLnN3aWZ0IGIvcGFja2FnZXMvV2lkZ2V0UmVuZGVyWFBDL1BhY2thZ2Uuc3dpZnQKaW5kZXggZGRlNjU2YWVjMzNjOGMxODFlZGUzNzlkNzNiOTkzNzEzYWEzZDg1Yy4uZTc2NGY3NTU3YWMyOTRjYWE4ZWUwZTdjZmY1MWVhODY2YjQ4MzllYiAxMDA2NDQKLS0tIGEvcGFja2FnZXMvV2lkZ2V0UmVuZGVyWFBDL1BhY2thZ2Uuc3dpZnQKKysrIGIvcGFja2FnZXMvV2lkZ2V0UmVuZGVyWFBDL1BhY2thZ2Uuc3dpZnQKQEAgLTExNSw4ICsxMTUsMTggQEAgaWYgcG9ydGFibGVPbmx5IHsKICAgICAgICAgJiYgKHRyeT8gU3RyaW5nKGNvbnRlbnRzT2ZGaWxlOiBzYW5kYm94ICsgIi9QYWNrYWdlLnN3aWZ0IiwgZW5jb2Rpbmc6IC51dGY4KSk/LmNvbnRhaW5zKCIjaWYgb3MobWFjT1MpIikgIT0gdHJ1ZSB7CiAgICAgICAgIG1pc3NpbmcuYXBwZW5kKCJ3aWRnZXQtc2FuZGJveCIpCiAgICAgfQorI2Vsc2VpZiBvcyhXaW5kb3dzKQorICAgIGxldCBwYWNrYWdlcyA9IFVSTChmaWxlVVJMV2l0aFBhdGg6ICNmaWxlUGF0aCkuZGVsZXRpbmdMYXN0UGF0aENvbXBvbmVudCgpLmRlbGV0aW5nTGFzdFBhdGhDb21wb25lbnQoKQorICAgIGxldCBsb29tID0gcGFja2FnZXMuYXBwZW5kaW5nUGF0aENvbXBvbmVudCgiTG9vbSIpLmFwcGVuZGluZ1BhdGhDb21wb25lbnQoIlBhY2thZ2Uuc3dpZnQiKQorICAgIGxldCBzYW5kYm94ID0gcGFja2FnZXMuZGVsZXRpbmdMYXN0UGF0aENvbXBvbmVudCgpLmFwcGVuZGluZ1BhdGhDb21wb25lbnQoInRoaXJkLXBhcnR5IikuYXBwZW5kaW5nUGF0aENvbXBvbmVudCgid2lkZ2V0LXNhbmRib3giKS5hcHBlbmRpbmdQYXRoQ29tcG9uZW50KCJQYWNrYWdlLnN3aWZ0IikKKyAgICBpZiAodHJ5PyBTdHJpbmcoY29udGVudHNPZjogbG9vbSwgZW5jb2Rpbmc6IC51dGY4KSkgPT0gbmlsIHsKKyAgICAgICAgbWlzc2luZy5hcHBlbmQoIkxvb20iKQorICAgIH0KKyAgICBpZiAodHJ5PyBTdHJpbmcoY29udGVudHNPZjogc2FuZGJveCwgZW5jb2Rpbmc6IC51dGY4KSk/LmNvbnRhaW5zKCIjaWYgb3MobWFjT1MpIikgIT0gdHJ1ZSB7CisgICAgICAgIG1pc3NpbmcuYXBwZW5kKCJ3aWRnZXQtc2FuZGJveCIpCisgICAgfQogI2Vsc2UKLSAgICBtaXNzaW5nLmFwcGVuZCgiTGludXgiKQorICAgIG1pc3NpbmcuYXBwZW5kKCJMaW51eCBvciBXaW5kb3dzIikKICNlbmRpZgogICAgIGlmIG1pc3NpbmcuaXNFbXB0eSB7CiAgICAgICAgIHBhY2thZ2UuZGVwZW5kZW5jaWVzLmFwcGVuZCgucGFja2FnZShuYW1lOiAiUGxhdGZvcm1Jc29sYXRpb24iLCBwYXRoOiAiLi4vUGxhdGZvcm1Jc29sYXRpb24iKSkK
+          PATCH
+          cat > widget-qa.py <<'PY'
+          from pathlib import Path
+          import base64, hashlib, json, os, platform, subprocess, sys, xml.etree.ElementTree as ET
+
+          root=Path.cwd().resolve()
+          app=root/'app'; ev=root/'evidence'; ev.mkdir(exist_ok=True)
+          pins={'base': '13125845147bd5f3c2beea0c0886165b9ff9c8c2', 'patch_sha256': 'caf956008b4f48ffdd40110e636ad58f01e4fd5fa3f855cfbd36d9953d36865d', 'loom': '14e930c1fc31f2c54bce8c900900726383fa1b68', 'sandbox': '2af83247afa3e645f0c8d324b1564911dc63653d', 'baseimages': {'packages/WidgetRenderXPC/Package.swift': 'dde656aec33c8c181ede379d73b993713aa3d85c'}, 'postimages': {'packages/WidgetRenderXPC/Package.swift': 'e764f7557ac294caa8ee0e7cff51ea866b4839eb'}}
+          patch=base64.b64decode((root/'candidate-patch.b64').read_bytes())
+          assert hashlib.sha256(patch).hexdigest()==pins['patch_sha256']
+          (ev/'candidate.patch').write_bytes(patch)
+          win=sys.platform=='win32'
+          package='packages/WidgetRenderXPC'
+
+          def git(*args):
+              return subprocess.check_output(['git',*args],cwd=app)
+
+          def invoke(args,log,*,swift=False):
+              args=list(args)
+              if swift and not win:
+                  args=['docker','run','--rm','--network','none','--user',f'{os.getuid()}:{os.getgid()}','--env','HOME=/tmp','--volume',f'{root}:{root}','--workdir',str(app),'swift:6.4.4-noble@sha256:bebbd782deedca01bba833c13bc9c59fdedfe021d6ef297d257e2ea316998a64',*args]
+              with (ev/log).open('wb') as f:
+                  proc=subprocess.Popen(args,cwd=app,stdout=subprocess.PIPE,stderr=subprocess.STDOUT)
+                  for chunk in iter(proc.stdout.readline,b''):
+                      f.write(chunk);f.flush();sys.stdout.buffer.write(chunk);sys.stdout.buffer.flush()
+                  return proc.wait()
+
+          def hash_blob(path):
+              b=path.read_bytes();return hashlib.sha1(f'blob {len(b)}\0'.encode()+b).hexdigest()
+
+          def suite(stage,expect_client):
+              desc=ev/(stage+'-describe.json')
+              # Keep stderr apart from the JSON rather than parse compiler diagnostics.
+              args=['swift','package','--manifest-cache','none','--package-path',package,'describe','--type','json']
+              if not win:
+                  args=['docker','run','--rm','--network','none','--user',f'{os.getuid()}:{os.getgid()}','--env','HOME=/tmp','--volume',f'{root}:{root}','--workdir',str(app),'swift:6.4.4-noble@sha256:bebbd782deedca01bba833c13bc9c59fdedfe021d6ef297d257e2ea316998a64',*args]
+              with desc.open('wb') as out,(ev/(stage+'-describe.log')).open('wb') as err:
+                  subprocess.run(args,cwd=app,stdout=out,stderr=err,check=True)
+              graph=json.loads(desc.read_bytes()); products={p['name'] for p in graph['products']}; targets={t['name'] for t in graph['targets']}
+              for t in ('WidgetRenderCore','WidgetRenderContract','WidgetRenderCoreTests'): assert t in targets,(stage,t,targets)
+              assert ('WidgetRenderXPC' in products)==expect_client,(stage,products)
+              assert ('WidgetRenderXPC' in targets)==expect_client,(stage,targets)
+              assert ('WidgetRenderProcessTests' in targets)==expect_client,(stage,targets)
+              assert ('WidgetServiceProbe' in targets)==expect_client,(stage,targets)
+              assert not {'WidgetRenderServer','WidgetRenderXPCTests'} & targets
+              opts=['--manifest-cache','none','--package-path',package,'--scratch-path',str(root/('build-'+stage)),'-c','release']
+              if win: opts+=['-Xswiftc','-gnone']
+              result=invoke(['swift','build',*opts,'--build-tests'],stage+'-build.log',swift=True)
+              assert result==0,(stage,'build',result)
+              xml=ev/(stage+'-tests.xml')
+              result=invoke(['swift','test',*opts,'--skip-build','--parallel','--num-workers','1','--xunit-output',str(xml)],stage+'-tests.log',swift=True)
+              assert xml.is_file(),(stage,'missing xUnit',result)
+              tree=ET.parse(xml); tests=tree.findall('.//testcase')
+              names=[(t.get('classname'),t.get('name')) for t in tests]
+              assert all(not any(t.find(tag) is not None for tag in ('failure','error','skipped')) for t in tests), (stage,'test failure/skip')
+              assert len(names)==len(set(names)),(stage,'duplicate tests')
+              helper=[t for t in names if 'WidgetHelperProcessTests' in (t[0] or '')]
+              expected_helper={'testASnapshotIsAPictureOfTheShownFrame','testThereIsNoWidgetRendererWithoutAWidgetService','testAMissingHelperProgramEndsTheRenderer','testAKilledHelperEndsTheRendererOnce','testAHelperThatExitsWhileOpeningEndsTheRenderer','testAHelperThatDoesNotAnswerIsGivenUp'}
+              actual_helper={name.removesuffix('()') for _,name in helper}
+              assert actual_helper==(expected_helper if expect_client else set()),(stage,helper)
+              assert len(tests)>=(83 if expect_client else 77),(stage,len(tests))
+              assert result==0,(stage,'swift test exit',result)
+              return {'products':sorted(products),'targets':sorted(targets),'cases':names,'helper_cases':helper}
+
+          def check_windows_missing_dependencies():
+              if not win: return []
+              paths=['packages/Loom','third-party/widget-sandbox']
+              verified=[]
+              for rel in paths:
+                  d=app/rel; backup=d.with_name(d.name+'-qualification-backup')
+                  assert d.is_dir() and not backup.exists(),rel
+                  d.rename(backup)
+                  try:
+                      for case in ('absent','empty'):
+                          if case=='empty': d.mkdir()
+                          stem='fallback-'+d.name+'-'+case
+                          out=ev/(stem+'.json')
+                          with out.open('wb') as f,(ev/(stem+'.log')).open('wb') as err:
+                              subprocess.run(['swift','package','--manifest-cache','none','--package-path',package,'dump-package'],cwd=app,stdout=f,stderr=err,check=True)
+                          graph=json.loads(out.read_bytes()); products={p['name'] for p in graph['products']}; targets={t['name'] for t in graph['targets']}
+                          assert 'WidgetRenderCore' in products and 'WidgetRenderCoreTests' in targets,(stem,products,targets)
+                          assert 'WidgetRenderXPC' not in products and not {'WidgetRenderXPC','WidgetRenderProcessTests','WidgetServiceProbe','WidgetRenderServer','WidgetRenderXPCTests'} & targets,(stem,products,targets)
+                          verified.append(stem)
+                  finally:
+                      if d.exists(): d.rmdir()
+                      backup.rename(d)
+              return verified
+
+          assert git('rev-parse','HEAD').decode().strip()==pins['base']
+          assert invoke(['swift','--version'],'swift-version.txt',swift=True)==0
+          # Exact source preimages, independent of Git checkout LF/CRLF mode.
+          for name,sha in pins['baseimages'].items():
+              p=app/name
+              if sha is None: assert not p.exists(),name
+              else:
+                  p.write_bytes(git('show',f'HEAD:{name}'));assert hash_blob(p)==sha,name
+          before=suite('baseline',not win)
+          # Preserve raw LF files for patch application, as above.
+          for name,sha in pins['baseimages'].items():
+              if sha is not None: (app/name).write_bytes(git('show',f'HEAD:{name}'))
+          subprocess.run(['git','apply','--check',str(ev/'candidate.patch')],cwd=app,check=True)
+          subprocess.run(['git','apply',str(ev/'candidate.patch')],cwd=app,check=True)
+          for name,sha in pins['postimages'].items(): assert hash_blob(app/name)==sha,name
+          subprocess.run(['git','diff','--check'],cwd=app,check=True)
+          fallback_cases=check_windows_missing_dependencies()
+          after=suite('candidate',True)
+          assert set(map(tuple,before['cases'])) <= set(map(tuple,after['cases'])),'lost existing tests'
+          result={'base':pins['base'],'patch_sha256':pins['patch_sha256'],'platform':platform.platform(),'baseline':before,'candidate':after,'windows_fallback_cases':fallback_cases}
+          (ev/'result.json').write_text(json.dumps(result,indent=2)); print(json.dumps({'baseline':len(before['cases']),'candidate':len(after['cases']),'helper':len(after['helper_cases'])}))
+
+          PY
+          python widget-qa.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: widget-render-${{ matrix.os }}
+          if-no-files-found: warn
+          path: evidence/
+          retention-days: 7
