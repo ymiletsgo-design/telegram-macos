@@ -1,0 +1,163 @@
+name: Display-only classifier shared native QA
+on:
+  push:
+    branches: [qa/stars-display-hook-3885]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    if: github.repository == 'ymiletsgo-design/telegram-macos' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [InAppSettings, PremiumUI, StarsUI, AppWiring]
+    timeout-minutes: 360
+    env:
+      APP_PACKAGE: ${{ matrix.package }}
+      APP_SHA: bcae342a671dc8aae24d5e6e0506fb719c7a46d2
+      LOOM_SHA: 2f937cd393fc6c60fe5b44897e75e08e717b80ac
+      IOS_SHA: d97259c9d03100d284a1a1fe1da3428795872cfc
+      MTPROTO_SHA: 21baadcd1cf22e088d8310c0d86767efb5abff77
+      WIDGET_SHA: 2af83247afa3e645f0c8d324b1564911dc63653d
+      RUSTUP_TOOLCHAIN: '1.96.1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: TelegramMessenger/telegram-macos
+          ref: bcae342a671dc8aae24d5e6e0506fb719c7a46d2
+          path: app
+          persist-credentials: false
+          submodules: false
+          fetch-depth: 0
+      - name: Install native dependencies
+        run: |
+          set -euo pipefail
+          mkdir evidence
+          { df -h; free -h; nproc; } | tee evidence/machine.log
+          sudo apt-get update
+          sudo apt-get install -y ca-certificates git python3 clang-18 lld-18 llvm-18 cmake ninja-build meson nasm gperf make perl pkg-config libasound2-dev libpulse-dev libpipewire-0.3-dev libglib2.0-dev libgbm-dev libdrm-dev libegl-dev libgl-dev zlib1g-dev libx11-dev libxcomposite-dev libxdamage-dev libxext-dev libxfixes-dev libxrandr-dev libxtst-dev libfontconfig-dev libwayland-dev libx11-xcb-dev libxcb-randr0-dev libxcb-xfixes0-dev libxkbcommon-dev libxkbcommon-x11-dev xvfb
+          rustup toolchain install 1.96.1 --profile minimal
+          curl --fail --silent --show-error --location --compressed https://www.swift.org/keys/all-keys.asc | gpg --batch --import -
+      - uses: swift-actions/setup-swift@364295d9c23900ce04d4e5cc708387921b4e50f9
+        with:
+          swift-version: '6.4.4'
+      - name: Verify genuine public source and exact submodules
+        working-directory: app
+        run: |
+          set -euo pipefail
+          git config --global url.https://github.com/.insteadOf git@github.com:
+          test "$(git rev-parse HEAD)" = "$APP_SHA"
+          test "$(git rev-parse HEAD:packages/Loom)" = "$LOOM_SHA"
+          test "$(git rev-parse HEAD:third-party/widget-sandbox)" = "$WIDGET_SHA"
+          test "$(git rev-parse HEAD:submodules/telegram-ios)" = 32c67f0439d687ab81fb288ec40ca7df5f9d5e8b
+          git submodule update --init -- packages/Loom third-party/widget-sandbox submodules/tg_owt submodules/tgcalls
+          for p in packages/Loom third-party/widget-sandbox submodules/tg_owt submodules/tgcalls; do
+            test "$(git -C "$p" rev-parse HEAD)" = "$(git rev-parse HEAD:"$p")"
+            printf '%s %s\n' "$p" "$(git -C "$p" rev-parse HEAD)" | tee -a ../evidence/pins.log
+          done
+          git clone --filter=blob:none --single-branch --branch loom-macos-pin --no-checkout https://github.com/TelegramMessenger/Telegram-iOS.git submodules/telegram-ios
+          git -C submodules/telegram-ios checkout --detach "$IOS_SHA"
+          test "$(git -C submodules/telegram-ios rev-parse HEAD)" = "$IOS_SHA"
+          git -C submodules/telegram-ios submodule update --init -- third-party/mtproto-engine third-party/td/td
+          for p in third-party/mtproto-engine third-party/td/td; do
+            test "$(git -C submodules/telegram-ios/"$p" rev-parse HEAD)" = "$(git -C submodules/telegram-ios rev-parse HEAD:"$p")"
+            printf '%s %s\n' "$p" "$(git -C submodules/telegram-ios/"$p" rev-parse HEAD)" | tee -a ../evidence/pins.log
+          done
+          test "$(git -C submodules/telegram-ios/third-party/mtproto-engine rev-parse HEAD)" = "$MTPROTO_SHA"
+          { swift --version; rustc -Vv; cargo --version; uname -a; } | tee ../evidence/toolchain.log
+          grep -F 'Swift version 6.4.4' ../evidence/toolchain.log
+          grep -F 'x86_64' ../evidence/toolchain.log
+          printf 'TELEGRAM_ENGINE=%s\n' "$RUNNER_TEMP/engine" >> "$GITHUB_ENV"
+      - name: Stage actual TelegramEngine and native Rust engine
+        working-directory: app
+        run: |
+          set -euo pipefail
+          python3 -B tools/engine/stage.py "$TELEGRAM_ENGINE" 2>&1 | tee ../evidence/stage.log
+          (cd "$TELEGRAM_ENGINE"; cargo build --release --locked --manifest-path native/Cargo.toml) 2>&1 | tee ../evidence/rust.log
+          test -s "$TELEGRAM_ENGINE/native/target/release/libclient_native.a"
+          sha256sum "$TELEGRAM_ENGINE/native/target/release/libclient_native.a" "$TELEGRAM_ENGINE/native/Cargo.lock" | tee ../evidence/engine.sha256
+      - name: Build genuine native calls engine
+        if: matrix.package != 'InAppSettings'
+        working-directory: app
+        run: |
+          set -euo pipefail
+          python3 -B core-xprojects/calls/calls.py core-xprojects/calls/build --arch x64 --jobs 3 2>&1 | tee ../evidence/calls.log
+          lib="$PWD/core-xprojects/calls/build/x64/lib"
+          test -s "$lib/libcall_engine.so"; test -s "$lib/libcall_parts.so"
+          sha256sum "$lib/libcall_engine.so" "$lib/libcall_parts.so" | tee ../evidence/calls.sha256
+          LD_LIBRARY_PATH="$lib:${LD_LIBRARY_PATH:-}" ldd "$lib/libcall_engine.so" | tee ../evidence/calls-ldd.log
+          ! grep -F 'not found' ../evidence/calls-ldd.log
+          printf 'CLIENT_CALLS_LIBRARY=%s\n' "$lib" >> "$GITHUB_ENV"
+          printf 'LD_LIBRARY_PATH=%s\n' "$lib:${LD_LIBRARY_PATH:-}" >> "$GITHUB_ENV"
+      - name: Verify actual native baseline and candidate tests
+        shell: bash
+        run: |
+          cat > qualify.py <<'PYTHON'
+          """Reproducible Linux native test qualification; no full Mac/UI claim."""
+          from pathlib import Path
+          import base64,hashlib,json,os,subprocess
+          import xml.etree.ElementTree as ET
+          ROOT=Path.cwd(); APP=ROOT/'app'; OUT=ROOT/'evidence'
+          PACKAGE=os.environ['APP_PACKAGE']; BASE='bcae342a671dc8aae24d5e6e0506fb719c7a46d2'
+          MANIFEST={'also_verified_unchanged_at': 'a7fce764dfe97dfb53002df7529dba8af469da26', 'base': '8b26eb4a52160174d0f1838841890f29a1455f8b', 'patch_sha256': '18fa0a11c9d7acfdef45371c3098bcca2e0e0ca502dffd1f4d7896ea1753fc39', 'post': {'Telegram-Mac/packages-integration/hooks/StarsHooksInstall.swift': '64d863775d4b35be9f949d579ebd90912eb44fc5', 'packages/AppWiring/Sources/AppWiring/PeerMediaWiring.swift': '9492dfb29f2ba7da6bc482111ae70261dad1c8a3', 'packages/InAppSettings/Sources/InAppSettings/PremiumValue.swift': '8cc504b571a968f533c2fd353fb5b6228b2ed120', 'packages/InAppSettings/Tests/InAppSettingsTests/PremiumValueTests.swift': '96e6b1306a914a8908405aaac318715ad1476b45', 'packages/PremiumUI/Sources/PremiumUI/PremiumBoardingValues.swift': '4100b6b8a6c4a5a19ae1708b824c5b0df5875676', 'packages/StarsUI/Sources/StarsUI/PremiumGiftOrder.swift': '5762af0ec4a553a9f7ac46af97e9f596783fee8a', 'packages/StarsUI/Sources/StarsUI/StarsHooks.swift': '64b1ebe0e98fe9a87306d129f368dba9ac632dd4'}, 'pre': {'Telegram-Mac/packages-integration/hooks/StarsHooksInstall.swift': '741bc800c13fc9f6059014ebb35a95d224658874', 'packages/AppWiring/Sources/AppWiring/PeerMediaWiring.swift': 'c09a96a2f8e42fdd6ca13e8e1f33e6122d1e2863', 'packages/InAppSettings/Sources/InAppSettings/PremiumValue.swift': '9ff61b935c9bfada4b8814dcb622f6e3ac41777e', 'packages/InAppSettings/Tests/InAppSettingsTests/PremiumValueTests.swift': None, 'packages/PremiumUI/Sources/PremiumUI/PremiumBoardingValues.swift': '28cd5babf7c39cee895a4092c2cc2af698e06c6e', 'packages/StarsUI/Sources/StarsUI/PremiumGiftOrder.swift': '9e89d5ab48c94ab526ba6b08e67e046ccd39f49f', 'packages/StarsUI/Sources/StarsUI/StarsHooks.swift': 'f23abecae2ac4ce14383b97387ed720b1d8086db'}}
+          PATCH_SHA=MANIFEST['patch_sha256']
+          SCRATCH=Path(os.environ['RUNNER_TEMP'])/'stars-display-tests'
+          PKG=APP/'packages'/PACKAGE
+          def req(ok,msg):
+              if not ok: raise RuntimeError(msg)
+          def git(*args):return subprocess.check_output(['git',*args],cwd=APP)
+          def blob(x):return hashlib.sha1(f'blob {len(x)}\0'.encode()+x).hexdigest()
+          def run(cmd,label,allowed=(0,)):
+              with (OUT/f'{label}.log').open('wb') as log:
+                  proc=subprocess.run(cmd,cwd=APP,stdout=log,stderr=subprocess.STDOUT,timeout=9000)
+              print(label,proc.returncode,flush=True)
+              req(proc.returncode in allowed,label+' exited '+str(proc.returncode))
+          def tests(label):
+              xml=OUT/f'{label}.xml'
+              run(['xvfb-run','-a','swift','test','-c','release','--package-path',str(PKG),'--scratch-path',str(SCRATCH),'--manifest-cache','none','-j','3','--parallel','--num-workers','1','--disable-swift-testing','--xunit-output',str(xml)],label)
+              cases=ET.parse(xml).findall('.//testcase')
+              names={(c.get('classname'),c.get('name')) for c in cases}
+              req(len(cases)==len(names)>0,label+' missing or duplicate XCTest')
+              req(not any(c.find(k) is not None for c in cases for k in ('failure','error','skipped')),label+' XCTest failures or skips')
+              return names
+          def check_graph():
+              plan=json.loads(subprocess.check_output(['swift','package','--package-path',str(PKG),'--manifest-cache','none','dump-package'],cwd=APP))
+              req(PACKAGE in {x['name'] for x in plan['products']},'actual package target missing')
+              test=PACKAGE+'Tests'
+              req(test in {x['name'] for x in plan['targets']},'actual package test target missing')
+              (OUT/'package-graph.json').write_text(json.dumps(plan,indent=2))
+          def main():
+              req(git('rev-parse','HEAD').decode().strip()==BASE,'wrong app pin')
+              req(os.environ.get('TELEGRAM_ENGINE'),'missing real engine')
+              check_graph()
+              if PACKAGE=='InAppSettings':run(['python3','-B','tools/lint-deps','--ci'],'baseline-lint-deps')
+              before=tests('baseline-tests')
+              for path,expected in MANIFEST['pre'].items():
+                  if expected is None: req(not (APP/path).exists(),'new test file already present')
+                  else: req(blob(git('show','HEAD:'+path))==expected,'wrong source preimage '+path)
+              patch=OUT/'candidate.patch'; patch.write_bytes(base64.b64decode('ZGlmZiAtLWdpdCBhL1RlbGVncmFtLU1hYy9wYWNrYWdlcy1pbnRlZ3JhdGlvbi9ob29rcy9TdGFyc0hvb2tzSW5zdGFsbC5zd2lmdCBiL1RlbGVncmFtLU1hYy9wYWNrYWdlcy1pbnRlZ3JhdGlvbi9ob29rcy9TdGFyc0hvb2tzSW5zdGFsbC5zd2lmdAppbmRleCA3NDFiYzgwLi42NGQ4NjM3IDEwMDY0NAotLS0gYS9UZWxlZ3JhbS1NYWMvcGFja2FnZXMtaW50ZWdyYXRpb24vaG9va3MvU3RhcnNIb29rc0luc3RhbGwuc3dpZnQKKysrIGIvVGVsZWdyYW0tTWFjL3BhY2thZ2VzLWludGVncmF0aW9uL2hvb2tzL1N0YXJzSG9va3NJbnN0YWxsLnN3aWZ0CkBAIC05LDcgKzksNiBAQCBpbXBvcnQgV2FsbGV0VUkKIGltcG9ydCBXYWxsZXRDb250ZXh0CiBpbXBvcnQgVGVsZWdyYW1Db250ZXh0CiBpbXBvcnQgVGVsZWdyYW1UaGVtZQotaW1wb3J0IFByZW1pdW1VSQogaW1wb3J0IFRlbGVncmFtQ29yZUJhY2tlbmQKIAogZnVuYyBpbnN0YWxsU3RhcnNVSUhvb2tzKCkgewpAQCAtMTgsNyArMTcsNiBAQCBmdW5jIGluc3RhbGxTdGFyc1VJSG9va3MoKSB7CiAgICAgICAgIGd1YXJkICNhdmFpbGFibGUobWFjT1MgMTAuMTUsICopIGVsc2UgeyByZXR1cm4gbmlsIH0KICAgICAgICAgcmV0dXJuIFdhbGxldENvbnRleHQudHJhbnNmZXJBZGRyZXNzKGZyb206IGFkZHJlc3MpCiAgICAgfQotICAgIGhvb2tzLnByZW1pdW1WYWx1ZUlzQnVzaW5lc3MgPSB7IHBlcmsgaW4gcGVyay5pc0J1c2luZXNzIH0KICAgICAjaWYgQVBQX1NUT1JFCiAgICAgaG9va3MucmVzdHJpY3RHaWZ0UmVzYWxlVG9TdGFycyA9IHRydWUKICAgICAjZW5kaWYKZGlmZiAtLWdpdCBhL3BhY2thZ2VzL0FwcFdpcmluZy9Tb3VyY2VzL0FwcFdpcmluZy9QZWVyTWVkaWFXaXJpbmcuc3dpZnQgYi9wYWNrYWdlcy9BcHBXaXJpbmcvU291cmNlcy9BcHBXaXJpbmcvUGVlck1lZGlhV2lyaW5nLnN3aWZ0CmluZGV4IGMwOWE5NmEuLjk0OTJkZmIgMTAwNjQ0Ci0tLSBhL3BhY2thZ2VzL0FwcFdpcmluZy9Tb3VyY2VzL0FwcFdpcmluZy9QZWVyTWVkaWFXaXJpbmcuc3dpZnQKKysrIGIvcGFja2FnZXMvQXBwV2lyaW5nL1NvdXJjZXMvQXBwV2lyaW5nL1BlZXJNZWRpYVdpcmluZy5zd2lmdApAQCAtOSw3ICs5LDYgQEAgaW1wb3J0IFBlZXJNZWRpYVBhZ2luZwogaW1wb3J0IFBlZXJNZWRpYVVJCiBpbXBvcnQgUG9sbFJlc3VsdHNVSQogaW1wb3J0IFBvc3Rib3gKLWltcG9ydCBQcmVtaXVtVUkKIGltcG9ydCBTdGFyc1VJCiBpbXBvcnQgU3dpZnRTaWduYWxLaXQKIGltcG9ydCBUZWxlZ3JhbUNvbnRleHQKQEAgLTI2LDkgKzI1LDcgQEAgcHVibGljIGVudW0gQXBwSG9va3MgewogICAgICAgICBQZWVyUGlja2VySG9va3MuaW5zdGFsbChwZWVyUGlja2VySG9va3MoKSkKICAgICAgICAgUG9sbFJlc3VsdHNIb29rcy5pbnN0YWxsKHBvbGxSZXN1bHRzSG9va3MoKSkKICAgICAgICAgVmlkZW9SZWNvcmRlclByZXNlbnRhdGlvbkhvb2tzLnNoYXJlZCA9IHZpZGVvUmVjb3JkZXJQcmVzZW50YXRpb25Ib29rcygpCi0gICAgICAgIHZhciBzdGFycyA9IFN0YXJzSG9va3MoKQotICAgICAgICBzdGFycy5wcmVtaXVtVmFsdWVJc0J1c2luZXNzID0geyAkMC5pc0J1c2luZXNzIH0KLSAgICAgICAgU3RhcnNIb29rcy5pbnN0YWxsKHN0YXJzKQorICAgICAgICBTdGFyc0hvb2tzLmluc3RhbGwoU3RhcnNIb29rcygpKQogICAgICAgICBBcHBBY3Rpb25zLnJlZ2lzdGVyKC5jaGF0SW50ZXJmYWNlTmV3c0ZlZWRFbmFibGVkKSB7IGNvbnRleHQsIF8gaW4gbmV3c0ZlZWRFbmFibGVkKGNvbnRleHQ6IGNvbnRleHQpIH0KICAgICB9CiB9CmRpZmYgLS1naXQgYS9wYWNrYWdlcy9JbkFwcFNldHRpbmdzL1NvdXJjZXMvSW5BcHBTZXR0aW5ncy9QcmVtaXVtVmFsdWUuc3dpZnQgYi9wYWNrYWdlcy9JbkFwcFNldHRpbmdzL1NvdXJjZXMvSW5BcHBTZXR0aW5ncy9QcmVtaXVtVmFsdWUuc3dpZnQKaW5kZXggOWZmNjFiOS4uOGNjNTA0YiAxMDA2NDQKLS0tIGEvcGFja2FnZXMvSW5BcHBTZXR0aW5ncy9Tb3VyY2VzL0luQXBwU2V0dGluZ3MvUHJlbWl1bVZhbHVlLnN3aWZ0CisrKyBiL3BhY2thZ2VzL0luQXBwU2V0dGluZ3MvU291cmNlcy9JbkFwcFNldHRpbmdzL1ByZW1pdW1WYWx1ZS5zd2lmdApAQCAtMzUsNCArMzUsMTIgQEAgcHVibGljIGVudW0gUHJlbWl1bVZhbHVlIDogU3RyaW5nIHsKICAgICBjYXNlIGJ1c2luZXNzX2ludHJvCiAgICAgY2FzZSBidXNpbmVzc19saW5rcwogICAgIGNhc2UgZm9sZGVyX3RhZ3MKKworICAgIHB1YmxpYyB2YXIgaXNCdXNpbmVzczogQm9vbCB7CisgICAgICAgIHN3aXRjaCBzZWxmIHsKKyAgICAgICAgY2FzZSAuYnVzaW5lc3NfbG9jYXRpb24sIC5idXNpbmVzc19ob3VycywgLnF1aWNrX3JlcGxpZXMsIC5ncmVldGluZ19tZXNzYWdlLAorICAgICAgICAgICAgIC5hd2F5X21lc3NhZ2UsIC5idXNpbmVzc19ib3RzLCAuYnVzaW5lc3NfaW50cm8sIC5idXNpbmVzc19saW5rczogcmV0dXJuIHRydWUKKyAgICAgICAgZGVmYXVsdDogcmV0dXJuIGZhbHNlCisgICAgICAgIH0KKyAgICB9CiB9CmRpZmYgLS1naXQgYS9wYWNrYWdlcy9JbkFwcFNldHRpbmdzL1Rlc3RzL0luQXBwU2V0dGluZ3NUZXN0cy9QcmVtaXVtVmFsdWVUZXN0cy5zd2lmdCBiL3BhY2thZ2VzL0luQXBwU2V0dGluZ3MvVGVzdHMvSW5BcHBTZXR0aW5nc1Rlc3RzL1ByZW1pdW1WYWx1ZVRlc3RzLnN3aWZ0Cm5ldyBmaWxlIG1vZGUgMTAwNjQ0CmluZGV4IDAwMDAwMDAuLjk2ZTZiMTMKLS0tIC9kZXYvbnVsbAorKysgYi9wYWNrYWdlcy9JbkFwcFNldHRpbmdzL1Rlc3RzL0luQXBwU2V0dGluZ3NUZXN0cy9QcmVtaXVtVmFsdWVUZXN0cy5zd2lmdApAQCAtMCwwICsxLDI3IEBACitpbXBvcnQgSW5BcHBTZXR0aW5ncworaW1wb3J0IFhDVGVzdAorCitmaW5hbCBjbGFzcyBQcmVtaXVtVmFsdWVUZXN0czogWENUZXN0Q2FzZSB7CisgICAgZnVuYyB0ZXN0QnVzaW5lc3NQZXJrRGlzcGxheUNsYXNzaWZpY2F0aW9uKCkgeworICAgICAgICBsZXQgYnVzaW5lc3M6IFtQcmVtaXVtVmFsdWVdID0gWworICAgICAgICAgICAgLmJ1c2luZXNzX2xvY2F0aW9uLCAuYnVzaW5lc3NfaG91cnMsIC5xdWlja19yZXBsaWVzLCAuZ3JlZXRpbmdfbWVzc2FnZSwKKyAgICAgICAgICAgIC5hd2F5X21lc3NhZ2UsIC5idXNpbmVzc19ib3RzLCAuYnVzaW5lc3NfaW50cm8sIC5idXNpbmVzc19saW5rcywKKyAgICAgICAgXQorICAgICAgICBsZXQgcmVndWxhcjogW1ByZW1pdW1WYWx1ZV0gPSBbCisgICAgICAgICAgICAuZG91YmxlX2xpbWl0cywgLm1vcmVfdXBsb2FkLCAuZmFzdGVyX2Rvd25sb2FkLCAudm9pY2VfdG9fdGV4dCwKKyAgICAgICAgICAgIC5ub19hZHMsIC5pbmZpbml0ZV9yZWFjdGlvbnMsIC5lbW9qaV9zdGF0dXMsIC5wcmVtaXVtX3N0aWNrZXJzLAorICAgICAgICAgICAgLmFuaW1hdGVkX2Vtb2ppLCAuYWR2YW5jZWRfY2hhdF9tYW5hZ2VtZW50LCAucHJvZmlsZV9iYWRnZSwKKyAgICAgICAgICAgIC5hbmltYXRlZF91c2VycGljcywgLnRyYW5zbGF0aW9ucywgLnN0b3JpZXMsIC53YWxscGFwZXJzLAorICAgICAgICAgICAgLnBlZXJfY29sb3JzLCAuc2F2ZWRfdGFncywgLmxhc3Rfc2VlbiwgLm1lc3NhZ2VfcHJpdmFjeSwgLnBtX25vZm9yd2FyZHMsCisgICAgICAgICAgICAudG9kbywgLmFpX2NvbXBvc2UsIC5yaWNoX2Zvcm1hdHRpbmcsIC5idXNpbmVzcywgLmZvbGRlcl90YWdzLAorICAgICAgICBdCisgICAgICAgIGZvciBwZXJrIGluIGJ1c2luZXNzIHsKKyAgICAgICAgICAgIFhDVEFzc2VydFRydWUocGVyay5pc0J1c2luZXNzLCBwZXJrLnJhd1ZhbHVlKQorICAgICAgICB9CisgICAgICAgIGZvciBwZXJrIGluIHJlZ3VsYXIgeworICAgICAgICAgICAgWENUQXNzZXJ0RmFsc2UocGVyay5pc0J1c2luZXNzLCBwZXJrLnJhd1ZhbHVlKQorICAgICAgICB9CisgICAgICAgIFhDVEFzc2VydEVxdWFsKGJ1c2luZXNzLmNvdW50ICsgcmVndWxhci5jb3VudCwgMzMpCisgICAgICAgIFhDVEFzc2VydEVxdWFsKFNldCgoYnVzaW5lc3MgKyByZWd1bGFyKS5tYXAgeyAkMC5yYXdWYWx1ZSB9KS5jb3VudCwgMzMpCisgICAgfQorfQpkaWZmIC0tZ2l0IGEvcGFja2FnZXMvUHJlbWl1bVVJL1NvdXJjZXMvUHJlbWl1bVVJL1ByZW1pdW1Cb2FyZGluZ1ZhbHVlcy5zd2lmdCBiL3BhY2thZ2VzL1ByZW1pdW1VSS9Tb3VyY2VzL1ByZW1pdW1VSS9QcmVtaXVtQm9hcmRpbmdWYWx1ZXMuc3dpZnQKaW5kZXggMjhjZDViYS4uNDEwMGI2YiAxMDA2NDQKLS0tIGEvcGFja2FnZXMvUHJlbWl1bVVJL1NvdXJjZXMvUHJlbWl1bVVJL1ByZW1pdW1Cb2FyZGluZ1ZhbHVlcy5zd2lmdAorKysgYi9wYWNrYWdlcy9QcmVtaXVtVUkvU291cmNlcy9QcmVtaXVtVUkvUHJlbWl1bUJvYXJkaW5nVmFsdWVzLnN3aWZ0CkBAIC0xLDUgKzEsNCBAQAogaW1wb3J0IEZvdW5kYXRpb24KLWltcG9ydCBJbkFwcFNldHRpbmdzCiBpbXBvcnQgSW5wdXREYXRhVUkKIGltcG9ydCBQbGF0Zm9ybVNlcnZpY2VzCiBpbXBvcnQgUG9zdGJveApAQCAtNywxNiArNiw2IEBAIGltcG9ydCBUZWxlZ3JhbUNvcmUKIGltcG9ydCBMb29tQ29yZQogaW1wb3J0IExvb21VSQogCi1leHRlbnNpb24gUHJlbWl1bVZhbHVlIHsKLSAgICBwdWJsaWMgdmFyIGlzQnVzaW5lc3M6IEJvb2wgewotICAgICAgICBzd2l0Y2ggc2VsZiB7Ci0gICAgICAgIGNhc2UgLmJ1c2luZXNzX2xvY2F0aW9uLCAuYnVzaW5lc3NfaG91cnMsIC5xdWlja19yZXBsaWVzLCAuZ3JlZXRpbmdfbWVzc2FnZSwKLSAgICAgICAgICAgICAuYXdheV9tZXNzYWdlLCAuYnVzaW5lc3NfYm90cywgLmJ1c2luZXNzX2ludHJvLCAuYnVzaW5lc3NfbGlua3M6IHJldHVybiB0cnVlCi0gICAgICAgIGRlZmF1bHQ6IHJldHVybiBmYWxzZQotICAgICAgICB9Ci0gICAgfQotfQotCiBwdWJsaWMgZW51bSBQcmVtaXVtQm9hcmRpbmdFbnRyeVRhZyB7CiAgICAgY2FzZSB0b2dnbGVBZHMKIH0KZGlmZiAtLWdpdCBhL3BhY2thZ2VzL1N0YXJzVUkvU291cmNlcy9TdGFyc1VJL1ByZW1pdW1HaWZ0T3JkZXIuc3dpZnQgYi9wYWNrYWdlcy9TdGFyc1VJL1NvdXJjZXMvU3RhcnNVSS9QcmVtaXVtR2lmdE9yZGVyLnN3aWZ0CmluZGV4IDllODlkNWEuLjU3NjJhZjAgMTAwNjQ0Ci0tLSBhL3BhY2thZ2VzL1N0YXJzVUkvU291cmNlcy9TdGFyc1VJL1ByZW1pdW1HaWZ0T3JkZXIuc3dpZnQKKysrIGIvcGFja2FnZXMvU3RhcnNVSS9Tb3VyY2VzL1N0YXJzVUkvUHJlbWl1bUdpZnRPcmRlci5zd2lmdApAQCAtNzMsNyArNzMsNyBAQCBwdWJsaWMgZmluYWwgY2xhc3MgUHJlbWl1bUdpZnRPcmRlcjogTG9vbVNjcmVlbkxpYnJhcnkgewogICAgICAgICAgICAgICAgICAgICAic3RvcmVNb250aGx5QW1vdW50IjogbW9udGhseS5tYXAgeyAuaW50KEludCgkMC5wcmljZUN1cnJlbmN5QW5kQW1vdW50LmFtb3VudCkpIH0gPz8gLm51bGwsCiAgICAgICAgICAgICAgICAgICAgICJib29zdHNQZXJHaWZ0IjogLmludChJbnQoYm9vc3RzKSksCiAgICAgICAgICAgICAgICAgICAgICJwZXJrcyI6IC5saXN0KHNlbGYuY29udGV4dC5wcmVtaXVtT3JkZXIucHJlbWl1bVZhbHVlcy5tYXAgewotICAgICAgICAgICAgICAgICAgICAgICAgWyJpZCI6IC5zdHJpbmcoJDAucmF3VmFsdWUpLCAiYnVzaW5lc3MiOiAuYm9vbChTdGFyc0hvb2tzLnNoYXJlZC5wcmVtaXVtVmFsdWVJc0J1c2luZXNzKCQwKSldCisgICAgICAgICAgICAgICAgICAgICAgICBbImlkIjogLnN0cmluZygkMC5yYXdWYWx1ZSksICJidXNpbmVzcyI6IC5ib29sKCQwLmlzQnVzaW5lc3MpXQogICAgICAgICAgICAgICAgICAgICB9KSwKICAgICAgICAgICAgICAgICAgICAgImxpbWl0cyI6IFsiY2hhbm5lbHMiOiAuaW50KGxpbWl0cy5jaGFubmVsc19saW1pdF9wcmVtaXVtKSwgImZvbGRlcnMiOiAuaW50KGxpbWl0cy5kaWFsb2dfZmlsdGVyc19saW1pdF9wcmVtaXVtKSwKICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAicGlucyI6IC5pbnQobGltaXRzLmRpYWxvZ19waW5uZWRfbGltaXRfcHJlbWl1bSksICJwdWJsaWNMaW5rcyI6IC5pbnQobGltaXRzLmNoYW5uZWxzX3B1YmxpY19saW1pdF9wcmVtaXVtKSwKQEAgLTEzNSw3ICsxMzUsNyBAQCBwdWJsaWMgZmluYWwgY2xhc3MgUHJlbWl1bUdpZnRPcmRlcjogTG9vbVNjcmVlbkxpYnJhcnkgewogICAgICAgICBsZXQgcHJlZml4ID0gInByZW1pdW06cGVyazoiCiAgICAgICAgIGd1YXJkIGxldCBwcm9tbywgZWxlbWVudC5zdHlsZS5pbWFnZS5oYXNQcmVmaXgocHJlZml4KSwKICAgICAgICAgICAgICAgbGV0IHBlcmsgPSBQcmVtaXVtVmFsdWUocmF3VmFsdWU6IFN0cmluZyhlbGVtZW50LnN0eWxlLmltYWdlLmRyb3BGaXJzdChwcmVmaXguY291bnQpKSksCi0gICAgICAgICAgICAgICFTdGFyc0hvb2tzLnNoYXJlZC5wcmVtaXVtVmFsdWVJc0J1c2luZXNzKHBlcmspLCBwZXJrID09IC5idXNpbmVzcyB8fCBjb250ZXh0LnByZW1pdW1PcmRlci5wcmVtaXVtVmFsdWVzLmNvbnRhaW5zKHBlcmspLAorICAgICAgICAgICAgICAhcGVyay5pc0J1c2luZXNzLCBwZXJrID09IC5idXNpbmVzcyB8fCBjb250ZXh0LnByZW1pdW1PcmRlci5wcmVtaXVtVmFsdWVzLmNvbnRhaW5zKHBlcmspLAogICAgICAgICAgICAgICBsZXQgY2hpbGQgPSBMb29tU2NyZWVucy5jb250cm9sbGVyKCJwcmVtaXVtLmZlYXR1cmVzIiwgY29udGV4dDogY29udGV4dCwgc3RhdGU6IFsiZmVhdHVyZSI6IC5zdHJpbmcocGVyay5yYXdWYWx1ZSldLCBuYXRpdmU6IFsiY29uZmlndXJhdGlvbiI6IHByb21vLCAic2l6ZSI6IGVsZW1lbnQuZnJhbWUuc2l6ZSwgImJhY2siOiB7IFt3ZWFrIHNlbGZdIGluIHNlbGY/Lm9uQmFjaz8oKSB9IGFzICgpIC0+IFZvaWRdKSBhcz8gTG9vbVNjcmVlbkNvbnRyb2xsZXIgZWxzZSB7IHJldHVybiBuaWwgfQogICAgICAgICByZXRpcmUoKQogICAgICAgICBmZWF0dXJlID0gY2hpbGQKZGlmZiAtLWdpdCBhL3BhY2thZ2VzL1N0YXJzVUkvU291cmNlcy9TdGFyc1VJL1N0YXJzSG9va3Muc3dpZnQgYi9wYWNrYWdlcy9TdGFyc1VJL1NvdXJjZXMvU3RhcnNVSS9TdGFyc0hvb2tzLnN3aWZ0CmluZGV4IGYyM2FiZWMuLjY0YjFlYmUgMTAwNjQ0Ci0tLSBhL3BhY2thZ2VzL1N0YXJzVUkvU291cmNlcy9TdGFyc1VJL1N0YXJzSG9va3Muc3dpZnQKKysrIGIvcGFja2FnZXMvU3RhcnNVSS9Tb3VyY2VzL1N0YXJzVUkvU3RhcnNIb29rcy5zd2lmdApAQCAtOCw3ICs4LDYgQEAgaW1wb3J0IFRlbGVncmFtQ29yZQogaW1wb3J0IFN3aWZ0U2lnbmFsS2l0CiBpbXBvcnQgVGVsZWdyYW1Db250ZXh0CiBpbXBvcnQgVGVsZWdyYW1VdGlscwotaW1wb3J0IEluQXBwU2V0dGluZ3MKIGltcG9ydCBDaGF0TW9kZVR5cGVzCiBpbXBvcnQgTG9vbVVJCiAKQEAgLTQ3LDcgKzQ2LDYgQEAgcHVibGljIGV4dGVuc2lvbiBBcHBBY3Rpb24gd2hlcmUgSW5wdXQgPT0gKFBsYXRmb3JtV2luZG93LCBTdGFyR2lmdC5VbmlxdWVHaWZ0KSwKIAogcHVibGljIHN0cnVjdCBTdGFyc0hvb2tzIHsKICAgICBwdWJsaWMgdmFyIG9uY2hhaW5HaWZ0VHJhbnNmZXJBZGRyZXNzOiAoKFN0cmluZykgLT4gU3RyaW5nPyk/Ci0gICAgcHVibGljIHZhciBwcmVtaXVtVmFsdWVJc0J1c2luZXNzOiAoUHJlbWl1bVZhbHVlKSAtPiBCb29sID0geyBfIGluIGZhbHNlIH0KICAgICBwdWJsaWMgdmFyIHJlc3RyaWN0R2lmdFJlc2FsZVRvU3RhcnMgPSBmYWxzZQogCiAgICAgcHVibGljIGZ1bmMgYWxsb3dzR2lmdFJlc2FsZUxpc3RpbmcoXyBnaWZ0OiBTdGFyR2lmdC5VbmlxdWVHaWZ0KSAtPiBCb29sIHsK',validate=True)); req(hashlib.sha256(patch.read_bytes()).hexdigest()==PATCH_SHA,'patch mismatch')
+              git('apply','--check',str(patch)); git('apply','--index',str(patch))
+              req(set(git('diff','--cached','--name-only').decode().splitlines())==set(MANIFEST['post']),'unexpected changed file')
+              for path,digest in MANIFEST['post'].items():req(blob(git('show',':'+path))==digest and blob((APP/path).read_bytes())==digest,'wrong postimage '+path)
+              if PACKAGE=='InAppSettings':run(['python3','-B','tools/lint-deps','--ci'],'candidate-lint-deps')
+              after=tests('candidate-tests')
+              req(before<=after,'lost baseline test')
+              if PACKAGE=='InAppSettings':
+                  new={(c,n) for c,n in after-before}
+                  req(len(new)==1 and any(c.split('.')[-1]=='PremiumValueTests' and n=='testBusinessPerkDisplayClassification' for c,n in new),'expected exhaustive new classifier test')
+              elif PACKAGE=='PremiumUI':
+                  req(any(n=='testBusinessPerks' for c,n in before) and after==before,'existing Premium parity test missing')
+              else: req(after==before,'unexpected test inventory change')
+              (OUT/'verified-tests.json').write_text(json.dumps({'base':BASE,'patch_sha256':PATCH_SHA,'package':PACKAGE,'baseline':sorted(before),'candidate':sorted(after),'existing_preserved':True,'new_cases':len(after-before)},indent=2))
+              print(PACKAGE,len(before),len(after),'actual native XCTest, no skipped/failures')
+          if __name__=='__main__':main()
+          PYTHON
+          python3 qualify.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: stars-display-hook-${{ matrix.package }}
+          path: evidence
+          if-no-files-found: warn
