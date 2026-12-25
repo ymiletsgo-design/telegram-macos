@@ -1,4 +1,4 @@
-name: Statistics zoom request native document QA
+name: Statistics zoom request native document QA (official English resource)
 on:
   push:
     branches: [qa/stats-zoom-request-3289]
@@ -73,6 +73,66 @@ jobs:
           "$bin" --help > "$GITHUB_WORKSPACE/evidence/desktop-help.log" 2>&1 || true
           grep -F -- '--test' "$GITHUB_WORKSPACE/evidence/desktop-help.log"
           printf 'LOOM_TEST_BIN=%s\n' "$bin" >> "$GITHUB_ENV"
+      - name: Archive the exact native desktop for a future retry
+        working-directory: loom/Devkit/desktop
+        shell: bash
+        run: |
+          set -euo pipefail
+          bundle="$GITHUB_WORKSPACE/desktop-bundle"
+          mkdir "$bundle"
+          archive="LoomDesktop-${LOOM_SHA}-linux-x64-capture.tar.gz"
+          tar -C dist -czf "$bundle/$archive" LoomDesktop
+          (cd "$bundle" && sha256sum "$archive" > archive.sha256)
+          (cd dist/LoomDesktop && sha256sum LoomDesktop libloom_gpui.so) > "$bundle/binary.sha256"
+          cp "$GITHUB_WORKSPACE/evidence/pins.txt" "$GITHUB_WORKSPACE/evidence/toolchain.txt" "$bundle/"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: loom-desktop-c8683cc9-linux-x64-capture
+          path: desktop-bundle
+          retention-days: 7
+          if-no-files-found: error
+      - name: Stage the actual pinned English strings for document discovery
+        shell: bash
+        run: |
+          set -euo pipefail
+          resource=Telegram-Mac/en.lproj/Localizable.strings
+          dir=packages/StatisticsUI/Sources/StatisticsUI/Loom
+          expected=784e539282d1dfab639047ec48907a4c059502cb
+          test "$(git -C app rev-parse HEAD:$resource)" = "$expected"
+          test "$(git -C app hash-object "$resource")" = "$expected"
+          target="$PWD/app/$dir/Localizable.strings"
+          test ! -e "$target"
+          test ! -L "$target"
+          python3 - "$PWD/app/$resource" "$target" <<'PYTHON' | tee evidence/localization.log
+          import codecs, hashlib, pathlib, sys
+          source, target = map(pathlib.Path, sys.argv[1:])
+          raw = source.read_bytes()
+          # The pinned production file is UTF-16LE with BOM. Preserve every character.
+          if raw.startswith(codecs.BOM_UTF16_LE):
+              bom, encoding = codecs.BOM_UTF16_LE, "utf-16-le"
+          elif raw.startswith(codecs.BOM_UTF16_BE):
+              bom, encoding = codecs.BOM_UTF16_BE, "utf-16-be"
+          elif raw.startswith(codecs.BOM_UTF8):
+              bom, encoding = codecs.BOM_UTF8, "utf-8"
+          else:
+              bom, encoding = b"", "utf-8"
+          text = raw[len(bom):].decode(encoding, errors="strict")
+          assert bom + text.encode(encoding, errors="strict") == raw
+          target.write_bytes(text.encode("utf-8", errors="strict"))
+          converted = target.read_bytes()
+          assert converted.decode("utf-8", errors="strict") == text
+          assert '"ChannelStats.Overview.Followers" = "Followers";' in text
+          assert '"ChannelStats.Overview.EnabledNotifications" = "Enabled Notifications";' in text
+          screen = target.parent / "channel.statistics.loom"
+          assert screen.is_file()
+          bases = (screen.parent, *list(screen.parents)[1:4])
+          found = next((p for b in bases for p in (b / "Localizable.strings", b / "assets/Localizable.strings") if p.is_file()), None)
+          assert found == target
+          print(f"source {source}: {encoding}, {len(raw)} bytes, SHA256 {hashlib.sha256(raw).hexdigest()}")
+          print(f"discovered {target}: UTF-8, {len(converted)} bytes, SHA256 {hashlib.sha256(converted).hexdigest()}")
+          PYTHON
+          git -C app diff --exit-code
+          git -C app status --short --untracked-files=all -- "$dir/Localizable.strings" | tee evidence/localization-status.txt
       - name: Native baseline all nine existing document tests
         shell: bash
         run: |
