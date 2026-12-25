@@ -1,0 +1,208 @@
+name: Statistics shared chart section native QA R6 (Linux)
+on:
+  push:
+    branches: [qa/statistics-chart-section-3885-r6]
+    paths: [.github/workflows/statistics-chart-section-3885-r6.yml]
+permissions:
+  contents: read
+jobs:
+  linux-package:
+    if: github.repository == 'ymiletsgo-design/telegram-macos' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    env:
+      QA_MODE: linux
+      LOOM_PORTABLE: '1'
+      APP_SHA: 636b1ad84df399847fba81b99765989599e78203
+      LOOM_SHA: 905d747540d8f0f0550330a4242be35c839dbdd6
+      IOS_SHA: d97259c9d03100d284a1a1fe1da3428795872cfc
+      MTPROTO_SHA: 21baadcd1cf22e088d8310c0d86767efb5abff77
+      WIDGET_SHA: 2af83247afa3e645f0c8d324b1564911dc63653d
+      RUSTUP_TOOLCHAIN: '1.96.1'
+      PATCH_MANIFEST: '{"base":"636b1ad84df399847fba81b99765989599e78203","pre":{"packages/StatisticsUI/Sources/StatisticsUI/Loom/channel.statistics.loom":"170caa27076050de8f19e78798edc03e90d428e8","packages/StatisticsUI/Sources/StatisticsUI/Loom/channel.statistics.test.loom":"1ddf1847f9f5d1c1fb7fe313dea6bf85b8efb1fd","packages/StatisticsUI/Sources/StatisticsUI/Loom/statistics.groups.loom":"206e768ab61ef12b1982b20a1b35a45386f517e7","packages/StatisticsUI/Sources/StatisticsUI/Loom/statistics.groups.test.loom":"387cc5fb06d8307f5417e9189c98353701798c48","packages/StatisticsUI/Sources/StatisticsUI/Loom/statistics.overview.loom":"5512bfe1421a374deb4467e8872c2f9da2089877"},"post":{"packages/StatisticsUI/Sources/StatisticsUI/Loom/channel.statistics.loom":"997a43687c459d1fc9ca2dcf8e4795566a4d6f1d","packages/StatisticsUI/Sources/StatisticsUI/Loom/channel.statistics.test.loom":"e5debb26a9bcee40ec4f78deb5a9b9c740fd56de","packages/StatisticsUI/Sources/StatisticsUI/Loom/statistics.groups.loom":"3c95aa0f3a8497d21fd9cdb7dcd1308ae304a4f6","packages/StatisticsUI/Sources/StatisticsUI/Loom/statistics.groups.test.loom":"16045844b5c31934b9ebc7050dbd86a8b03c05be","packages/StatisticsUI/Sources/StatisticsUI/Loom/statistics.overview.loom":"66ba19591e794412c376240ba1ae890dca5e1817"},"patch_sha256":"b853a3fd52bb2ecf61743f160471df3bec1e76774c327dbf47ea57799ddece62"}'
+      CANDIDATE_PATCH: 'ZGlmZiAtLWdpdCBhL3BhY2thZ2VzL1N0YXRpc3RpY3NVSS9Tb3VyY2VzL1N0YXRpc3RpY3NVSS9Mb29tL2NoYW5uZWwuc3RhdGlzdGljcy5sb29tIGIvcGFja2FnZXMvU3RhdGlzdGljc1VJL1NvdXJjZXMvU3RhdGlzdGljc1VJL0xvb20vY2hhbm5lbC5zdGF0aXN0aWNzLmxvb20KaW5kZXggMTcwY2FhMjcwNzYwNTBkZThmMTllNzg3OThlZGMwM2U5MGQ0MjhlOC4uOTk3YTQzNjg3YzQ1OWQxZmM5Y2EyZGNmOGU0Nzk1NTY2YTRkNmYxZCAxMDA2NDQKLS0tIGEvcGFja2FnZXMvU3RhdGlzdGljc1VJL1NvdXJjZXMvU3RhdGlzdGljc1VJL0xvb20vY2hhbm5lbC5zdGF0aXN0aWNzLmxvb20KKysrIGIvcGFja2FnZXMvU3RhdGlzdGljc1VJL1NvdXJjZXMvU3RhdGlzdGljc1VJL0xvb20vY2hhbm5lbC5zdGF0aXN0aWNzLmxvb20KQEAgLTgwLDE2ICs4MCw2IEBAIG9uIHN0YXRzQ2hhcnRab29tKHNvdXJjZSwgeCkgewogfQogb24gc3RhdHNDaGFydFpvb21PdXQoaWQpIHsgY2hhcnREZXRhaWxzW2lkXSA9IG5pbCB9CiAKLWNvbXBvbmVudCBDaGFydFNlY3Rpb24oZ3JhcGgsIGNoYXJ0KSB7Ci0gICAgU2VjdGlvbkdhcCgpCi0gICAgSGVhZGVyKHRleHQ6IGwxMG4oZ3JhcGgudGl0bGVLZXkpKQotICAgIGlmIGdyYXBoLmlkID09ICJncm93dGhHcmFwaCIgewotICAgICAgICBHcm93dGhDaGFydChjaGFydDogY2hhcnQsIGRldGFpbDogY2hhcnREZXRhaWxzW2dyYXBoLmlkXSkuaWQoZ3JhcGguaWQpCi0gICAgfSBlbHNlIHsKLSAgICAgICAgU3RhdHNDaGFydChjaGFydDogY2hhcnQsIGRldGFpbDogY2hhcnREZXRhaWxzW2dyYXBoLmlkXSkuaWQoZ3JhcGguaWQpCi0gICAgfQotfQotCiBjb21wb25lbnQgUG9zdFRodW1ibmFpbChwb3N0KSB7CiAgICAgUG9zdFRodW1iKGltYWdlOiBwb3N0LmltYWdlLCBzdG9yeTogcG9zdC5zdG9yeSwgbGl2ZTogcG9zdC5saXZlKS5tYXJnaW4odHJhaWxpbmc6IHBvc3Quc3RvcnkgPyAxNCA6IDEwKQogfQpAQCAtMTQwLDcgKzEzMCw3IEBAIEZpbGxTY3JlZW4oYm90dG9tOiAwKSB7CiAgICAgICAgICAgICAgICAgSGVhZGVyKHRleHQ6IGwxMG4oIkNoYW5uZWxTdGF0cy5PdmVydmlldyIpKQogICAgICAgICAgICAgICAgIFN0YXRpc3RpY3NPdmVydmlldyhvdmVydmlldzogY2hhbm5lbE92ZXJ2aWV3KGRhdGEpLCB0aXRsZXM6IG1ldHJpY1RpdGxlcygpKS5pZCgib3ZlcnZpZXciKQogICAgICAgICAgICAgICAgIGZvciBncmFwaCBpbiBjaGFubmVsR3JhcGhzKGRhdGEuY2hhcnRzLCBkYXRhLmxvYWRpbmcpIGtleSBncmFwaC5pZCB7Ci0gICAgICAgICAgICAgICAgICAgIENoYXJ0U2VjdGlvbihncmFwaDogZ3JhcGgsIGNoYXJ0OiBkYXRhLmNoYXJ0c1tncmFwaC5pZF0pCisgICAgICAgICAgICAgICAgICAgIENoYXJ0U2VjdGlvbihncmFwaDogZ3JhcGgsIGNoYXJ0OiBkYXRhLmNoYXJ0c1tncmFwaC5pZF0sIGRldGFpbDogY2hhcnREZXRhaWxzW2dyYXBoLmlkXSkKICAgICAgICAgICAgICAgICB9CiAgICAgICAgICAgICAgICAgaWYgIWRhdGEubG9hZGluZyB7CiAgICAgICAgICAgICAgICAgICAgIFNlY3Rpb25HYXAoKQpkaWZmIC0tZ2l0IGEvcGFja2FnZXMvU3RhdGlzdGljc1VJL1NvdXJjZXMvU3RhdGlzdGljc1VJL0xvb20vY2hhbm5lbC5zdGF0aXN0aWNzLnRlc3QubG9vbSBiL3BhY2thZ2VzL1N0YXRpc3RpY3NVSS9Tb3VyY2VzL1N0YXRpc3RpY3NVSS9Mb29tL2NoYW5uZWwuc3RhdGlzdGljcy50ZXN0Lmxvb20KaW5kZXggMWRkZjE4NDdmOWY1ZDFjMWZiN2ZlMzEzZGVhNmJmODViOGVmYjFmZC4uZTVkZWJiMjZhOWJjZWU0MGVjNGY3OGRlYjVhOWI5Yzc0MGZkNTZkZSAxMDA2NDQKLS0tIGEvcGFja2FnZXMvU3RhdGlzdGljc1VJL1NvdXJjZXMvU3RhdGlzdGljc1VJL0xvb20vY2hhbm5lbC5zdGF0aXN0aWNzLnRlc3QubG9vbQorKysgYi9wYWNrYWdlcy9TdGF0aXN0aWNzVUkvU291cmNlcy9TdGF0aXN0aWNzVUkvTG9vbS9jaGFubmVsLnN0YXRpc3RpY3MudGVzdC5sb29tCkBAIC0xNDQsNiArMTQ0LDggQEAgdGVzdCAiYSBsYXRlIHpvb20gcmVwbHkgY2Fubm90IHJlcGxhY2UgdGhlIGxhc3QgZGF5IHNlbGVjdGVkIG9uIHRoZSBzYW1lIGNoYXJ0IgogICAgIGhhbmRsZSgic3RhdHNDaGFydFpvb20iLCBhcmdzOiBbImNoYXJ0OmludGVyYWN0aW9uc0dyYXBoIzMiLCAxNzk1MjYyNDAwXSkKICAgICBhZHZhbmNlKDI1KQogICAgIGV4cGVjdChzdGF0ZSgiY2hhcnREZXRhaWxzIikuaW50ZXJhY3Rpb25zR3JhcGguZGF0YS54WzBdID09IDE3OTUyNjI0MDApCisgICAgZXhwZWN0KGVsZW1lbnQoImludGVyYWN0aW9uc0dyYXBoIikuZXhpc3RzKQorICAgIGV4cGVjdChlbGVtZW50KCJjaGFydDppbnRlcmFjdGlvbnNHcmFwaCMzIikuZXhpc3RzKQogICAgIGFkdmFuY2UoNzUpCiAgICAgZXhwZWN0KHN0YXRlKCJjaGFydERldGFpbHMiKS5pbnRlcmFjdGlvbnNHcmFwaC5kYXRhLnhbMF0gPT0gMTc5NTI2MjQwMCkKIH0KQEAgLTE3MiwzICsxNzQsMTkgQEAgdGVzdCAicmV0dXJuaW5nIHRvIHRoZSBzYW1lIGRheSBhY2NlcHRzIG9ubHkgdGhlIGxhdGVzdCB6b29tIHJlcXVlc3QiIHsKICAgICBleHBlY3Qoc3RhdGUoImNoYXJ0RGV0YWlscyIpLmludGVyYWN0aW9uc0dyYXBoLmRhdGEueFswXSA9PSAxNzk1MTc2MDAwKQogICAgIGV4cGVjdChzdGF0ZSgiY2hhcnREZXRhaWxzIikuaW50ZXJhY3Rpb25zR3JhcGguZGF0YS5zZXJpZXNbMF0udmFsdWVzID09IFszMCwgMzFdKQogfQorCit0ZXN0ICJjaGFydCBzZWN0aW9ucyBwcmVzZXJ2ZSBncm93dGggYW5kIHJlZ3VsYXIgY2hhcnQgSURzIGFuZCBleGNsdXNpb25zIiB7CisgICAgc2V0KGRhdGE6IFsKKyAgICAgICAgInJlYWR5IjogdHJ1ZSwgImxvYWRpbmciOiBmYWxzZSwgIm92ZXJ2aWV3IjogWzpdLCAicG9zdHMiOiBbXSwKKyAgICAgICAgImNoYXJ0cyI6IFsKKyAgICAgICAgICAgICJncm93dGhHcmFwaCI6IFsiaWQiOiAiZ3Jvd3RoR3JhcGgiLCAic3RhdGUiOiAic2tlbGV0b24iLCAic2VyaWVzQ291bnQiOiAxLCAic291cmNlIjogImNoYXJ0Omdyb3d0aEdyYXBoIzEiXSwKKyAgICAgICAgICAgICJmb2xsb3dlcnNHcmFwaCI6IFsiaWQiOiAiZm9sbG93ZXJzR3JhcGgiLCAic3RhdGUiOiAic2tlbGV0b24iLCAic2VyaWVzQ291bnQiOiAyLCAic291cmNlIjogImNoYXJ0OmZvbGxvd2Vyc0dyYXBoIzIiXSwKKyAgICAgICAgICAgICJtdXRlR3JhcGgiOiBbImlkIjogIm11dGVHcmFwaCIsICJzdGF0ZSI6ICJlbXB0eSIsICJzb3VyY2UiOiAiY2hhcnQ6bXV0ZUdyYXBoIzMiXQorICAgICAgICBdCisgICAgXSkKKyAgICBleHBlY3QoZWxlbWVudCgiZ3Jvd3RoR3JhcGgiKS5leGlzdHMpCisgICAgZXhwZWN0KGVsZW1lbnQoImNoYXJ0Omdyb3d0aEdyYXBoIzEiKS5leGlzdHMpCisgICAgZXhwZWN0KGVsZW1lbnQoImZvbGxvd2Vyc0dyYXBoIikuZXhpc3RzKQorICAgIGV4cGVjdChlbGVtZW50KCJjaGFydDpmb2xsb3dlcnNHcmFwaCMyIikuZXhpc3RzKQorICAgIGV4cGVjdCghZWxlbWVudCgibXV0ZUdyYXBoIikuZXhpc3RzKQorfQpkaWZmIC0tZ2l0IGEvcGFja2FnZXMvU3RhdGlzdGljc1VJL1NvdXJjZXMvU3RhdGlzdGljc1VJL0xvb20vc3RhdGlzdGljcy5ncm91cHMubG9vbSBiL3BhY2thZ2VzL1N0YXRpc3RpY3NVSS9Tb3VyY2VzL1N0YXRpc3RpY3NVSS9Mb29tL3N0YXRpc3RpY3MuZ3JvdXBzLmxvb20KaW5kZXggMjA2ZTc2OGFiNjFlZjEyYjE5ODJiMjBhMWIzNWE0NTM4NmY1MTdlNy4uM2M5NWFhMGYzYTg0OTdkMjFmZDljZGI3ZGNkMTMwOGFlMzA0YTRmNiAxMDA2NDQKLS0tIGEvcGFja2FnZXMvU3RhdGlzdGljc1VJL1NvdXJjZXMvU3RhdGlzdGljc1VJL0xvb20vc3RhdGlzdGljcy5ncm91cHMubG9vbQorKysgYi9wYWNrYWdlcy9TdGF0aXN0aWNzVUkvU291cmNlcy9TdGF0aXN0aWNzVUkvTG9vbS9zdGF0aXN0aWNzLmdyb3Vwcy5sb29tCkBAIC05MywxNiArOTMsNiBAQCBjb21wb25lbnQgRGF0ZWRIZWFkZXIodGV4dCwgZGF0ZXMpIHsKICAgICB9LnBhZGRpbmcobGVhZGluZzogaGVhZGVySW5zZXQsIHRvcDogNCwgYm90dG9tOiA3LCB0cmFpbGluZzogMzQpCiB9CiAKLWNvbXBvbmVudCBDaGFydFNlY3Rpb24oZ3JhcGgsIGNoYXJ0KSB7Ci0gICAgU2VjdGlvbkdhcCgpCi0gICAgSGVhZGVyKHRleHQ6IGwxMG4oZ3JhcGgudGl0bGVLZXkpKQotICAgIGlmIGdyYXBoLmlkID09ICJncm93dGhHcmFwaCIgewotICAgICAgICBHcm93dGhDaGFydChjaGFydDogY2hhcnQpLmlkKGdyYXBoLmlkKQotICAgIH0gZWxzZSB7Ci0gICAgICAgIFN0YXRzQ2hhcnQoY2hhcnQ6IGNoYXJ0KS5pZChncmFwaC5pZCkKLSAgICB9Ci19Ci0KIGxldCByYW5raW5nUm93SGVpZ2h0ID0gNTYKIAogY29tcG9uZW50IFJhbmtlZFBlZXIoaWQsIG1lbWJlciwgcGVlcikgewpkaWZmIC0tZ2l0IGEvcGFja2FnZXMvU3RhdGlzdGljc1VJL1NvdXJjZXMvU3RhdGlzdGljc1VJL0xvb20vc3RhdGlzdGljcy5ncm91cHMudGVzdC5sb29tIGIvcGFja2FnZXMvU3RhdGlzdGljc1VJL1NvdXJjZXMvU3RhdGlzdGljc1VJL0xvb20vc3RhdGlzdGljcy5ncm91cHMudGVzdC5sb29tCmluZGV4IDM4N2NjNWZiMDZkODMwN2Y1NDE3ZTkxODljOTgzNTM3MDE3OThjNDguLjE2MDQ1ODQ0YjVjMzE5MzRiOWViYzcwNTBkYmQ4NmE4YjAzYzA1YmUgMTAwNjQ0Ci0tLSBhL3BhY2thZ2VzL1N0YXRpc3RpY3NVSS9Tb3VyY2VzL1N0YXRpc3RpY3NVSS9Mb29tL3N0YXRpc3RpY3MuZ3JvdXBzLnRlc3QubG9vbQorKysgYi9wYWNrYWdlcy9TdGF0aXN0aWNzVUkvU291cmNlcy9TdGF0aXN0aWNzVUkvTG9vbS9zdGF0aXN0aWNzLmdyb3Vwcy50ZXN0Lmxvb20KQEAgLTkzLDMgKzkzLDIwIEBAIHRlc3QgInRoZSBvdmVydmlldyBjb21wYXJlcyB0aGUgdGhlbWUgaW5rcyBpdHNlbGYiIHsKICAgICBleHBlY3Qob3ZlcnZpZXdJbmtzKFtbMCwgMCwgMCwgMV0sIFswLCAxLCAwLCAxXSwgWzEsIDAsIDAsIDFdXSkgPT0gWyJ0ZXh0TWF0Y2hlc0dyZWVuIjogZmFsc2UsICJ0ZXh0TWF0Y2hlc1JlZCI6IGZhbHNlLCAicmVkTWF0Y2hlc0dyZWVuIjogZmFsc2VdKQogICAgIGV4cGVjdChvdmVydmlld0lua3MoW1swLCAxLCAwLCAxXSwgWzAsIDEsIDAsIDFdLCBbMCwgMSwgMCwgMV1dKSA9PSBbInRleHRNYXRjaGVzR3JlZW4iOiB0cnVlLCAidGV4dE1hdGNoZXNSZWQiOiB0cnVlLCAicmVkTWF0Y2hlc0dyZWVuIjogdHJ1ZV0pCiB9CisKK3Rlc3QgImdyb3VwIGNoYXJ0IHNlY3Rpb25zIHByZXNlcnZlIGdyb3d0aCBhbmQgcmVndWxhciBjaGFydCBJRHMgYW5kIGV4Y2x1c2lvbnMiIHsKKyAgICBzZXQoZGF0YTogWworICAgICAgICAiZGF0ZXMiOiBbInN0YXJ0IjogIk5vdiAxIiwgImVuZCI6ICJOb3YgMzAiXSwgIm92ZXJ2aWV3IjogWzpdLAorICAgICAgICAicG9zdGVycyI6IFtdLCAiYWRtaW5zIjogW10sICJpbnZpdGVycyI6IFtdLAorICAgICAgICAiY2hhcnRzIjogWworICAgICAgICAgICAgImdyb3d0aEdyYXBoIjogWyJpZCI6ICJncm93dGhHcmFwaCIsICJzdGF0ZSI6ICJza2VsZXRvbiIsICJzZXJpZXNDb3VudCI6IDEsICJzb3VyY2UiOiAiY2hhcnQ6Z3Jvd3RoR3JhcGgjMSJdLAorICAgICAgICAgICAgIm1lbWJlcnNHcmFwaCI6IFsiaWQiOiAibWVtYmVyc0dyYXBoIiwgInN0YXRlIjogInNrZWxldG9uIiwgInNlcmllc0NvdW50IjogMiwgInNvdXJjZSI6ICJjaGFydDptZW1iZXJzR3JhcGgjMiJdLAorICAgICAgICAgICAgIm5ld01lbWJlcnNCeVNvdXJjZUdyYXBoIjogWyJpZCI6ICJuZXdNZW1iZXJzQnlTb3VyY2VHcmFwaCIsICJzdGF0ZSI6ICJlbXB0eSIsICJzb3VyY2UiOiAiY2hhcnQ6bmV3TWVtYmVyc0J5U291cmNlR3JhcGgjMyJdCisgICAgICAgIF0KKyAgICBdKQorICAgIGV4cGVjdChlbGVtZW50KCJncm93dGhHcmFwaCIpLmV4aXN0cykKKyAgICBleHBlY3QoZWxlbWVudCgiY2hhcnQ6Z3Jvd3RoR3JhcGgjMSIpLmV4aXN0cykKKyAgICBleHBlY3QoZWxlbWVudCgibWVtYmVyc0dyYXBoIikuZXhpc3RzKQorICAgIGV4cGVjdChlbGVtZW50KCJjaGFydDptZW1iZXJzR3JhcGgjMiIpLmV4aXN0cykKKyAgICBleHBlY3QoIWVsZW1lbnQoIm5ld01lbWJlcnNCeVNvdXJjZUdyYXBoIikuZXhpc3RzKQorfQpkaWZmIC0tZ2l0IGEvcGFja2FnZXMvU3RhdGlzdGljc1VJL1NvdXJjZXMvU3RhdGlzdGljc1VJL0xvb20vc3RhdGlzdGljcy5vdmVydmlldy5sb29tIGIvcGFja2FnZXMvU3RhdGlzdGljc1VJL1NvdXJjZXMvU3RhdGlzdGljc1VJL0xvb20vc3RhdGlzdGljcy5vdmVydmlldy5sb29tCmluZGV4IDU1MTJiZmUxNDIxYTM3NGRlYjQ0NjdlODg3MmMyZjlkYTIwODk4NzcuLjY2YmExOTU5MWU3OTQ0MTJjMzc2MjQwYmExYWU4OTBkY2E1ZTE4MTcgMTAwNjQ0Ci0tLSBhL3BhY2thZ2VzL1N0YXRpc3RpY3NVSS9Tb3VyY2VzL1N0YXRpc3RpY3NVSS9Mb29tL3N0YXRpc3RpY3Mub3ZlcnZpZXcubG9vbQorKysgYi9wYWNrYWdlcy9TdGF0aXN0aWNzVUkvU291cmNlcy9TdGF0aXN0aWNzVUkvTG9vbS9zdGF0aXN0aWNzLm92ZXJ2aWV3Lmxvb20KQEAgLTEzMiwzICsxMzIsMTMgQEAgY29tcG9uZW50IEdyb3d0aENoYXJ0KGNoYXJ0LCBkZXRhaWwgPSBuaWwpIHsKICAgICAgICAgfS5wYWRkaW5nKGg6IHJvd0luc2V0LCB2OiAxMikKICAgICB9CiB9CisKK2NvbXBvbmVudCBDaGFydFNlY3Rpb24oZ3JhcGgsIGNoYXJ0LCBkZXRhaWwgPSBuaWwpIHsKKyAgICBTZWN0aW9uR2FwKCkKKyAgICBIZWFkZXIodGV4dDogbDEwbihncmFwaC50aXRsZUtleSkpCisgICAgaWYgZ3JhcGguaWQgPT0gImdyb3d0aEdyYXBoIiB7CisgICAgICAgIEdyb3d0aENoYXJ0KGNoYXJ0OiBjaGFydCwgZGV0YWlsOiBkZXRhaWwpLmlkKGdyYXBoLmlkKQorICAgIH0gZWxzZSB7CisgICAgICAgIFN0YXRzQ2hhcnQoY2hhcnQ6IGNoYXJ0LCBkZXRhaWw6IGRldGFpbCkuaWQoZ3JhcGguaWQpCisgICAgfQorfQo='
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: TelegramMessenger/telegram-macos
+          ref: 636b1ad84df399847fba81b99765989599e78203
+          path: app
+          persist-credentials: false
+          submodules: false
+          fetch-depth: 0
+      - name: Install native dependencies
+        run: |
+          set -euo pipefail
+          mkdir evidence
+          { df -h; free -h; nproc; } | tee evidence/machine.log
+          sudo apt-get update
+          sudo apt-get install -y ca-certificates git python3 clang-18 lld-18 llvm-18 cmake ninja-build meson nasm gperf make perl pkg-config libasound2-dev libpulse-dev libpipewire-0.3-dev libglib2.0-dev libgbm-dev libdrm-dev libegl-dev libgl-dev zlib1g-dev libx11-dev libxcomposite-dev libxdamage-dev libxext-dev libxfixes-dev libxrandr-dev libxtst-dev libfontconfig-dev libwayland-dev libx11-xcb-dev libxcb-randr0-dev libxcb-xfixes0-dev libxkbcommon-dev libxkbcommon-x11-dev xvfb
+          rustup toolchain install 1.96.1 --profile minimal
+          curl --fail --silent --show-error --location --compressed https://www.swift.org/keys/all-keys.asc | gpg --batch --import -
+      - uses: swift-actions/setup-swift@364295d9c23900ce04d4e5cc708387921b4e50f9
+        with:
+          swift-version: '6.4.4'
+      - name: Verify genuine public source and exact submodules
+        working-directory: app
+        run: |
+          set -euo pipefail
+          git config --global url.https://github.com/.insteadOf git@github.com:
+          test "$(git rev-parse HEAD)" = "$APP_SHA"
+          test "$(git rev-parse HEAD:packages/Loom)" = "$LOOM_SHA"
+          test "$(git rev-parse HEAD:packages/ApiCredentials/Sources/ApiCredentials/Config.swift)" = ef11aaa616ea31e5963839627eadd336dde7c4d0
+          test "$(git hash-object packages/ApiCredentials/Sources/ApiCredentials/Config.swift)" = ef11aaa616ea31e5963839627eadd336dde7c4d0
+          printf '%s %s\n' ownFolder-source ef11aaa616ea31e5963839627eadd336dde7c4d0 | tee -a ../evidence/pins.log
+          test "$(git rev-parse HEAD:third-party/widget-sandbox)" = "$WIDGET_SHA"
+          test "$(git rev-parse HEAD:submodules/telegram-ios)" = 32c67f0439d687ab81fb288ec40ca7df5f9d5e8b
+          test "$(git rev-parse HEAD:submodules/tg_owt)" = cb21243c395c3dc28642c19fb7e8d8fd6f01acae
+          test "$(git rev-parse HEAD:submodules/tgcalls)" = 15d8b7405754b39d4165f87ed31a3039f1e770a7
+          test "$(git rev-parse HEAD:tools/agent-harness)" = f780baafd3a8a3a650ea7763d68de0058f640b03
+          test "$(git rev-parse HEAD:third-party/twidget)" = 0896b25387ca1a273e45a3ac86fa6c38ec2c1fc0
+          git submodule update --init -- packages/Loom third-party/widget-sandbox submodules/tg_owt submodules/tgcalls tools/agent-harness
+          for p in packages/Loom third-party/widget-sandbox submodules/tg_owt submodules/tgcalls tools/agent-harness; do
+            test "$(git -C "$p" rev-parse HEAD)" = "$(git rev-parse HEAD:"$p")"
+            printf '%s %s\n' "$p" "$(git -C "$p" rev-parse HEAD)" | tee -a ../evidence/pins.log
+          done
+          git clone --filter=blob:none --single-branch --branch loom-macos-pin --no-checkout https://github.com/TelegramMessenger/Telegram-iOS.git submodules/telegram-ios
+          git -C submodules/telegram-ios checkout --detach "$IOS_SHA"
+          test "$(git -C submodules/telegram-ios rev-parse HEAD)" = "$IOS_SHA"
+          git -C submodules/telegram-ios submodule update --init -- third-party/mtproto-engine third-party/td/td
+          for p in third-party/mtproto-engine third-party/td/td; do
+            test "$(git -C submodules/telegram-ios/"$p" rev-parse HEAD)" = "$(git -C submodules/telegram-ios rev-parse HEAD:"$p")"
+            printf '%s %s\n' "$p" "$(git -C submodules/telegram-ios/"$p" rev-parse HEAD)" | tee -a ../evidence/pins.log
+          done
+          test "$(git -C submodules/telegram-ios/third-party/mtproto-engine rev-parse HEAD)" = "$MTPROTO_SHA"
+          test "$(git -C submodules/telegram-ios/third-party/td/td rev-parse HEAD)" = e894536b2f46caad93f997448d2daff9431b19dd
+          { swift --version; rustc -Vv; cargo --version; uname -a; } | tee ../evidence/toolchain.log
+          grep -F 'Swift version 6.4.4' ../evidence/toolchain.log
+          grep -F 'x86_64' ../evidence/toolchain.log
+          printf 'TELEGRAM_ENGINE=%s\n' "$RUNNER_TEMP/engine" >> "$GITHUB_ENV"
+      - name: Stage actual TelegramEngine and native Rust engine
+        working-directory: app
+        run: |
+          set -euo pipefail
+          python3 -B tools/engine/stage.py "$TELEGRAM_ENGINE" 2>&1 | tee ../evidence/stage.log
+          (cd "$TELEGRAM_ENGINE"; cargo build --release --locked --manifest-path native/Cargo.toml) 2>&1 | tee ../evidence/rust.log
+          test -s "$TELEGRAM_ENGINE/native/target/release/libclient_native.a"
+          sha256sum "$TELEGRAM_ENGINE/native/target/release/libclient_native.a" "$TELEGRAM_ENGINE/native/Cargo.lock" | tee ../evidence/engine.sha256
+      - name: Build genuine native calls engine
+        working-directory: app
+        run: |
+          set -euo pipefail
+          python3 -B core-xprojects/calls/calls.py core-xprojects/calls/build --arch x64 --jobs 3 2>&1 | tee ../evidence/calls.log
+          lib="$PWD/core-xprojects/calls/build/x64/lib"
+          test -s "$lib/libcall_engine.so"; test -s "$lib/libcall_parts.so"
+          sha256sum "$lib/libcall_engine.so" "$lib/libcall_parts.so" | tee ../evidence/calls.sha256
+          LD_LIBRARY_PATH="$lib:${LD_LIBRARY_PATH:-}" ldd "$lib/libcall_engine.so" | tee ../evidence/calls-ldd.log
+          ! grep -F 'not found' ../evidence/calls-ldd.log
+          printf 'CLIENT_CALLS_LIBRARY=%s\n' "$lib" >> "$GITHUB_ENV"
+          printf 'LD_LIBRARY_PATH=%s\n' "$lib:${LD_LIBRARY_PATH:-}" >> "$GITHUB_ENV"
+      - name: Run exact native A/B qualification
+        shell: bash
+        run: |
+          cat > qualify.py <<'PYTHON'
+          """Run exact source A/B qualification against checked-in pinned app sources."""
+          from pathlib import Path
+          import base64, hashlib, json, os, subprocess, sys, xml.etree.ElementTree as ET
+          ROOT=Path.cwd(); APP=ROOT/'app'; OUT=ROOT/'evidence'; OUT.mkdir(exist_ok=True)
+          MODE=os.environ['QA_MODE']; MANIFEST=json.loads(os.environ['PATCH_MANIFEST']); PATCH=base64.b64decode(os.environ['CANDIDATE_PATCH'],validate=True); BASE=MANIFEST['base']
+          LINUX_EXPECTED=[['StatisticsChartsTests.StatisticsChartColumnsTests', 'testFractionalValuesOfAParsedGraphAreDrawn'], ['StatisticsChartsTests.StatisticsChartColumnsTests', 'testHourlyAxisEndsAt23AndStepUsesMillisecondsAfterThat'], ['StatisticsChartsTests.StatisticsChartColumnsTests', 'testIncompleteSeriesAndInvalidValuesFailAsAUnit'], ['StatisticsChartsTests.StatisticsChartColumnsTests', 'testNamedColorsTakePriorityOverFallbacksAndHexDropsAlpha'], ['StatisticsChartsTests.StatisticsChartColumnsTests', 'testSeriesFollowTheColumnsAndKeepTheirLoomRecordShape'], ['StatisticsChartsTests.StatisticsLoomChartsTests', 'testALoadedGraphBecomesAChartThatKeepsItsSource'], ['StatisticsChartsTests.StatisticsLoomChartsTests', 'testGraphsWithoutDataSayWhy'], ['StatisticsChartsTests.StatisticsLoomChartsTests', 'testOnlyStepChartsZoomIntoDetails'], ['StatisticsUITests.MonetizationLoomScreensTests', 'testMonetizationAppActionsRegisterByTypedKey']]
+          LINUX_TEST_BLOBS={'packages/StatisticsUI/Tests/StatisticsChartsTests/StatisticsChartColumnsTests.swift': '9d77e03c2cd0d9f9260774fa072128c7e94f882d', 'packages/StatisticsUI/Tests/StatisticsChartsTests/StatisticsLoomChartsTests.swift': '8b1f5660ccaa44fb80f2fc2639678d33a844676f', 'packages/StatisticsUI/Tests/StatisticsUITests/MonetizationUI/MonetizationLoomScreensTests.swift': '3eba66c87600870ced1dfc7701deae37f685cdbc'}
+          MAC_EXPECTED={'channel.statistics': ['overview tiles match base Swift StatsValue and StatsPercentValue fixtures', 'loading shows four overview skeleton tiles', 'overview tiles format raw current and previous values without preformatted strings', 'statsChart fixtures 1', 'statsChart fixtures 2', 'recent posts are listed newest first by the document', 'posts open their statistics by id and zoom keeps only details of the current chart', 'a late zoom reply cannot replace the last day selected on the same chart', 'zooming out keeps an earlier reply from reopening the chart', 'returning to the same day accepts only the latest zoom request', 'chart sections preserve growth and regular chart IDs and exclusions'], 'statistics.groups': ['overview tiles keep growth, decline, unchanged and hidden metrics', 'negative messages stay visible and a zero previous value drops the percentage', 'loading shows four overview skeleton tiles', 'compactOverviewNumber fixtures 1', 'formatPeriodDate fixtures 1', 'the overview compares the theme inks itself', 'group chart sections preserve growth and regular chart IDs and exclusions']}
+          MOCK_BLOBS={'channel.statistics.mock.json': '0617025e051638b243e90a3e670e82ef98c9de73', 'statistics.groups.mock.json': 'f3265ab649c1b97499188b344ac6d6e82a104407'}
+          def require(c,m):
+           if not c: raise RuntimeError(m)
+          def g(*args):return subprocess.check_output(['git',*args],cwd=APP)
+          def blob(b):return hashlib.sha1(f'blob {len(b)}\0'.encode()+b).hexdigest()
+          def run(cmd,name):
+           with (OUT/(name+'.log')).open('wb') as f: p=subprocess.run(cmd,cwd=APP,stdout=f,stderr=subprocess.STDOUT,timeout=9000)
+           print(name,p.returncode,flush=True); require(p.returncode==0,name+' failed')
+          def run_capture(cmd,name,ext):
+           with (OUT/(name+'.'+ext)).open('wb') as f,(OUT/(name+'.stderr')).open('wb') as err: p=subprocess.run(cmd,cwd=APP,stdout=f,stderr=err,timeout=9000)
+           print(name,p.returncode,flush=True); require(p.returncode==0,name+' failed')
+           return OUT/(name+'.'+ext)
+          def apply():
+           p=OUT/'candidate.patch';p.write_bytes(PATCH)
+           g('apply','--check',str(p));g('apply','--index',str(p));require(set(g('diff','--cached','--name-only').decode().splitlines())==set(MANIFEST['post']),'extra paths')
+           for k,v in MANIFEST['post'].items():require(blob(g('show',':'+k))==v and blob((APP/k).read_bytes())==v,k+' wrong postimage')
+          def tests(phase):
+           pkg=APP/'packages/StatisticsUI'; xml=OUT/(phase+'-tests.xml')
+           run(['xvfb-run','-a','swift','test','-c','release','--package-path',str(pkg),'--scratch-path',str(Path(os.environ['RUNNER_TEMP'])/'statistics-tests'),'--manifest-cache','none','-j','3','--parallel','--num-workers','1','--disable-swift-testing','--xunit-output',str(xml)],phase+'-tests')
+           cases=list(ET.parse(xml).iter('testcase')); names={(c.get('classname'),c.get('name')) for c in cases};require(len(cases)==len(names)==len(LINUX_EXPECTED)==9,'missing/duplicate XCTest');require(not any(c.find(k) is not None for c in cases for k in ('failure','error','skipped')),'failed/skipped XCTest');require(names=={tuple(x) for x in LINUX_EXPECTED},'wrong exact native XCTest inventory');return names
+          def mac_test(phase):
+           for screen,expected in MAC_EXPECTED.items():
+            count=len(expected)
+            f=run_capture(['tools/loom/loom','test',screen,'--json'],phase+'-'+screen+'-tests','json'); obj=json.loads(f.read_text()); print(screen, json.dumps(obj)[:1000],flush=True)
+            require(obj['ok'] and obj['passed']==count and obj['failed']==0 and len(obj['tests'])==count, 'fixture count/failure '+screen)
+            require({x['name'] for x in obj['tests']}==set(expected),'wrong exact native fixture inventory '+screen)
+
+          def tree_fields(value):
+           if isinstance(value,list):return [tree_fields(v) for v in value]
+           if isinstance(value,dict):return {k:tree_fields(v) for k,v in value.items() if k in ('id','kind','type','text','frame','bounds','children','elements','title','value','label','role','visible','hidden','depth','width','height','x','y')}
+           return value
+          def ids(value):
+           if isinstance(value,list):return set().union(*(ids(v) for v in value))
+           if isinstance(value,dict):return ({value['id']} if isinstance(value.get('id'),str) else set())|set().union(*(ids(v) for v in value.values()))
+           return set()
+          def mac_shots(phase):
+           for screen,scenario in [('channel.statistics','chartSectionDisplay'),('channel.statistics','chartSectionDetails'),('statistics.groups','chartSectionDisplay')]:
+            stem=phase+'-'+screen+'-'+scenario
+            raw=run_capture(['tools/loom/loom','tree',screen,'--scenario',scenario,'--tokens','100000','--json'],stem+'-tree','json');tree=json.loads(raw.read_text());require(tree['ok'] and tree['elements'],'empty/failed tree');regular='followersGraph' if screen=='channel.statistics' else 'membersGraph';empty='muteGraph' if screen=='channel.statistics' else 'newMembersBySourceGraph'; found=ids(tree['elements']);require({'growthGraph',regular,'chart:growthGraph#1','chart:'+regular+'#2'}<=found and empty not in found,'wrong chart tree IDs '+stem+str(found)); normalized=tree_fields(tree['elements']); (OUT/(stem+'-tree-normalized.json')).write_text(json.dumps(normalized,sort_keys=True));
+            if phase=='candidate':require(normalized==json.loads((OUT/(stem.replace('candidate-','baseline-',1)+'-tree-normalized.json')).read_text()),'tree parity differs '+stem)
+            for dark in [False,True]:
+             f=OUT/(stem+('-dark' if dark else '-light')+'.png'); cmd=['tools/loom/loom','shot',screen,'--scenario',scenario]+(['--dark'] if dark else [])+[str(f)]
+             run(cmd, f.stem); require(f.is_file() and f.stat().st_size>1000,'missing image')
+          def main():
+           require(g('rev-parse','HEAD').decode().strip()==BASE,'wrong app pin');require(hashlib.sha256(PATCH).hexdigest()==MANIFEST['patch_sha256'],'wrong patch')
+           for k,v in MANIFEST['pre'].items():require(blob(g('show','HEAD:'+k))==v and blob((APP/k).read_bytes())==v,k+' wrong preimage')
+           if MODE=='linux':
+            require(bool(os.getenv('TELEGRAM_ENGINE')),'engine absent'); pkg=APP/'packages/StatisticsUI'
+            test_files=set(g('ls-tree','-r','--name-only','HEAD','packages/StatisticsUI/Tests').decode().splitlines());require(test_files==set(LINUX_TEST_BLOBS),'source test inventory changed')
+            for p,want in LINUX_TEST_BLOBS.items():require(blob(g('show','HEAD:'+p))==want and blob((APP/p).read_bytes())==want,'test source changed '+p)
+            plan=json.loads(subprocess.check_output(['swift','package','--package-path',str(pkg),'--manifest-cache','none','dump-package'],cwd=APP));require('StatisticsUI' in {x['name'] for x in plan['products']},'UI product missing');require({'StatisticsUITests','StatisticsChartsTests'}<={x['name'] for x in plan['targets']},'missing actual test targets');(OUT/'package-graph.json').write_text(json.dumps(plan,indent=2))
+            run(['python3','-B','tools/lint-deps','--ci'],'baseline-lint'); before=tests('baseline');apply();run(['python3','-B','tools/lint-deps','--ci'],'candidate-lint');after=tests('candidate');require(before==after,'XCTest inventory changed');(OUT/'verified-tests.json').write_text(json.dumps({'base':BASE,'patch_sha256':MANIFEST['patch_sha256'],'baseline':sorted(before),'candidate':sorted(after)},indent=2)); print('real XCTest',len(before),len(after),flush=True)
+           else:
+            # Run the same new test assertions on stock source before applying the production patch.
+            p=OUT/'candidate.patch';p.write_bytes(PATCH);g('apply','--check',str(p));g('apply','--include=*.test.loom',str(p))
+            for k,v in MANIFEST['post'].items():
+             if k.endswith('.test.loom'):require(blob((APP/k).read_bytes())==v,'wrong baseline test fixture')
+            mock_paths=[APP/'packages/StatisticsUI/Sources/StatisticsUI/Loom'/f'{name}.mock.json' for name in ['channel.statistics','statistics.groups']]; original={p:p.read_bytes() for p in mock_paths}
+            for p,b in original.items():require(blob(b)==MOCK_BLOBS[p.name],'wrong stock fixture '+p.name)
+            def install():
+             for p in mock_paths:
+              raw=base64.b64decode(os.environ['MOCK_'+p.name.removesuffix('.mock.json').replace('.','_').upper()],validate=True)
+              stock=json.loads(original[p]); visual=json.loads(raw)
+              expected_new={'chartSectionDisplay','chartSectionDetails'} if p.name=='channel.statistics.mock.json' else {'chartSectionDisplay'}
+              require(set(visual['scenarios'])==set(stock['scenarios'])|expected_new,'unexpected mock scenario inventory '+p.name)
+              require(all(visual['scenarios'][k]==v for k,v in stock['scenarios'].items()),'stock scenarios differ '+p.name)
+              require({k:v for k,v in visual.items() if k not in ('scenarios','width','height')}=={k:v for k,v in stock.items() if k not in ('scenarios','width','height')},'stock mock state/libraries differ '+p.name)
+              require((visual['width'],visual['height'])==(480,1300),'wrong visual mock size '+p.name)
+              if p.name=='statistics.groups.mock.json':
+               scenario=visual['scenarios']['chartSectionDisplay']; data=scenario['state']['data']
+               require(scenario['libraries']['stats.group']['value']==data,'group reactive fixture differs from scenario state')
+               require(set(data['charts'])=={'growthGraph','membersGraph','newMembersBySourceGraph'},'group visual fixture lost charts')
+              p.write_bytes(raw)
+            def restore():
+             for p,b in original.items():p.write_bytes(b)
+            mac_test('baseline')
+            try:
+             install();mac_shots('baseline')
+            finally:restore()
+            g('restore','--worktree',*[k for k in MANIFEST['pre'] if k.endswith('.test.loom')]);apply();mac_test('candidate')
+            try:
+             install();mac_shots('candidate')
+            finally:restore()
+            from PIL import Image,ImageChops
+            pairs=[]
+            for file in sorted(OUT.glob('baseline-*.png')):
+             other=OUT/file.name.replace('baseline-','candidate-',1);a=Image.open(file).convert('RGBA');b=Image.open(other).convert('RGBA');require(a.size==b.size==(960,2600),'dimension mismatch');require(any(lo!=hi for lo,hi in a.convert('RGB').getextrema()),'blank image');require(a.tobytes()==b.tobytes(),'pixel mismatch '+file.name);pairs.append({'name':file.name,'size':a.size,'rgba_sha256':hashlib.sha256(a.tobytes()).hexdigest()})
+            require(len(pairs)==6,'missing capture pairs'); require({p.name.replace('baseline-','candidate-',1) for p in OUT.glob('baseline-*.png')}=={p.name for p in OUT.glob('candidate-*.png')},'extra/missing candidate captures'); (OUT/'pixel-parity.json').write_text(json.dumps(pairs,indent=2));print('six exact RGBA pairs',flush=True)
+          main()
+          PYTHON
+          python3 qualify.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: statistics-linux-package-r6
+          path: evidence
+          if-no-files-found: warn
