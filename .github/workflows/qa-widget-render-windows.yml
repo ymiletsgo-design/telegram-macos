@@ -92,7 +92,7 @@ jobs:
               assert ('WidgetRenderProcessTests' in targets)==expect_client,(stage,targets)
               assert ('WidgetServiceProbe' in targets)==expect_client,(stage,targets)
               assert not {'WidgetRenderServer','WidgetRenderXPCTests'} & targets
-              opts=['--manifest-cache','none','--package-path',package,'--scratch-path',str(root/('build-'+stage)),'-c','release']
+              opts=['--manifest-cache','none','--package-path',package,'--scratch-path',str(root/('build-'+stage)),'-c','release','-Xswiftc','-enable-testing']
               if win: opts+=['-Xswiftc','-gnone']
               result=invoke(['swift','build',*opts,'--build-tests'],stage+'-build.log',swift=True)
               assert result==0,(stage,'build',result)
