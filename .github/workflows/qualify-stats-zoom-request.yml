@@ -10,20 +10,20 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
-      APP_SHA: 43492c49c1153c2fb463ed39f5d27575d5b995a7
-      LOOM_SHA: c8683cc932569fc94c31a28aedd119992290dd78
+      APP_SHA: 9bc356843468b6e2731c682002d0403fc5684525
+      LOOM_SHA: 2f937cd393fc6c60fe5b44897e75e08e717b80ac
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: TelegramMessenger/telegram-macos
-          ref: 43492c49c1153c2fb463ed39f5d27575d5b995a7
+          ref: 9bc356843468b6e2731c682002d0403fc5684525
           path: app
           persist-credentials: false
           submodules: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: TelegramMessenger/Loom
-          ref: c8683cc932569fc94c31a28aedd119992290dd78
+          ref: 2f937cd393fc6c60fe5b44897e75e08e717b80ac
           path: loom
           persist-credentials: false
       - name: Verify exact sources and materialize reviewed patches
@@ -87,7 +87,7 @@ jobs:
           cp "$GITHUB_WORKSPACE/evidence/pins.txt" "$GITHUB_WORKSPACE/evidence/toolchain.txt" "$bundle/"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: loom-desktop-c8683cc9-linux-x64-capture
+          name: loom-desktop-2f937cd3-linux-x64-capture
           path: desktop-bundle
           retention-days: 7
           if-no-files-found: error
@@ -97,7 +97,7 @@ jobs:
           set -euo pipefail
           resource=Telegram-Mac/en.lproj/Localizable.strings
           dir=packages/StatisticsUI/Sources/StatisticsUI/Loom
-          expected=784e539282d1dfab639047ec48907a4c059502cb
+          expected=c7e6e8e04d20c3204cd977bd1a5484d186026109
           test "$(git -C app rev-parse HEAD:$resource)" = "$expected"
           test "$(git -C app hash-object "$resource")" = "$expected"
           target="$PWD/app/$dir/Localizable.strings"
