@@ -1,0 +1,91 @@
+name: GPUI thumbnail collision baseline
+on:
+  push:
+    branches: [qa/gpui-thumbnail-baseline-550]
+permissions:
+  contents: read
+jobs:
+  baseline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      CARGO_INCREMENTAL: '0'
+      CARGO_TERM_COLOR: never
+      RUST_BACKTRACE: '1'
+      GPUI_PIN: 2b879f9e0182b3ddd48b508c09fb0d564e358adf
+    steps:
+      - uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd
+        with:
+          repository: TelegramMessenger/gpui
+          ref: 2b879f9e0182b3ddd48b508c09fb0d564e358adf
+          path: gpui
+          persist-credentials: false
+      - name: Native Linux dependencies (upstream pinned composite)
+        uses: ./gpui/.github/actions/linux-deps
+      - name: Pin verification and toolchain
+        working-directory: gpui
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p ../evidence
+          test "$(git rev-parse HEAD)" = "$GPUI_PIN"
+          echo "$GPUI_PIN" | tee ../evidence/pin.txt
+          { rustc -Vv; cargo -V; uname -a; lscpu; } > ../evidence/toolchain.txt
+          cat .cargo/ci-config.toml >> .cargo/config.toml
+          test "$(sha256sum crates/gpui_renderer_cpu/src/atlas/thumbnails.rs | cut -d' ' -f1)" = 3e538118a1c70df8dfe5da8f2e05a063780603bfb10d380022da5876b63605ac
+      - name: Unmodified upstream thumbnail test
+        working-directory: gpui
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test --locked -p gpui_renderer_cpu --release accounts_only_for_live_cached_thumbnails -- --nocapture 2>&1 | tee ../evidence/upstream-test.log
+          grep -Eq 'test result: ok\. 1 passed; 0 failed' ../evidence/upstream-test.log
+      - name: Apply exact qualification-only test and headless gallery benchmark
+        working-directory: gpui
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - <<'PYCODE'
+          import base64,hashlib,pathlib
+          p=base64.b64decode('LS0tIGEvY3JhdGVzL2dwdWlfcmVuZGVyZXJfY3B1L3NyYy9hdGxhcy90aHVtYm5haWxzLnJzCisrKyBiL2NyYXRlcy9ncHVpX3JlbmRlcmVyX2NwdS9zcmMvYXRsYXMvdGh1bWJuYWlscy5ycwpAQCAtMjEzLDYgKzIxMywxNiBAQAogICAgICAgICAgICAgfSkKICAgICAgICAgfTsKIAorICAgICAgICAvLyBRdWFsaWZpY2F0aW9uLW9ubHkgYmFzZWxpbmUgY2hlY2s6IGJvdGggc3RhYmxlIHRodW1ibmFpbHMgYXJlIHJlcXVlc3RlZAorICAgICAgICAvLyBvbiBldmVyeSBmcmFtZSwgYnV0IHRoZSBmaXJzdCB2aXNpdCBhbHRlcm5hdGVzIGJldHdlZW4gdGhlIGNvbGxpZGluZyBrZXlzLgorICAgICAgICBsZXQgYWx0ZXJuYXRpbmcgPSBbWygwLCAyMCksIChTTE9UUywgNDApXSwgWyhTTE9UUywgNDApLCAoMCwgMjApXV07CisgICAgICAgIGZvciBuIGluIDAuLjggeworICAgICAgICAgICAgZnJhbWUoJmFsdGVybmF0aW5nW24gJSAyXSwgJltmYWxzZSwgZmFsc2VdKT87CisgICAgICAgICAgICBhc3NlcnRfZXEhKGF0bGFzLnRleHR1cmVfYnl0ZXModGV4dHVyZSksIHNvdXJjZV9ieXRlcyk7CisgICAgICAgIH0KKyAgICAgICAgZnJhbWUoJlsoU0xPVFMsIDQxKV0sICZbZmFsc2VdKT87CisgICAgICAgIGFzc2VydF9lcSEoYXRsYXMudGV4dHVyZV9ieXRlcyh0ZXh0dXJlKSwgc291cmNlX2J5dGVzKTsKKwogICAgICAgICBsZXQgY29tcGV0aW5nID0gJlsoMCwgMjApLCAoU0xPVFMsIDQwKSwgKDEsIDMwKSwgKDEsIDI1KV07CiAgICAgICAgIGZyYW1lKGNvbXBldGluZywgJltmYWxzZSwgZmFsc2UsIGZhbHNlLCBmYWxzZV0pPzsKICAgICAgICAgYXNzZXJ0X2VxIShhdGxhcy50ZXh0dXJlX2J5dGVzKHRleHR1cmUpLCBzb3VyY2VfYnl0ZXMpOwo=')
+          q=base64.b64decode('Ly8hIFF1YWxpZmljYXRpb24tb25seTogcmV0YWluZWQgc3RhdGljIGRvd25zY2FsZWQgcGhvdG9zIHRocm91Z2ggcmVhbCBDUFUgcmVuZGVyZXIuCnVzZSBzdGQ6Ontib3Jyb3c6OkNvdywgdGltZTo6RHVyYXRpb259Owp1c2UgYW55aG93Ojp7Q29udGV4dCBhcyBfLCBSZXN1bHQsIGVuc3VyZX07CnVzZSBjcml0ZXJpb246OkNyaXRlcmlvbjsKdXNlIGdwdWk6OntBdGxhc0tleSwgQXRsYXNUaWxlLCBCb3VuZHMsIENvbnRlbnRNYXNrLCBDb3JuZXJzLCBEZXZpY2VQaXhlbHMsIEltYWdlSWQsIFBhZGRlZEJvb2wzMiwgUGxhdGZvcm1IZWFkbGVzc1JlbmRlcmVyIGFzIF8sIFBvbHljaHJvbWVTcHJpdGUsIFJlbmRlckltYWdlUGFyYW1zLCBTY2FsZWRQaXhlbHMsIFNjZW5lLCBTaXplLCBwb2ludCwgc2l6ZX07CnVzZSBncHVpX3JlbmRlcmVyX2NwdTo6Q3B1SGVhZGxlc3NSZW5kZXJlcjsKCmZuIGltYWdlX2tleShpZDogdXNpemUpIC0+IEF0bGFzS2V5IHsKICAgIEF0bGFzS2V5OjpJbWFnZShSZW5kZXJJbWFnZVBhcmFtcyB7IGltYWdlX2lkOiBJbWFnZUlkKGlkKSwgZnJhbWVfaW5kZXg6IDAgfSkKfQpmbiBpbWFnZV9zcHJpdGUodGlsZTogQXRsYXNUaWxlLCBib3VuZHM6IEJvdW5kczxTY2FsZWRQaXhlbHM+KSAtPiBQb2x5Y2hyb21lU3ByaXRlIHsKICAgIFBvbHljaHJvbWVTcHJpdGUgeyBvcmRlcjogMCwgI1tjZmcoZ3B1aV9jb3JuZXJfY3VydmUpXSBjb3JuZXJfY3VydmU6IERlZmF1bHQ6OmRlZmF1bHQoKSwgcGFkOiAwLCB0aWxlLCBncmF5c2NhbGU6IFBhZGRlZEJvb2wzMjo6ZnJvbShmYWxzZSksIG9wYWNpdHk6IDEuMCwgYm91bmRzLCBjb250ZW50X21hc2s6IENvbnRlbnRNYXNrIHsgYm91bmRzIH0sIGNvcm5lcl9yYWRpaTogQ29ybmVyczo6ZGVmYXVsdCgpIH0KfQpzdHJ1Y3QgVGh1bWJuYWlsR3JpZCB7CiAgICByZW5kZXJlcjogQ3B1SGVhZGxlc3NSZW5kZXJlciwKICAgIHRpbGVzOiBWZWM8QXRsYXNUaWxlPiwKICAgIHZpc2libGU6IFZlYzx1c2l6ZT4sCiAgICBzY2VuZTogU2NlbmUsCiAgICBhbHRlcm5hdGU6IGJvb2wsCiAgICBmcmFtZTogdXNpemUsCiAgICBzb3VyY2VfYnl0ZXM6IHVzaXplLAp9CmltcGwgVGh1bWJuYWlsR3JpZCB7CiAgICBjb25zdCBTSURFOiB1c2l6ZSA9IDY0OwogICAgZm4gcGl4ZWwoaWQ6IHVzaXplLCB4OiB1c2l6ZSwgeTogdXNpemUpIC0+IFt1ODsgNF0gewogICAgICAgIFsoeCBhcyB1OCkgXiAoaWQgYXMgdTgpLCB5IGFzIHU4LCBpZCBhcyB1OCwgMjU1XQogICAgfQogICAgZm4gbmV3KGNvbGxpZGU6IGJvb2wsIGFsdGVybmF0ZTogYm9vbCkgLT4gUmVzdWx0PFNlbGY+IHsKICAgICAgICBsZXQgcmVuZGVyZXIgPSBDcHVIZWFkbGVzc1JlbmRlcmVyOjpuZXcoKTsKICAgICAgICBsZXQgYXRsYXMgPSByZW5kZXJlci5zcHJpdGVfYXRsYXMoKTsKICAgICAgICBsZXQgZXh0ZW50ID0gc2l6ZShEZXZpY2VQaXhlbHMoMTkyKSwgRGV2aWNlUGl4ZWxzKDE5MikpOwogICAgICAgIGxldCBtdXQgdGlsZXMgPSBWZWM6Om5ldygpOwogICAgICAgIGZvciBpZCBpbiAwLi45NiB7CiAgICAgICAgICAgIGxldCBwaXhlbHMgPSAoMC4uMTkyKS5mbGF0X21hcCh8eXwgKDAuLjE5MikuZmxhdF9tYXAobW92ZSB8eHwgU2VsZjo6cGl4ZWwoaWQsIHgvMywgeS8zKSkpLmNvbGxlY3Q6OjxWZWM8Xz4+KCk7CiAgICAgICAgICAgIHRpbGVzLnB1c2goYXRsYXMuZ2V0X29yX2luc2VydF93aXRoKGltYWdlX2tleShpZCksICZtdXQgfHwgT2soU29tZSgoZXh0ZW50LENvdzo6Qm9ycm93ZWQoJnBpeGVscykpKSkpPy5jb250ZXh0KCJ0aHVtYm5haWwgdGlsZSIpPyk7CiAgICAgICAgfQogICAgICAgIGxldCBzb3VyY2VfYnl0ZXMgPSBhdGxhcy50ZXh0dXJlX2J5dGVzKHRpbGVzWzBdLnRleHR1cmVfaWQpOwogICAgICAgIGxldCB2aXNpYmxlID0gaWYgY29sbGlkZSB7ICgwLi4zMikuZmxhdF9tYXAofGl8IFtpLGkrNjRdKS5jb2xsZWN0KCkgfSBlbHNlIHsgKDAuLjY0KS5jb2xsZWN0KCkgfTsKICAgICAgICBPayhTZWxmIHsgcmVuZGVyZXIsIHRpbGVzLCB2aXNpYmxlLCBzY2VuZTogU2NlbmU6OmRlZmF1bHQoKSwgYWx0ZXJuYXRlLCBmcmFtZTogMCwgc291cmNlX2J5dGVzIH0pCiAgICB9CiAgICBmbiBwb3MoJnNlbGYsIG46IHVzaXplKSAtPiB1c2l6ZSB7CiAgICAgICAgaWYgc2VsZi5hbHRlcm5hdGUgJiYgc2VsZi5mcmFtZSAlIDIgPT0gMSB7IHNlbGYudmlzaWJsZS5sZW4oKS0xLW4gfSBlbHNlIHsgbiB9CiAgICB9CiAgICBmbiBzdGFnZSgmbXV0IHNlbGYpIHsKICAgICAgICBzZWxmLnNjZW5lLmNsZWFyKCk7CiAgICAgICAgbGV0IGNlbGwgPSBzaXplKFNjYWxlZFBpeGVscyg2NC4pLFNjYWxlZFBpeGVscyg2NC4pKTsKICAgICAgICBmb3IgbiBpbiAwLi5zZWxmLnZpc2libGUubGVuKCkgewogICAgICAgICAgICBsZXQgcG9zID0gc2VsZi5wb3Mobik7CiAgICAgICAgICAgIGxldCBvcmlnaW4gPSBwb2ludChTY2FsZWRQaXhlbHMoKHBvcyUxNio2NCkgYXMgZjMyKSxTY2FsZWRQaXhlbHMoKHBvcy8xNio2NCkgYXMgZjMyKSk7CiAgICAgICAgICAgIHNlbGYuc2NlbmUuaW5zZXJ0X3ByaW1pdGl2ZShpbWFnZV9zcHJpdGUoc2VsZi50aWxlc1tzZWxmLnZpc2libGVbcG9zXV0sQm91bmRzOjpuZXcob3JpZ2luLGNlbGwpKSk7CiAgICAgICAgfQogICAgICAgIHNlbGYuc2NlbmUuZmluaXNoKCk7CiAgICB9CiAgICBmbiBleHRlbnQoKSAtPiBTaXplPERldmljZVBpeGVscz4geyBzaXplKERldmljZVBpeGVscygxMDI0KSxEZXZpY2VQaXhlbHMoMjU2KSkgfQogICAgZm4gcmVuZGVyKCZtdXQgc2VsZikgLT4gUmVzdWx0PCgpPiB7CiAgICAgICAgc2VsZi5zdGFnZSgpOwogICAgICAgIHNlbGYucmVuZGVyZXIucmVuZGVyX3NjZW5lKCZzZWxmLnNjZW5lLFNlbGY6OmV4dGVudCgpKT87CiAgICAgICAgc2VsZi5mcmFtZSArPSAxOwogICAgICAgIE9rKCgpKQogICAgfQogICAgZm4gdmVyaWZ5KCZtdXQgc2VsZikgLT4gUmVzdWx0PCgpPiB7CiAgICAgICAgbGV0IG11dCBtYXhfcmV0YWluZWQgPSAwOwogICAgICAgIGZvciBfIGluIDAuLjggewogICAgICAgICAgICBzZWxmLnN0YWdlKCk7CiAgICAgICAgICAgIGVuc3VyZSEoc2VsZi5zY2VuZS5wb2x5Y2hyb21lX3Nwcml0ZXMubGVuKCk9PTY0LCJleHBlY3RlZCBhbGwgNjQgc3ByaXRlcyIpOwogICAgICAgICAgICBmb3IgKG4sc3ByaXRlKSBpbiBzZWxmLnNjZW5lLnBvbHljaHJvbWVfc3ByaXRlcy5pdGVyKCkuZW51bWVyYXRlKCkgewogICAgICAgICAgICAgICAgZW5zdXJlIShzcHJpdGUudGlsZS5ib3VuZHMub3JpZ2luPT1zZWxmLnRpbGVzW3NlbGYudmlzaWJsZVtzZWxmLnBvcyhuKV1dLmJvdW5kcy5vcmlnaW4sInNjZW5lIGNoYW5nZWQgb3JkZXIiKTsKICAgICAgICAgICAgfQogICAgICAgICAgICBsZXQgb3V0cHV0PXNlbGYucmVuZGVyZXIucmVuZGVyX3NjZW5lX3RvX2ltYWdlKCZzZWxmLnNjZW5lLFNlbGY6OmV4dGVudCgpKT87CiAgICAgICAgICAgIGVuc3VyZSEob3V0cHV0LnNpemUoKT09U2VsZjo6ZXh0ZW50KCkpOwogICAgICAgICAgICBmb3IgKG4scGl4ZWwpIGluIG91dHB1dC5waXhlbHMoKS5pdGVyKCkuZW51bWVyYXRlKCkgewogICAgICAgICAgICAgICAgbGV0ICh4LHkpPShuJTEwMjQsbi8xMDI0KTsKICAgICAgICAgICAgICAgIGxldCBpZD1zZWxmLnZpc2libGVbKHkvNjQpKjE2K3gvNjRdOwogICAgICAgICAgICAgICAgZW5zdXJlISgqcGl4ZWw9PVNlbGY6OnBpeGVsKGlkLHglNjQseSU2NCksInBpeGVsIG1pc21hdGNoIGF0IHt4fSx7eX0iKTsKICAgICAgICAgICAgfQogICAgICAgICAgICBsZXQgYnl0ZXM9c2VsZi5yZW5kZXJlci5zcHJpdGVfYXRsYXMoKS50ZXh0dXJlX2J5dGVzKHNlbGYudGlsZXNbMF0udGV4dHVyZV9pZCk7CiAgICAgICAgICAgIGxldCByZXRhaW5lZD1ieXRlcy5jaGVja2VkX3N1YihzZWxmLnNvdXJjZV9ieXRlcykuY29udGV4dCgic291cmNlIGFjY291bnRpbmcgY2hhbmdlZCIpPzsKICAgICAgICAgICAgZW5zdXJlIShyZXRhaW5lZDw9NjQqU2VsZjo6U0lERSpTZWxmOjpTSURFKjQsImNhY2hlIGJvdW5kIGV4Y2VlZGVkIik7CiAgICAgICAgICAgIG1heF9yZXRhaW5lZCA9IG1heF9yZXRhaW5lZC5tYXgocmV0YWluZWQpOwogICAgICAgICAgICBlcHJpbnRsbiEoInRodW1ibmFpbCBmcmFtZT17fSByZXRhaW5lZD17cmV0YWluZWR9IixzZWxmLmZyYW1lKTsKICAgICAgICAgICAgc2VsZi5mcmFtZSs9MTsKICAgICAgICB9CiAgICAgICAgaWYgIXNlbGYuYWx0ZXJuYXRlIHsKICAgICAgICAgICAgZW5zdXJlIShtYXhfcmV0YWluZWQgPiAwLCAic3RhYmxlIGNvbnRyb2wgbmV2ZXIgY2FjaGVkIGFueSB0aHVtYm5haWxzIik7CiAgICAgICAgfQogICAgICAgIE9rKCgpKQogICAgfQp9CmZuIHRodW1ibmFpbF9ncmlkKGNyaXRlcmlvbjogJm11dCBDcml0ZXJpb248Z3B1aTo6QmVuY2hNZWFzdXJlbWVudD4pIHsKICAgIGFzc2VydCEoIWNmZyEoZGVidWdfYXNzZXJ0aW9ucyksICJ1c2UgY2FyZ28gYmVuY2giKTsKICAgIGxldCBtdXQgZ3JvdXAgPSBjcml0ZXJpb24uYmVuY2htYXJrX2dyb3VwKCJ0aHVtYm5haWxfZ3JpZCIpOwogICAgZ3JvdXAuc2FtcGxlX3NpemUoMjApLndhcm1fdXBfdGltZShEdXJhdGlvbjo6ZnJvbV9taWxsaXMoNTAwKSkubWVhc3VyZW1lbnRfdGltZShEdXJhdGlvbjo6ZnJvbV9zZWNzKDIpKTsKICAgIGZvciAobmFtZSwgY29sbGlkZSwgYWx0ZXJuYXRlKSBpbiBbKCJub25jb2xsaWRpbmciLGZhbHNlLGZhbHNlKSwoImNvbGxpc2lvbl9zdGFibGUiLHRydWUsZmFsc2UpLCgiY29sbGlzaW9uX2FsdGVybmF0aW5nIix0cnVlLHRydWUpXSB7CiAgICAgICAgbGV0IG11dCBncmlkID0gVGh1bWJuYWlsR3JpZDo6bmV3KGNvbGxpZGUsYWx0ZXJuYXRlKS5leHBlY3QoImJ1aWxkIHRodW1ibmFpbCBhdGxhcyIpOwogICAgICAgIGVwcmludGxuISgicXVhbGlmeSB7bmFtZX0iKTsKICAgICAgICBncmlkLnZlcmlmeSgpLmV4cGVjdCgicXVhbGlmeSB0aHVtYm5haWwgcmVuZGVyZXIgYW5kIG1lbW9yeSIpOwogICAgICAgIGxldCByZXBvcnQ9Z3B1aTo6TWV0cmljUmVwb3J0OjpuZXcoKTsKICAgICAgICBncm91cC5iZW5jaF9mdW5jdGlvbihuYW1lLHxiZW5jaGVyfCByZXBvcnQuaXRlcihiZW5jaGVyLHx8Z3JpZC5yZW5kZXIoKS5leHBlY3QoInJlbmRlciB0aHVtYm5haWxzIikpKTsKICAgICAgICByZXBvcnQucHJpbnQoIiAgIik7CiAgICB9CiAgICBncm91cC5maW5pc2goKTsKfQpncHVpOjpiZW5jaF9ncm91cCEgeyBuYW1lID0gYmVuY2hlczsgY29uZmlnID0gQ3JpdGVyaW9uOjpkZWZhdWx0KCkud2l0aG91dF9wbG90cygpOyB0YXJnZXRzID0gdGh1bWJuYWlsX2dyaWQgfQpncHVpOjpiZW5jaF9tYWluIShiZW5jaGVzKTsK')
+          assert hashlib.sha256(p).hexdigest()=='207e6398874d80c99727ebec47134987291b2e96b04a77a0f770064b9c0377bb'
+          assert hashlib.sha256(q).hexdigest()=='65bd16174dae2ecfa62fba670c6ff5579ea74abe5dabc68ea1944cf4fa79ebdb'
+          pathlib.Path('../evidence/alternating-baseline.patch').write_bytes(p)
+          pathlib.Path('crates/gpui_renderer_cpu/benches/thumbnail_grid.rs').write_bytes(q)
+          with pathlib.Path('crates/gpui_renderer_cpu/Cargo.toml').open('a') as f:
+              f.write('\n[[bench]]\nname = "thumbnail_grid"\nharness = false\nrequired-features = ["bench-support"]\n')
+          PYCODE
+          git apply --check ../evidence/alternating-baseline.patch
+          git apply ../evidence/alternating-baseline.patch
+          git diff --check
+          test "$(sha256sum crates/gpui_renderer_cpu/src/atlas/thumbnails.rs | cut -d' ' -f1)" = 55c7384676d028388609dbf3d149d13e6f342367499008ed929f8d85d9f6a34e
+          git diff --stat | tee ../evidence/test-only-diff.txt
+          git status --short | tee ../evidence/checkout-status.txt
+          cp crates/gpui_renderer_cpu/benches/thumbnail_grid.rs ../evidence/thumbnail_grid.rs
+          sha256sum crates/gpui_renderer_cpu/benches/thumbnail_grid.rs | tee ../evidence/benchmark-sha.txt
+      - name: Real native alternating collision test
+        working-directory: gpui
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test --locked -p gpui_renderer_cpu --release accounts_only_for_live_cached_thumbnails -- --nocapture 2>&1 | tee ../evidence/alternating-test.log
+          grep -Eq 'test result: ok\. 1 passed; 0 failed' ../evidence/alternating-test.log
+      - name: Real CPU headless gallery baseline, pixel and cache accounting checks
+        working-directory: gpui
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo bench --locked -p gpui_renderer_cpu --bench thumbnail_grid --features bench-support 2>&1 | tee ../evidence/bench.log
+          grep -q 'qualify noncolliding' ../evidence/bench.log
+          grep -q 'qualify collision_stable' ../evidence/bench.log
+          grep -q 'qualify collision_alternating' ../evidence/bench.log
+          test "$(grep -c 'thumbnail frame=' ../evidence/bench.log)" = 24
+      - name: Preserve actual evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gpui-thumbnail-baseline-logs
+          path: |
+            evidence
+            gpui/target/criterion/thumbnail_grid
