@@ -1,0 +1,214 @@
+name: Qualify ChatHeaderPanels on Windows
+on:
+  push:
+    branches: [qa/chat-header-windows-3286]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  qualify:
+    runs-on: windows-2025
+    timeout-minutes: 150
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      APP_SHA: f407d71ddc71e8d255f91d1448f65da1efb23638
+      LOOM_SHA: c8683cc932569fc94c31a28aedd119992290dd78
+      IOS_SHA: d97259c9d03100d284a1a1fe1da3428795872cfc
+      MTPROTO_SHA: 21baadcd1cf22e088d8310c0d86767efb5abff77
+      TELEGRAM_ENGINE: 'D:\che'
+      CLIENT_NATIVE_LIBRARY: 'D:\che\native\target\release'
+      SWIFT_SCRATCH: 'D:\chb'
+      PYTHONUTF8: '1'
+    steps:
+      - name: Stable checkout settings
+        run: |
+          $ErrorActionPreference = 'Stop'
+          git config --global core.longpaths true
+          if ($LASTEXITCODE) { throw 'longpaths configuration failed' }
+          git config --global core.autocrlf false
+          if ($LASTEXITCODE) { throw 'autocrlf configuration failed' }
+          git config --global core.symlinks true
+          if ($LASTEXITCODE) { throw 'symlink configuration failed' }
+          git config --global url."https://github.com/".insteadOf "git@github.com:"
+          if ($LASTEXITCODE) { throw 'HTTPS submodule configuration failed' }
+          New-Item -ItemType Directory -Force evidence | Out-Null
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: TelegramMessenger/telegram-macos
+          ref: f407d71ddc71e8d255f91d1448f65da1efb23638
+          path: src
+          persist-credentials: false
+          submodules: false
+          fetch-depth: 0
+      - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
+        with:
+          swift-version: swift-6.4.4-release
+          swift-build: 6.4.4-RELEASE
+      - name: Verify native toolchain and exact public sources
+        working-directory: src
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $false
+          function Assert-Git($expected, $actual, $label) {
+            if ($LASTEXITCODE -ne 0 -or $expected -ne $actual) { throw "$label expected $expected but found $actual" }
+            "$label $actual" | Tee-Object -FilePath ../evidence/pins.log -Append
+          }
+          Assert-Git $env:APP_SHA (git rev-parse HEAD) 'app'
+          Assert-Git $env:LOOM_SHA (git rev-parse 'HEAD:packages/Loom') 'Loom gitlink'
+          Assert-Git '51bac7f41e2d07f7bad6cd5658235ee047d8c5e5' (git rev-parse 'HEAD:packages/ChatHeaderPanels/Package.swift') 'manifest'
+          Assert-Git 'd23078611b967bf18847b816673d5fe34c781eb5' (git rev-parse 'HEAD:packages/ChatHeaderPanels/Tests') 'Tests tree'
+          Assert-Git 'a82a974df7ec5ea775d473e79e8f4afc6f77c8db' (git rev-parse 'HEAD:tools/lint-linux.baseline.json') 'Linux baseline'
+          Assert-Git '3fa66a6f9a5ec480c39db96fb0afae98552737c8' (git rev-parse 'HEAD:tools/engine/README.md') 'engine README'
+          $baseline = Get-Content -Raw tools/lint-linux.baseline.json | ConvertFrom-Json
+          if ('ChatHeaderPanels' -notin $baseline.packages) { throw 'Not in official Linux baseline' }
+          git submodule update --init -- packages/Loom
+          if ($LASTEXITCODE) { throw 'Pinned Loom unavailable' }
+          Assert-Git $env:LOOM_SHA (git -C packages/Loom rev-parse HEAD) 'checked-out Loom'
+          # Official README permits this public branch instead of the inaccessible private iOS gitlink.
+          "App-recorded private iOS gitlink $(git rev-parse 'HEAD:submodules/telegram-ios')" | Tee-Object -FilePath ../evidence/pins.log -Append
+          git clone --filter=blob:none --single-branch --branch loom-macos-pin --no-checkout https://github.com/TelegramMessenger/Telegram-iOS.git submodules/telegram-ios
+          if ($LASTEXITCODE) { throw 'Official public iOS clone failed' }
+          git -C submodules/telegram-ios checkout --detach $env:IOS_SHA
+          if ($LASTEXITCODE) { throw 'Exact public iOS pin unavailable' }
+          Assert-Git $env:IOS_SHA (git -C submodules/telegram-ios rev-parse HEAD) 'public iOS fallback'
+          Assert-Git $env:MTPROTO_SHA (git -C submodules/telegram-ios rev-parse 'HEAD:third-party/mtproto-engine') 'mtproto gitlink'
+          git -C submodules/telegram-ios submodule update --init -- third-party/mtproto-engine
+          if ($LASTEXITCODE) { throw 'Exact mtproto-engine checkout failed' }
+          Assert-Git $env:MTPROTO_SHA (git -C submodules/telegram-ios/third-party/mtproto-engine rev-parse HEAD) 'mtproto checked out'
+          $swift = swift --version
+          $swiftExit = $LASTEXITCODE
+          $rust = rustc -Vv
+          $rustExit = $LASTEXITCODE
+          @((Get-Command swift).Source, $swift, $rust, (cargo --version), (python --version), (whoami /priv)) | Out-File -Encoding utf8 ../evidence/toolchain.log
+          if ($swiftExit -ne 0 -or ($swift -join "`n") -notmatch 'Swift version 6\.4\.4' -or ($swift -join "`n") -notmatch 'x86_64.*windows') { throw 'Wrong native Swift toolchain' }
+          if ($rustExit -ne 0 -or ($rust -join "`n") -notmatch 'host: x86_64-pc-windows-msvc') { throw 'Wrong native Rust target' }
+      - name: Stage actual TelegramEngine and build native Rust library
+        working-directory: src
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $false
+          python -B tools/engine/stage.py $env:TELEGRAM_ENGINE.Replace('\','/') *> ../evidence/stage.log
+          $status = $LASTEXITCODE
+          Get-Content ../evidence/stage.log -Tail 40
+          if ($status) { throw "Official engine stage failed ($status)" }
+          if (-not (Test-Path "$env:TELEGRAM_ENGINE/Package.swift")) { throw 'Staged engine manifest missing' }
+          Push-Location $env:TELEGRAM_ENGINE
+          try {
+            cargo build --release --locked --manifest-path native/Cargo.toml *> "$env:GITHUB_WORKSPACE/evidence/rust.log"
+            $status = $LASTEXITCODE
+          } finally { Pop-Location }
+          Get-Content ../evidence/rust.log -Tail 40
+          if ($status) { throw "Actual Rust build failed ($status)" }
+          $native = Get-Item "$env:CLIENT_NATIVE_LIBRARY/client_native.lib"
+          if ($native.Length -eq 0) { throw 'Empty native library' }
+          Get-FileHash $native.FullName -Algorithm SHA256 | Format-List | Out-File ../evidence/native-lib.sha256
+          Get-FileHash "$env:TELEGRAM_ENGINE/native/Cargo.lock" -Algorithm SHA256 | Format-List | Out-File ../evidence/native-lock.sha256
+      - name: Require actual product and test graph before build
+        working-directory: src
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $false
+          swift package --package-path packages/ChatHeaderPanels dump-package > ../evidence/package-graph.json
+          if ($LASTEXITCODE) { throw 'Full package manifest failed' }
+          swift package --package-path packages/ChatCore dump-package > ../evidence/chat-core-graph.json
+          if ($LASTEXITCODE) { throw 'ChatCore dependency manifest failed' }
+          swift package --package-path packages/TelegramCoreBackend dump-package > ../evidence/backend-graph.json
+          if ($LASTEXITCODE) { throw 'Backend dependency manifest failed' }
+          $g = Get-Content -Raw ../evidence/package-graph.json | ConvertFrom-Json
+          $core = Get-Content -Raw ../evidence/chat-core-graph.json | ConvertFrom-Json
+          $backend = Get-Content -Raw ../evidence/backend-graph.json | ConvertFrom-Json
+          foreach ($n in @('ChatHeaderPanels','CaptureExclusion')) {
+            if ($n -notin $g.products.name) { throw "Missing genuine library product: $n" }
+          }
+          foreach ($n in @('ChatHeaderPanels','ChatHeaderPanelsTests','CaptureRegions','CaptureRegionsTests','CaptureExclusion','CaptureExclusionTests')) {
+            if ($n -notin $g.targets.name) { throw "Missing target: $n" }
+          }
+          $header = $g.targets | Where-Object name -eq 'ChatHeaderPanels'
+          if ($header.path -ne 'Sources/ChatHeaderPanels') { throw 'Wrong product path' }
+          if ('ChatCore' -notin $core.products.name -or 'TelegramScreenBackend' -notin $backend.products.name -or 'TelegramEngineBackend' -notin $backend.products.name) { throw 'Partial dependency graph is not acceptable' }
+          $status = git status --porcelain -- packages/ChatHeaderPanels
+          if ($LASTEXITCODE -or $status) { throw 'Header source is modified' }
+      - name: Build all genuine package tests in native PowerShell
+        working-directory: src
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $false
+          swift build --build-tests --package-path packages/ChatHeaderPanels --scratch-path $env:SWIFT_SCRATCH -j 4 -Xcxx -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH *> ../evidence/build.log
+          $status = $LASTEXITCODE
+          Get-Content ../evidence/build.log -Tail 60
+          if ($status) { throw "Native full build failed ($status)" }
+      - name: List and actually run the complete XCTest suite
+        working-directory: src
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $false
+          $argsList = @('--skip-build','--package-path','packages/ChatHeaderPanels','--scratch-path',$env:SWIFT_SCRATCH,'-Xcxx','-D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH')
+          swift test list @argsList *> ../evidence/tests-listed.log
+          $status = $LASTEXITCODE
+          Get-Content ../evidence/tests-listed.log
+          if ($status) { throw "Native test discovery failed ($status)" }
+          swift test @argsList *> ../evidence/tests-run.log
+          $status = $LASTEXITCODE
+          Get-Content ../evidence/tests-run.log -Tail 100
+          if ($status) { throw "Native package tests failed ($status)" }
+      - name: Assert all 18 source-pinned XCTest cases actually passed
+        working-directory: src
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $python = @'
+          import json, pathlib, re
+          p = pathlib.Path('../evidence')
+          expected = set('''
+          CaptureExclusionTests.CaptureExclusionManagerTests/testResizeWithFixedChildAndTemporaryDetachment
+          CaptureExclusionTests.CaptureExclusionManagerTests/testOneResizePerWindowAndNoCallbackFromRemovedRegistration
+          CaptureExclusionTests.CaptureExclusionManagerTests/testRegistrationBeforeAttachmentAndCleanupOnReusedWindow
+          CaptureRegionsTests.CaptureRegionsTests/testOverlappingRegionsAreCombined
+          CaptureRegionsTests.CaptureRegionsTests/testDisjointRegionsAreCoveredByOneRectangle
+          CaptureRegionsTests.CaptureRegionsTests/testDisappearingViewLeavesTheRemainingRegion
+          CaptureRegionsTests.CaptureRegionsTests/testExclusionStaysWhileRegisteredViewsHaveNoBounds
+          CaptureRegionsTests.CaptureRegionsTests/testRemovingTheFinalRegistrationClearsTheExclusion
+          CaptureRegionsTests.CaptureRegionsTests/testWindowsAreIsolated
+          CaptureRegionsTests.CaptureRegionsTests/testRemovingAllReturnsEachWindowOnce
+          ChatHeaderPanelsTests.ChatHeaderHostedMediaTests/testReplacedMediaStopsAndTheNextInheritsPlayback
+          ChatHeaderPanelsTests.ChatHeaderPendingRequestsTests/testPendingRequestsWithADifferentCountAreNotEqual
+          ChatHeaderPanelsTests.ChatHeaderPendingRequestsTests/testPendingRequestsWithDifferentImportersAreNotEqual
+          ChatHeaderPanelsTests.ChatHeaderPendingRequestsTests/testPanelsWithDifferentContentAreNotEqual
+          ChatHeaderPanelsTests.ChatHeaderPendingRequestsTests/testDismissUsesTheCurrentImporterListAfterARequestIsHandled
+          ChatHeaderPanelsTests.ChatSearchViewTests/testCancelCommandClearsTheQuery
+          ChatHeaderPanelsTests.ChatSearchViewTests/testSubmitCommandStaysWithTheField
+          ChatHeaderPanelsTests.ChatSearchViewTests/testSearchIsNotRetainedByItsField
+          '''.split())
+          assert len(expected) == 18
+          def qualify(cls, method):
+              key = cls+'/'+method
+              if key in expected:
+                  return key
+              matches = [x for x in expected if x.rsplit('.',1)[-1] == key]
+              assert len(matches) == 1, ('unexpected or ambiguous XCTest', key, matches)
+              return matches[0]
+          read = lambda name: (p/name).read_text(encoding='utf-8-sig',errors='replace')
+          listed = [qualify(c,m) for c,m in re.findall(r'(?m)^([\w.]+)/(test\w+)\s*$', read('tests-listed.log'))]
+          assert len(listed) == len(set(listed)), 'duplicate discovered tests'
+          assert set(listed) == expected, ('discovery mismatch', sorted(expected-set(listed)), sorted(set(listed)-expected))
+          executed = {}
+          for cls,method,status in re.findall(r"""Test Case ['"](?:-\[)?([\w.]+)[. ](test\w+)\]?['"] (passed|failed|skipped)\b""",read('tests-run.log')):
+              key = qualify(cls,method)
+              assert key not in executed, ('duplicate execution',key)
+              assert status == 'passed', ('unexpected status',key,status)
+              executed[key] = status
+          assert set(executed) == expected, ('execution mismatch', sorted(expected-set(executed)), sorted(set(executed)-expected))
+          (p/'verified-test-names.json').write_text(json.dumps({'discovered':sorted(listed),'passed':sorted(executed),'skipped':[]},indent=2))
+          print('18/18 exact XCTest methods discovered and passed; 8 real header + 10 supporting tests; no skips')
+          '@
+          $python | python -
+          if ($LASTEXITCODE) { throw 'Exact execution verification failed' }
+          $status = git status --porcelain -- packages/ChatHeaderPanels
+          if ($LASTEXITCODE -or $status) { throw 'Header source changed during qualification' }
+      - name: Save raw native build/test evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: chat-header-windows-qualification
+          path: evidence
