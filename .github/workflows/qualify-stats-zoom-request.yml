@@ -1,0 +1,130 @@
+name: Statistics zoom request native document QA
+on:
+  push:
+    branches: [qa/stats-zoom-request-3289]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  document-qa:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      APP_SHA: 43492c49c1153c2fb463ed39f5d27575d5b995a7
+      LOOM_SHA: c8683cc932569fc94c31a28aedd119992290dd78
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: TelegramMessenger/telegram-macos
+          ref: 43492c49c1153c2fb463ed39f5d27575d5b995a7
+          path: app
+          persist-credentials: false
+          submodules: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: TelegramMessenger/Loom
+          ref: c8683cc932569fc94c31a28aedd119992290dd78
+          path: loom
+          persist-credentials: false
+      - name: Verify exact sources and materialize reviewed patches
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir evidence
+          test "$(git -C app rev-parse HEAD)" = "$APP_SHA"
+          test "$(git -C app rev-parse HEAD:packages/Loom)" = "$LOOM_SHA"
+          test "$(git -C loom rev-parse HEAD)" = "$LOOM_SHA"
+          dir=packages/StatisticsUI/Sources/StatisticsUI/Loom
+          test "$(git -C app rev-parse HEAD:$dir/channel.statistics.loom)" = ee0930ca8429fba196e2b6ea58cdf1af0226ac95
+          test "$(git -C app rev-parse HEAD:$dir/channel.statistics.mock.json)" = c5e2aa783e7a94f12f089d8666d0a324e3b0f14a
+          test "$(git -C app rev-parse HEAD:$dir/channel.statistics.test.loom)" = 29f68ef18e6d39148809298ea4c8d75adadb6ecf
+          {
+            git -C app rev-parse HEAD
+            git -C loom rev-parse HEAD
+            git -C app rev-parse HEAD:packages/Loom
+            git -C app ls-tree HEAD "$dir"
+          } | tee evidence/pins.txt
+          printf '%s' 'LS0tIGEvcGFja2FnZXMvU3RhdGlzdGljc1VJL1NvdXJjZXMvU3RhdGlzdGljc1VJL0xvb20vY2hhbm5lbC5zdGF0aXN0aWNzLm1vY2suanNvbgorKysgYi9wYWNrYWdlcy9TdGF0aXN0aWNzVUkvU291cmNlcy9TdGF0aXN0aWNzVUkvTG9vbS9jaGFubmVsLnN0YXRpc3RpY3MubW9jay5qc29uCkBAIC05MSw2ICs5MSwyOCBAQAogICAgICAgICB9CiAgICAgICB9CiAgICAgfSwKKyAgICAicmVwZWF0ZWREYXlab29tIjogeworICAgICAgInN0YXRlIjogeworICAgICAgICAiZGF0YSI6IHsKKyAgICAgICAgICAicmVhZHkiOiB0cnVlLAorICAgICAgICAgICJsb2FkaW5nIjogZmFsc2UsCisgICAgICAgICAgIm92ZXJ2aWV3Ijoge30sCisgICAgICAgICAgImNoYXJ0cyI6IHsKKyAgICAgICAgICAgICJpbnRlcmFjdGlvbnNHcmFwaCI6IHsiaWQiOiAiaW50ZXJhY3Rpb25zR3JhcGgiLCAic291cmNlIjogImNoYXJ0OmludGVyYWN0aW9uc0dyYXBoIzMiLCAic3RhdGUiOiAiY2hhcnQiLCAia2luZCI6ICJ0d29BeGlzU3RlcCIsICJ4IjogWzE3OTUxNzYwMDAsIDE3OTUyNjI0MDBdLCAic2VyaWVzIjogW3siaWQiOiAieTAiLCAibmFtZSI6ICJWaWV3cyIsICJjb2xvciI6ICIjMDA3QUZGIiwgInZhbHVlcyI6IFsxMCwgMjBdfV0sICJ6b29tYWJsZSI6IHRydWUsICJ6b29tZWQiOiBmYWxzZX0KKyAgICAgICAgICB9LAorICAgICAgICAgICJwb3N0cyI6IFtdCisgICAgICAgIH0KKyAgICAgIH0sCisgICAgICAibGlicmFyaWVzIjogeworICAgICAgICAic3RhdHMuY2hhcnREZXRhaWwiOiB7CisgICAgICAgICAgInNlcXVlbmNlIjogWworICAgICAgICAgICAgeyJkZWxheU1zIjogMTAwLCAidmFsdWUiOiB7ImlkIjogImludGVyYWN0aW9uc0dyYXBoIiwgInNvdXJjZSI6ICJjaGFydDppbnRlcmFjdGlvbnNHcmFwaCMzIiwgInN0YXRlIjogImNoYXJ0IiwgImtpbmQiOiAidHdvQXhpc1N0ZXAiLCAieCI6IFsxNzk1MTc2MDAwLCAxNzk1MTc2MzAwXSwgInNlcmllcyI6IFt7ImlkIjogInkwIiwgIm5hbWUiOiAiVmlld3MiLCAiY29sb3IiOiAiIzAwN0FGRiIsICJ2YWx1ZXMiOiBbMTAsIDExXX1dLCAiem9vbWFibGUiOiBmYWxzZSwgInpvb21lZCI6IHRydWV9fSwKKyAgICAgICAgICAgIHsiZGVsYXlNcyI6IDI1LCAidmFsdWUiOiB7ImlkIjogImludGVyYWN0aW9uc0dyYXBoIiwgInNvdXJjZSI6ICJjaGFydDppbnRlcmFjdGlvbnNHcmFwaCMzIiwgInN0YXRlIjogImNoYXJ0IiwgImtpbmQiOiAidHdvQXhpc1N0ZXAiLCAieCI6IFsxNzk1MjYyNDAwLCAxNzk1MjYyNzAwXSwgInNlcmllcyI6IFt7ImlkIjogInkwIiwgIm5hbWUiOiAiVmlld3MiLCAiY29sb3IiOiAiIzAwN0FGRiIsICJ2YWx1ZXMiOiBbMjAsIDIxXX1dLCAiem9vbWFibGUiOiBmYWxzZSwgInpvb21lZCI6IHRydWV9fSwKKyAgICAgICAgICAgIHsiZGVsYXlNcyI6IDE1MCwgInZhbHVlIjogeyJpZCI6ICJpbnRlcmFjdGlvbnNHcmFwaCIsICJzb3VyY2UiOiAiY2hhcnQ6aW50ZXJhY3Rpb25zR3JhcGgjMyIsICJzdGF0ZSI6ICJjaGFydCIsICJraW5kIjogInR3b0F4aXNTdGVwIiwgIngiOiBbMTc5NTE3NjAwMCwgMTc5NTE3NjMwMF0sICJzZXJpZXMiOiBbeyJpZCI6ICJ5MCIsICJuYW1lIjogIlZpZXdzIiwgImNvbG9yIjogIiMwMDdBRkYiLCAidmFsdWVzIjogWzMwLCAzMV19XSwgInpvb21hYmxlIjogZmFsc2UsICJ6b29tZWQiOiB0cnVlfX0KKyAgICAgICAgICBdCisgICAgICAgIH0KKyAgICAgIH0KKyAgICB9LAogICAgICJsb2FkaW5nIjogewogICAgICAgInN0YXRlIjogewogICAgICAgICAiZGF0YSI6IHsKLS0tIGEvcGFja2FnZXMvU3RhdGlzdGljc1VJL1NvdXJjZXMvU3RhdGlzdGljc1VJL0xvb20vY2hhbm5lbC5zdGF0aXN0aWNzLnRlc3QubG9vbQorKysgYi9wYWNrYWdlcy9TdGF0aXN0aWNzVUkvU291cmNlcy9TdGF0aXN0aWNzVUkvTG9vbS9jaGFubmVsLnN0YXRpc3RpY3MudGVzdC5sb29tCkBAIC0xNTgsMyArMTU4LDE3IEBACiAgICAgYWR2YW5jZSg3NSkKICAgICBleHBlY3Qoc3RhdGUoImNoYXJ0RGV0YWlscyIpLmludGVyYWN0aW9uc0dyYXBoID09IG5pbCkKIH0KKwordGVzdCAicmV0dXJuaW5nIHRvIHRoZSBzYW1lIGRheSBhY2NlcHRzIG9ubHkgdGhlIGxhdGVzdCB6b29tIHJlcXVlc3QiIHsKKyAgICBzY2VuYXJpbygicmVwZWF0ZWREYXlab29tIikKKyAgICBoYW5kbGUoInN0YXRzQ2hhcnRab29tIiwgYXJnczogWyJjaGFydDppbnRlcmFjdGlvbnNHcmFwaCMzIiwgMTc5NTE3NjAwMF0pCisgICAgaGFuZGxlKCJzdGF0c0NoYXJ0Wm9vbSIsIGFyZ3M6IFsiY2hhcnQ6aW50ZXJhY3Rpb25zR3JhcGgjMyIsIDE3OTUyNjI0MDBdKQorICAgIGhhbmRsZSgic3RhdHNDaGFydFpvb20iLCBhcmdzOiBbImNoYXJ0OmludGVyYWN0aW9uc0dyYXBoIzMiLCAxNzk1MTc2MDAwXSkKKyAgICBhZHZhbmNlKDI1KQorICAgIGV4cGVjdChzdGF0ZSgiY2hhcnREZXRhaWxzIikuaW50ZXJhY3Rpb25zR3JhcGggPT0gbmlsKQorICAgIGFkdmFuY2UoNzUpCisgICAgZXhwZWN0KHN0YXRlKCJjaGFydERldGFpbHMiKS5pbnRlcmFjdGlvbnNHcmFwaCA9PSBuaWwpCisgICAgYWR2YW5jZSg1MCkKKyAgICBleHBlY3Qoc3RhdGUoImNoYXJ0RGV0YWlscyIpLmludGVyYWN0aW9uc0dyYXBoLmRhdGEueFswXSA9PSAxNzk1MTc2MDAwKQorICAgIGV4cGVjdChzdGF0ZSgiY2hhcnREZXRhaWxzIikuaW50ZXJhY3Rpb25zR3JhcGguZGF0YS5zZXJpZXNbMF0udmFsdWVzID09IFszMCwgMzFdKQorfQo=' | base64 -d > evidence/stats-zoom-regression.patch
+          printf '%s' 'LS0tIGEvcGFja2FnZXMvU3RhdGlzdGljc1VJL1NvdXJjZXMvU3RhdGlzdGljc1VJL0xvb20vY2hhbm5lbC5zdGF0aXN0aWNzLmxvb20KKysrIGIvcGFja2FnZXMvU3RhdGlzdGljc1VJL1NvdXJjZXMvU3RhdGlzdGljc1VJL0xvb20vY2hhbm5lbC5zdGF0aXN0aWNzLmxvb20KQEAgLTE3LDYgKzE3LDcgQEAKIAogc3RhdGUgY2hhcnREZXRhaWxzID0gWzpdCiBzdGF0ZSBwZW5kaW5nWm9vbSA9IFs6XQorc3RhdGUgem9vbVJlcXVlc3QgPSAwCiAKIGZ1bmMgbWV0cmljVGl0bGVzKCkgPSBbCiAgICAgImZvbGxvd2VycyI6IGwxMG4oIkNoYW5uZWxTdGF0cy5PdmVydmlldy5Gb2xsb3dlcnMiKSwKQEAgLTY2LDEwICs2NywxMiBAQAogfQogCiBvbiBzdGF0c0NoYXJ0Wm9vbShzb3VyY2UsIHgpIHsKLSAgICBwZW5kaW5nWm9vbVtzb3VyY2VdID0geAorICAgIHpvb21SZXF1ZXN0ICs9IDEKKyAgICBsZXQgcmVxdWVzdCA9IHpvb21SZXF1ZXN0CisgICAgcGVuZGluZ1pvb21bc291cmNlXSA9IHJlcXVlc3QKICAgICB0cnkgewogICAgICAgICBsZXQgZGV0YWlsID0gYXdhaXQgc3RhdHMuY2hhcnREZXRhaWwoc291cmNlLCB4KQotICAgICAgICBpZiBwZW5kaW5nWm9vbVtzb3VyY2VdID09IHggJiYgZGF0YS5jaGFydHNbZGV0YWlsLmlkXS5zb3VyY2UgPT0gc291cmNlIHsKKyAgICAgICAgaWYgcGVuZGluZ1pvb21bc291cmNlXSA9PSByZXF1ZXN0ICYmIGRhdGEuY2hhcnRzW2RldGFpbC5pZF0uc291cmNlID09IHNvdXJjZSB7CiAgICAgICAgICAgICBwZW5kaW5nWm9vbVtzb3VyY2VdID0gbmlsCiAgICAgICAgICAgICBjaGFydERldGFpbHNbZGV0YWlsLmlkXSA9IFsic291cmNlIjogc291cmNlLCAiZGF0YSI6IGRldGFpbF0KICAgICAgICAgfQo=' | base64 -d > evidence/stats-zoom-source.patch
+          echo '4215235a8bc6087b203f7b877d47f6d30d350ff274b82bee7407c5ec77b20ab8  evidence/stats-zoom-regression.patch' | sha256sum -c -
+          echo '2b953602eb92daaf994cb8db221e17f98f758b9e1bbe9126cae18e07c38e99d0  evidence/stats-zoom-source.patch' | sha256sum -c -
+          git -C app apply --check "$GITHUB_WORKSPACE/evidence/stats-zoom-regression.patch"
+          git -C app apply --check "$GITHUB_WORKSPACE/evidence/stats-zoom-source.patch"
+      - uses: ./loom/.github/actions/setup-ffmpeg
+      - name: Install native LoomDesktop Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libfontconfig-dev libwayland-dev libx11-xcb-dev libxcb-randr0-dev libxcb-xfixes0-dev libxkbcommon-dev libxkbcommon-x11-dev mesa-vulkan-drivers pkg-config xvfb
+      - name: Import official Swift signing keys
+        run: curl --fail --silent --show-error --location --compressed https://www.swift.org/keys/all-keys.asc | gpg --batch --import -
+      - uses: swift-actions/setup-swift@364295d9c23900ce04d4e5cc708387921b4e50f9
+        with:
+          swift-version: '6.2.3'
+      - name: Build the unchanged official capture-enabled LoomDesktop
+        working-directory: loom/Devkit/desktop
+        shell: bash
+        run: |
+          set -euo pipefail
+          { swift --version; rustc -Vv; cargo --version; git rev-parse HEAD; } | tee "$GITHUB_WORKSPACE/evidence/toolchain.txt"
+          LOOM_HOST_CAPTURE=1 LOOM_HOST_AVX2=0 CARGO_PROFILE_RELEASE_LTO=false ./package.sh 2>&1 | tee "$GITHUB_WORKSPACE/evidence/native-build.log"
+          bin="$PWD/dist/LoomDesktop/LoomDesktop"
+          test -x "$bin"
+          sha256sum "$bin" "$PWD/dist/LoomDesktop/libloom_gpui.so" | tee "$GITHUB_WORKSPACE/evidence/binary.sha256"
+          "$bin" --help > "$GITHUB_WORKSPACE/evidence/desktop-help.log" 2>&1 || true
+          grep -F -- '--test' "$GITHUB_WORKSPACE/evidence/desktop-help.log"
+          printf 'LOOM_TEST_BIN=%s\n' "$bin" >> "$GITHUB_ENV"
+      - name: Native baseline all nine existing document tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          screen="$PWD/app/packages/StatisticsUI/Sources/StatisticsUI/Loom/channel.statistics.test.loom"
+          prelude="$PWD/app/packages/LoomTelegram/Sources/LoomTelegram/Resources/prelude.loom"
+          xvfb-run -a "$LOOM_TEST_BIN" --test "$screen" --prelude "$prelude" 2>&1 | tee evidence/baseline.log
+          grep -Fx '9 passed, 0 failed' evidence/baseline.log
+      - name: Native red on unchanged production source and regression fixture only
+        shell: bash
+        run: |
+          set -euo pipefail
+          dir=packages/StatisticsUI/Sources/StatisticsUI/Loom
+          git -C app apply "$GITHUB_WORKSPACE/evidence/stats-zoom-regression.patch"
+          test "$(git -C app hash-object "$dir/channel.statistics.loom")" = ee0930ca8429fba196e2b6ea58cdf1af0226ac95
+          test "$(git -C app hash-object "$dir/channel.statistics.mock.json")" = 0617025e051638b243e90a3e670e82ef98c9de73
+          test "$(git -C app hash-object "$dir/channel.statistics.test.loom")" = 1ddf1847f9f5d1c1fb7fe313dea6bf85b8efb1fd
+          test "$(git -C app diff --name-only | wc -l)" -eq 2
+          screen="$PWD/app/$dir/channel.statistics.test.loom"
+          prelude="$PWD/app/packages/LoomTelegram/Sources/LoomTelegram/Resources/prelude.loom"
+          set +e
+          xvfb-run -a "$LOOM_TEST_BIN" --test "$screen" --prelude "$prelude" --filter 'returning to the same day accepts only the latest zoom request' > evidence/red.log 2>&1
+          status=$?
+          set -e
+          echo "$status" > evidence/red.exit
+          cat evidence/red.log
+          test "$status" -eq 1
+          grep -Fx '0 passed, 1 failed' evidence/red.log
+          grep -E 'channel\.statistics\.test\.loom:170 returning to the same day accepts only the latest zoom request: expectation failed: .*interactionsGraph.*expected nil' evidence/red.log
+          # The nine pre-existing test behaviors are already green above.
+      - name: Native green with only reviewed production-source fix
+        shell: bash
+        run: |
+          set -euo pipefail
+          dir=packages/StatisticsUI/Sources/StatisticsUI/Loom
+          git -C app apply "$GITHUB_WORKSPACE/evidence/stats-zoom-source.patch"
+          test "$(git -C app hash-object "$dir/channel.statistics.loom")" = 170caa27076050de8f19e78798edc03e90d428e8
+          test "$(git -C app hash-object "$dir/channel.statistics.mock.json")" = 0617025e051638b243e90a3e670e82ef98c9de73
+          test "$(git -C app hash-object "$dir/channel.statistics.test.loom")" = 1ddf1847f9f5d1c1fb7fe313dea6bf85b8efb1fd
+          test "$(git -C app diff --name-only | wc -l)" -eq 3
+          git -C app diff --check
+          git -C app diff --name-only > evidence/changed-paths.txt
+          git -C app diff > evidence/candidate.patch
+          screen="$PWD/app/$dir/channel.statistics.test.loom"
+          prelude="$PWD/app/packages/LoomTelegram/Sources/LoomTelegram/Resources/prelude.loom"
+          xvfb-run -a "$LOOM_TEST_BIN" --test "$screen" --prelude "$prelude" --filter 'returning to the same day accepts only the latest zoom request' 2>&1 | tee evidence/green-filtered.log
+          grep -Fx '1 passed, 0 failed' evidence/green-filtered.log
+          xvfb-run -a "$LOOM_TEST_BIN" --test "$screen" --prelude "$prelude" 2>&1 | tee evidence/green-full.log
+          grep -Fx '10 passed, 0 failed' evidence/green-full.log
+          echo 'verified native red and green; original 9 + regression 1 passed' > evidence/verdict.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: stats-zoom-request-native-document-evidence
+          path: evidence
