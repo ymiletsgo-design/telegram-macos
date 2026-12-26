@@ -1,0 +1,131 @@
+name: Audio default stock reproduction
+on:
+  push:
+    branches: [qa/audio-default-stock-3299]
+    paths: ['.github/workflows/qa-audio-default-stock.yml']
+permissions:
+  contents: read
+jobs:
+  stock:
+    if: github.repository == 'ymiletsgo-design/telegram-macos' && github.event.repository.fork == true && github.event.repository.private == false && github.ref == 'refs/heads/qa/audio-default-stock-3299' && github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: TelegramMessenger/telegram-macos
+          ref: 8c1398af246c13bc854c78acfd253d23f1fab85c
+          path: app
+          persist-credentials: false
+          submodules: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: FFmpeg/FFmpeg
+          ref: b591b1fc0f69af869a2462963b96ef8aeeb456b6
+          path: ffmpeg-src
+          persist-credentials: false
+          submodules: false
+      - name: Verify immutable source and fixture tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence qa
+          test "$(git -C app rev-parse HEAD)" = 8c1398af246c13bc854c78acfd253d23f1fab85c
+          test "$(git -C ffmpeg-src rev-parse HEAD)" = b591b1fc0f69af869a2462963b96ef8aeeb456b6
+          test "$(git hash-object ffmpeg-src/RELEASE)" = ac2895c59674575238b0f575e64ef621ec3d4b31
+          test "$(cat ffmpeg-src/RELEASE)" = 8.1.4
+          cat ffmpeg-src/RELEASE | tee evidence/ffmpeg-version.txt
+          git -C app rev-parse HEAD | tee evidence/app-pin.txt
+          git -C ffmpeg-src rev-parse HEAD | tee evidence/ffmpeg-pin.txt
+          S=app/packages/MediaDecodeXPC/Sources/MediaDecodeSession
+          while read -r hash file; do
+            actual=$(git hash-object "$S/$file"); test "$actual" = "$hash"; printf '%s %s\n' "$actual" "$file"
+          done <<'PINS' | tee evidence/blobs.txt
+          9cd1e5c1446d9132574896c343bf2b36e74a636e MediaDecodeSession.c
+          bd0d049982f04b7925ccb1e5d419599eefc80659 MediaDecodeTiming.c
+          4f60d360305504acf1dddfe1a54b750474b61c0f MediaDecodeInput.h
+          fa4072f42d917a9cb30b88b5eceb281a27ec5e61 include/MediaDecodeSession.h
+          ba735858526b7c5446d3a3d8a2e1efbb712c374a include/MediaDecodeTiming.h
+          1a05606239549518509288f0cdf11944aab33f5b MediaDecodeHardware.h
+          b8d5a957e6a86ed8f7cd2b241748ae0f01207fa0 MediaDecodeHardware.c
+          1f2efc6bbb9da4a9e1c8921105a92917b63b6360 MediaDecodeThumbnailInput.h
+          PINS
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+          ffmpeg -version | head -n 1 | tee evidence/fixture-tool.txt
+          cc --version | head -n 1 | tee evidence/compiler.txt
+      - name: Build exact FFmpeg 8.1.4 native C libraries
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd ffmpeg-src
+          ./configure --disable-all --disable-everything --disable-autodetect --disable-programs --disable-doc --disable-network --disable-x86asm --disable-shared --enable-static --enable-avutil --enable-avcodec --enable-avformat --enable-swresample --enable-demuxer=matroska,mov --enable-decoder=pcm_s16le,flac
+          make -j4
+      - name: Compile stock Telegram and run strict synthetic reproduction
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > qa/harness.c <<'C'
+          #include "MediaDecodeSession.h"
+          #include <stdio.h>
+          #include <stdlib.h>
+          #include <math.h>
+          typedef struct {uint8_t *bytes;int64_t size;} Input;
+          static int32_t copy_input(void *opaque,int64_t offset,MDInputSink *sink,int32_t count){Input *i=opaque;if(offset<0||offset>i->size||count<0)return -1;if(count>i->size-offset)count=(int32_t)(i->size-offset);return MDInputSinkWriteBytes(sink,i->bytes,i->size,offset,count);}
+          static int eq(double a,double b){return isfinite(a)&&fabs(a-b)<.001;}
+          #define REQ(x,msg) do{if(!(x)){fprintf(stderr,"ERROR %s: %s\n",argv[1],msg);return 2;}}while(0)
+          int main(int argc,char **argv){
+            if(argc!=6)return 2;
+            int pcm=atoi(argv[2]),want=atoi(argv[3]);double start=atof(argv[4]),duration=atof(argv[5]);
+            FILE *f=fopen(argv[1],"rb");REQ(f&&!fseek(f,0,SEEK_END),"fixture open");long n=ftell(f);REQ(n>0&&n<2097152&&!fseek(f,0,SEEK_SET),"fixture size");Input in={(uint8_t*)malloc(n),n};REQ(in.bytes&&fread(in.bytes,1,n,f)==(size_t)n,"fixture read");fclose(f);
+            MDMediaTiming timing={0};MDMediaFacts facts={0};char title[128],performer[128];REQ(MDProbeInputTiming(&in,in.size,copy_input,&timing)&&timing.hasAudio,"timing");REQ(MDProbeInput(&in,in.size,copy_input,&facts,title,performer,sizeof(title))&&facts.timing.hasAudio,"metadata");
+            MDSessionOptions options={0};MDSession *s=MDSessionOpenInput(&in,in.size,copy_input,&options);REQ(s,"session open");MDMediaInfo info=MDSessionGetInfo(s);REQ(info.sampleRate==44100&&info.channels==2,"output format");
+            MDSessionFrame frame;int status,first=0,frames=0;double pts=0;
+            while((status=MDSessionRead(s,&frame))==MDDecodeFrame){REQ(frame.sampleRate==44100&&frame.channels==2&&frame.sampleCount>0&&frame.sampleCount<=65536&&frame.audioByteCount==frame.sampleCount*4&&frame.audioBytes&&frame.timescale>0&&frames<200000,"frame shape");uint8_t b[262144];REQ(MDSessionCopyAudio(s,b,frame.audioByteCount),"copy PCM");if(!frames){first=(int16_t)(b[0]|((unsigned)b[1]<<8));pts=(double)frame.pts/frame.timescale;}for(int i=0;i<frame.audioByteCount;i+=2)REQ((int16_t)(b[i]|((unsigned)b[i+1]<<8))==first,"PCM consistency");frames+=frame.sampleCount;}
+            REQ(status==MDDecodeEnd&&MDSessionRead(s,&frame)==MDDecodeEnd,"EOF");MDSessionClose(s);free(in.bytes);
+            int p=first==pcm&&frames==want,t=eq(pts,start)&&eq(timing.audioStart,start)&&eq(facts.timing.audioStart,start),d=duration<0||(eq(timing.audioDuration,duration)&&eq(facts.timing.audioDuration,duration));
+            printf("pcm=%d frames=%d pts=%.6f timing=(%.6f,%.6f) facts=(%.6f,%.6f) pcm=%s start=%s duration=%s\n",first,frames,pts,timing.audioStart,timing.audioDuration,facts.timing.audioStart,facts.timing.audioDuration,p?"PASS":"FAIL",t?"PASS":"FAIL",d?"PASS":"FAIL");return p&&t&&d?0:1;
+          }
+          C
+          S=app/packages/MediaDecodeXPC/Sources/MediaDecodeSession
+          F=ffmpeg-src
+          cc -std=gnu17 -O2 -I"$S/include" -I"$F" qa/harness.c "$S/MediaDecodeSession.c" "$S/MediaDecodeHardware.c" "$S/MediaDecodeTiming.c" "$F/libavformat/libavformat.a" "$F/libavcodec/libavcodec.a" "$F/libswresample/libswresample.a" "$F/libavutil/libavutil.a" -lm -pthread -o qa/harness
+          cat > qa/test.py <<'PY'
+          import pathlib,subprocess as s,json,struct,hashlib,math,re
+          cases=[('second-default.mkv','comment','default','pcm_s16le',16384,88200,.25,-1,1,'FAIL FAIL PASS'),('second-default.mp4','comment','default','pcm_s16le',16384,88200,0.,2.25,1,'FAIL PASS FAIL'),('first-default.mkv','default','0','pcm_s16le',4096,44100,0.,-1,0,'PASS PASS PASS'),('neither-default.mkv','0','0','pcm_s16le',4096,44100,0.,-1,0,'PASS PASS PASS'),('both-default.mkv','default','default','pcm_s16le',4096,44100,0.,-1,0,'PASS PASS PASS'),('unsupported-default.mkv','0','default','pcm_s16be',4096,44100,0.,-1,0,'PASS PASS PASS')]
+          for name,fst,snd,codec,pcm,frames,start,duration,rc,gates in cases:
+           p=pathlib.Path('qa')/name
+           c=['ffmpeg','-v','error','-nostdin','-f','lavfi','-i','aevalsrc=0.125|0.125:s=44100:d=1','-itsoffset','0.25','-f','lavfi','-i','aevalsrc=0.5|0.5:s=44100:d=2','-map','0:a','-map','1:a','-metadata:s:a:0','language=eng','-metadata:s:a:1','language=eng','-disposition:a:0',fst,'-disposition:a:1',snd,'-c:a:0','pcm_s16le','-c:a:1',codec]
+           c+=['-movflags','frag_keyframe+empty_moov','-f','mp4'] if name.endswith('.mp4') else ['-f','matroska']
+           payload=s.check_output(c+['pipe:1']);p.write_bytes(payload)
+           streams=json.loads(s.check_output(['ffprobe','-v','error','-show_streams','-of','json',str(p)]))['streams'];assert len(streams)==2
+           for i,st in enumerate(streams):
+            assert st['codec_name']==('pcm_s16le' if i==0 else codec),st
+            assert st['disposition']['default']==int((fst,snd)[i]=='default'),st
+            assert st['disposition']['comment']==int((fst,snd)[i]=='comment'),st
+            assert st['sample_rate']=='44100' and st['channels']==2 and st.get('tags',{}).get('language')=='eng',st
+            raw=s.check_output(['ffmpeg','-v','error','-nostdin','-i',str(p),'-map',f'0:a:{i}','-c:a','pcm_s16le','-f','s16le','pipe:1']);v=4096 if i==0 else 16384
+            assert raw==struct.pack('<hh',v,v)*(44100 if i==0 else 88200)
+           print('fixture',name,len(payload),hashlib.sha256(payload).hexdigest(),flush=True)
+           if name.endswith('.mp4'): assert abs(float(streams[0]['duration'])-1)<.001 and abs(float(streams[1]['duration'])-2.25)<.001,streams
+           else: assert abs(float(streams[0]['start_time']))<.001 and abs(float(streams[1]['start_time'])-.25)<.001,streams
+           out=s.run(['qa/harness',str(p),str(pcm),str(frames),str(start),str(duration)],capture_output=True,text=True)
+           print(out.stderr,out.stdout,sep='',end='',flush=True)
+           assert out.returncode==rc,(name,out.returncode,rc)
+           m=re.fullmatch(r'pcm=4096 frames=44100 pts=0\.000000 timing=\(0\.000000,([0-9.]+)\) facts=\(0\.000000,([0-9.]+)\) pcm=(PASS|FAIL) start=(PASS|FAIL) duration=(PASS|FAIL)\n',out.stdout);assert m,(name,out.stdout)
+           assert ' '.join(m.groups()[2:])==gates,(name,m.groups())
+           if name.endswith('.mp4'): assert abs(float(m[1])-1.)<.001 and abs(float(m[2])-1.)<.001,(name,m.groups())
+          print('STOCK CONFIRMED: 2 intended red, 4 controls green')
+          PY
+          sha256sum qa/harness.c qa/test.py | tee evidence/qa-source-sha256.txt
+          python3 -B qa/test.py 2>&1 | tee evidence/stock.log
+      - name: Upload generated evidence only
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: audio-default-stock-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 7
