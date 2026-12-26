@@ -22,18 +22,24 @@ state bar = ["image": "icon.chatActions", "label": "VoiceOver.Common.More", "hid
 func searchQuery() = searching ? query : ""
 func hasRequests() = data != nil && (data.count > 0 || count(data.requests) > 0)
 func currentRequests() = searchQuery() == "" ? (data?.requests ?? []) : (matches?.query == query ? matches.requests : [])
+// A peer can apply again. Keep suppressing stale pages of the reviewed request, not the next application.
+func reviewKey(request) = request.id + ":" + str(request.date)
 func pendingRequests() = count(reviewed) == 0 ? currentRequests()
     : count(reviewed) > 512 && count(currentRequests()) >= 256 ? pendingFromHistory(currentRequests())
-    : filter(currentRequests(), request => !contains(reviewed, request.id))
+    : filter(currentRequests(), request => !contains(reviewed, reviewKey(request)))
 func pendingFromHistory(requests) {
     let batches = chunk(reviewed, 512)
     return count(batches) * count(requests) <= 65536
-        ? reduce(batches, requests, (pending, ids) => filter(pending, request => !contains(ids, request.id)))
-        : filter(requests, request => !contains(reviewed, request.id))
+        ? pendingFromBatches(requests, batches)
+        : filter(requests, request => !contains(reviewed, reviewKey(request)))
 }
-func pendingRequest(id) = contains(reviewed, id) ? nil : first(filterEq(currentRequests(), "id", id))
+func pendingFromBatches(requests, batches) {
+    let keyed = map(requests, request => ["key": reviewKey(request), "request": request])
+    return map(reduce(batches, keyed, (pending, ids) => filter(pending, row => !contains(ids, row.key))), row => row.request)
+}
+func pendingRequest(id) = first(filter(filterEq(currentRequests(), "id", id), request => !contains(reviewed, reviewKey(request))))
 func moreMatches() = searchQuery() != "" && matches?.query == query && matches.loaded && matches.more && matches.count > count(matches.requests)
-func allReviewed(requests) = count(reviewed) >= count(requests) && all(requests, request => contains(reviewed, request.id))
+func allReviewed(requests) = count(reviewed) >= count(requests) && all(requests, request => contains(reviewed, reviewKey(request)))
 func needsSearchPage() = moreMatches() && allReviewed(matches.requests)
 func approveTitle() = l10n(data?.broadcast == true ? "RequestJoin.List.Approve.Channel" : "RequestJoin.List.Approve.Group")
 func joinedName(user) = trim((user.firstName ?? "") + " " + (user.lastName ?? ""))
@@ -95,7 +101,7 @@ on open(id) {
 on review(id, approve) {
     let request = pendingRequest(id)
     if request != nil {
-        reviewed = reviewed + [id]
+        reviewed = reviewed + [reviewKey(request)]
         if approve {
             let message = l10n(data.broadcast ? "RequestJoin.List.Tooltip.Approved.Channel" : "RequestJoin.List.Tooltip.Approved.Group", peerTitle(request))
             ui.toast(replace(message, "**", ""))

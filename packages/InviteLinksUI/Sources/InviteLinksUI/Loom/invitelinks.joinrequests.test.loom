@@ -90,3 +90,71 @@ test "a completely reviewed list needs no additional page" {
     expect(element("empty").exists)
     expectCall("peers.moreJoinRequests", count: 0)
 }
+
+test "a fresh request from a previously dismissed peer remains visible in the unfiltered list" {
+    scenario("pageEnd")
+    set(data: ["query": "", "hasChat": true, "broadcast": false, "loaded": true, "count": 1, "more": false, "requests": [["id": "10", "avatar": "peer:10", "user": ["firstName": "Lee"], "date": 1797492472]]])
+    tap("dismiss-10")
+    expectCall("peers.reviewJoinRequest", args: ["100", "10", false], count: 1)
+    set(data: ["query": "", "hasChat": true, "broadcast": false, "loaded": true, "count": 2, "more": true, "requests": [["id": "10", "avatar": "peer:10", "user": ["firstName": "Lee"], "date": 1797492472]]])
+    handle("change", args: ["data"])
+    expect(count(pendingRequests()) == 0)
+    expectCall("peers.moreJoinRequests", args: ["100", ""], count: 1)
+    set(data: ["query": "", "hasChat": true, "broadcast": false, "loaded": true, "count": 2, "more": true, "requests": [["id": "10", "avatar": "peer:10", "user": ["firstName": "Lee"], "date": 1797492473]]])
+    handle("change", args: ["data"])
+    expect(count(pendingRequests()) == 1)
+    expect(element("approve-10").exists)
+    expectCall("peers.moreJoinRequests", args: ["100", ""], count: 1)
+    set(data: ["query": "", "hasChat": true, "broadcast": false, "loaded": true, "count": 2, "more": false, "requests": [["id": "10", "avatar": "peer:10", "user": ["firstName": "Lee"], "date": 1797492472], ["id": "10", "avatar": "peer:10", "user": ["firstName": "Lee"], "date": 1797492473]]])
+    expect(count(pendingRequests()) == 1)
+    expect(pendingRequest("10").date == 1797492473)
+    tap("approve-10")
+    expectCall("peers.reviewJoinRequest", args: ["100", "10", true], count: 1)
+    expectCall("peers.reviewJoinRequest", count: 2)
+    expect(count(pendingRequests()) == 0)
+    expect(!element("10").exists)
+    handle("review", args: ["10", true])
+    expectCall("peers.reviewJoinRequest", count: 2)
+}
+
+test "a stale search page stays reviewed but the peer's new request stops auto pagination" {
+    scenario("searchEmpty")
+    set(matches: ["query": "zed", "loaded": true, "count": 1, "more": false, "requests": [["id": "10", "avatar": "peer:10", "title": "Lee", "date": 1797492472]]])
+    tap("dismiss-10")
+    expect(element("search-empty").exists)
+    set(matches: ["query": "zed", "loaded": true, "count": 2, "more": true, "requests": [["id": "10", "avatar": "peer:10", "title": "Lee", "date": 1797492472]]])
+    handle("change", args: ["matches"])
+    expect(count(pendingRequests()) == 0)
+    expectCall("peers.moreJoinRequests", args: ["100", "zed"], count: 1)
+    set(matches: ["query": "zed", "loaded": true, "count": 2, "more": true, "requests": [["id": "10", "avatar": "peer:10", "title": "Lee", "date": 1797492473]]])
+    handle("change", args: ["matches"])
+    expect(count(pendingRequests()) == 1)
+    expect(!element("search-loading").exists)
+    expect(element("approve-10").exists)
+    expectCall("peers.moreJoinRequests", args: ["100", "zed"], count: 1)
+    tap("approve-10")
+    expectCall("peers.reviewJoinRequest", args: ["100", "10", false], count: 1)
+    expectCall("peers.reviewJoinRequest", args: ["100", "10", true], count: 1)
+    expectCall("peers.moreJoinRequests", args: ["100", "zed"], count: 2)
+}
+
+test "the all reviewed preview still suppresses every original request" {
+    scenario("allReviewed")
+    expect(count(pendingRequests()) == 0)
+    expectCall("peers.reviewJoinRequest", count: 0)
+}
+
+test "chunked review history distinguishes a new request from the old request in its last batch" {
+    scenario("pageEnd")
+    set(data: ["query": "", "hasChat": true, "broadcast": false, "loaded": true, "count": 1, "more": false, "requests": [["id": "10", "avatar": "peer:10", "title": "Lee", "date": 1797492472]]])
+    tap("dismiss-10")
+    set(reviewed: split(join(range(1000, 1512), ":1797492472,") + ":1797492472", ",") + reviewed)
+    expect(count(reviewed) == 513)
+    set(data: ["query": "", "hasChat": true, "broadcast": false, "loaded": true, "count": 256, "more": false, "requests": currentRequests() + jsonParse("[{\"id\":\"" + join(range(2000, 2255), "\",\"avatar\":\"peer:10\",\"title\":\"Guest\",\"date\":1797492472},{\"id\":\"") + "\",\"avatar\":\"peer:10\",\"title\":\"Guest\",\"date\":1797492472}]")])
+    expect(count(currentRequests()) == 256)
+    expect(count(pendingRequests()) == 255)
+    set(data: ["query": "", "hasChat": true, "broadcast": false, "loaded": true, "count": 257, "more": false, "requests": currentRequests() + [["id": "10", "avatar": "peer:10", "title": "Lee", "date": 1797492473]]])
+    expect(count(pendingRequests()) == 256)
+    expect(pendingRequest("10").date == 1797492473)
+    expect(count(filterEq(pendingRequests(), "id", "10")) == 1)
+}
