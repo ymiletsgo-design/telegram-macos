@@ -1,0 +1,90 @@
+name: Storage usage vanished category exclusions native QA
+# Application source only: real native Loom document tests on the same Release CLI.
+# No account, real cache access or live Telegram API call. Native mock transport.
+on:
+  push:
+    branches: [qa/storage-vanished-3882-native-r1]
+    paths: [.github/workflows/storage-vanished-native-r1.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  mac-intel:
+    if: github.repository == 'ymiletsgo-design/telegram-macos' && github.event.repository.private == false && github.event.repository.fork == true
+    runs-on: macos-15-intel
+    timeout-minutes: 150
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
+      LOOM_SWIFTPM_NATIVE: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: TelegramMessenger/telegram-macos
+          ref: e62b0ada2c92b486b6573405d55f9b19b5557a5e
+          path: app
+          persist-credentials: false
+          submodules: false
+          fetch-depth: 1
+      - name: Require actual pinned app, Loom and native Intel SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          {
+            sw_vers
+            uname -a
+            xcodebuild -version
+            xcrun --sdk macosx --show-sdk-path
+            xcrun --sdk macosx --show-sdk-version
+            xcrun --find swift
+            swift --version
+            python3 --version
+          } | tee evidence/toolchain.log
+          test "$(uname -s)" = Darwin
+          test "$(uname -m)" = x86_64
+          test -d "$DEVELOPER_DIR"
+          grep -Fx 'Xcode 26.2' evidence/toolchain.log
+          grep -Fx 'Build version 17C52' evidence/toolchain.log
+          test "$(xcrun --sdk macosx --show-sdk-version)" = '26.2'
+          case "$(xcrun --find swift)" in "$DEVELOPER_DIR"/*) ;; *) echo 'unexpected Swift executable' >&2; exit 1 ;; esac
+          swift --version | grep -E '^Apple Swift version 6[.]2[.]3([ .(]|$)'
+          python3 -c 'import sys; assert sys.version_info >= (3,9)'
+          test "$(git -C app rev-parse HEAD)" = 'e62b0ada2c92b486b6573405d55f9b19b5557a5e'
+          pin='57fc184eccf4eab2705d6e1e40b7f1ccbf1c0167'
+          test "$(git -C app rev-parse HEAD:packages/Loom)" = "$pin"
+          git -C app -c url.https://github.com/.insteadOf=git@github.com: submodule update --init --checkout -- packages/Loom
+          test "$(git -C app/packages/Loom rev-parse HEAD)" = "$pin"
+          printf '%s\n' "$pin" > evidence/loom-pin.txt
+      - name: Materialize exact QA files and run native stock, red and candidate tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'STORAGE_QA_BUNDLE'
+          from pathlib import Path
+          import base64, hashlib, zlib
+          bundle = {
+              'manifest.json': ('7978fbc7a097ee4b3aa1587c1d6c1fc29a9102ea522f7b1001a6cd4c5f5b7400', 'eNqtVU1v3DYQvftXED4XNknxQ+o5lwIFemhyKopgSA53GWtFVeR67Qb57x1Kq3iTa31YgeJy3rx5M3z6esfYPczz/a/sHo10HAJIP0ineuOMtp3iOmgdBycGp7W2oPH+lxYU00s9L/i5HEFq0+JltE5L9NyaKIztBJfQ42C8Ub3Cng8gpMIQubHou95pJYyQ0nMlnfVD3HDHnE8NTdvoBcV5HxWCk5aIGBSouLNReO/owSnNFjXh5XPFUguF/kUbtPUMUypHDAxf/HguKU+FTZmNeTrgwoj7xIDF8zgyD/6IzI8IC0tTzbQ/w1ITjCxPW7krMQhpOrAywVyOuRY2L1hweUZWKfwmS44EWfGQl4SF/oTKFmwJdyjCx2kF83mKaTlBpUAWF8R/1whkeQxXRgv+c6bKGPgll0KvdKwc7wnp77X0Gao/3rSBdy4I7zQ3eggd9iA7iUp57VxntFMgReioOz5yz13w3UD/2OCCFrwDfRV0zqUS2teN8Az+CQ5YHj9AhU+Flp9+e/wznxf/097v1L3HUvNCrw/ntvmwN5QLJWTUXNnBgOg9MVBGgwzQOzOAi21YfPS7SP8nZxuF74lJAZQ0uMrIzlobaEqJQ48iCt4jjyB04EH7Jum3rfgF37d2jWA4mk4MIqrBU2Mk5R4McupQdILIBC4H9x61n7J/evhS8tQS2z4itVYg1cwl3TdrEWWwlnsbvHGBWg7KxXcXPQhhI6Dqu6it7uPg6bbaaHSn2grBC61o/SZ68TT+K+kfYLdxLCuFmylXvQw0RECIyjgXUPleSm6iI2OxndRUtx/EQAlj5NEC6iFCHDgZihJRX2ErifWzcdBNxrldyPIx1RHZ1ekKE7tKqeSRrizd33ZV/6DHwsqYPLInxLlsXhDIem5sIJ9rM4b63Wmu93rH/AiOHTIdjEs+Nd/Zg18ZOVILm/CFXGAKtHhuCWumVGQbK+QR/RNz+WXPUeCEbMmXN8uJaRyJUhO38dlM74DkY4l++TK145tbeZiYw7cyVkora6p5R/R0sqx8ThgSsAquMDLGy5ofniGN4Ei+df+S6nG11QPpmZf1yJz8E4HfWCzsexSzMQmp0NeJEpMuMI6FORrQXRByTvLFm/h1YNgRISAFnBAK9W09+pxKamSW87SRae0gIuS8ax8DjumUKoXtWK2T18paUZsr7+IFjHAet4ZeMgvwWm5lYW8jxEKmrw5Jms9TJeIXWEJZcV7bRwGndmo187tvd/8BHn9nsQ=='),
+              'qualify.py': ('69dca8c3788fd2c6e6a3dd3e6e75a5f5008cc9f77d59230f89a1572974973e25', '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'),
+              'qa-controls.py': ('704595d8faa9372486ec475f01824b9efd61283015d166486a9c40d8b301579e', 'eNqFVk1v2zgQvftXcHmSsIpqb/dQOOCh2DpAgO4H3CxQwDACRhw7bGSSpqi4RrH/fWdIWZYTu9HBMsU3X+8NR+Kcf9mb8AhBV2wtA7DKmuBt3TBr6v01M5YZGfQzMOetaqtAd7sqOecjvXHWB7Rw+9HK2w1zMjzW+oF1G//g8gAKsHErXcNhvW1lrVd7Jhu2HY0UrFjjoNIbMJl0rmDuUTaQT0cMLyM30DDBtuWfH/+6vZl9uVvwJtjq6T5AExq+ZL+ybLhpYNdv6VXyxX4RLFlxBjWuF8s8eveg0HfCCMR4WHtoGm3N1QOsrAeeYHZHOSyUrkJGGQn6KRgVJZrgKe132/Lm9uvdv/NZXrBaGxCTcc7QRyyBaZNKWUaHmBiGThXGKuF7yDBKxNMd4TEoAe0Oq0JbLEgQEfPZp7xsnULFMvDeehGf3c/m87/nRQz94bdDfaH1hsW87ZMwNlDcwsmmASVqJJyi5FfaYHhQebGSWJIS/ToyKSJoNNrp8NiLWd4BqSn9/pP2UAXr91lOkoZUFlIiqAmykJfIqa2fIUtJUY2R8qKyKjKTZZ06xTgvsjMqFBN6XkmjNJVNuPzI3rZ8Bo8Nde+B+is76abUTDFU0a+LI0FKnMDPBE9IfArmBfaYUMJQK3v4BsT2w7cUc9jMdAW/n77KuEe/zpAu+F6BC2zemoDBZ6T5tNO2x3ipsYk/orA+YPIRlHFtnvGsqcM5TuGYrMgfKH4UZHOQgitvHS84dqSXeFetq3UVSec7b836itTvF00FRnpt+wfIaP+fevGITAp3q8piMYM9GdoGl5XdOHR/FfuaD2hDhgQNm1IBOPoT+7Pfpr5tPZ7LMwcJTRd8MBIGB0qko3P0g9vEhBCJhumJcemsy85hE1cvwCglGJUdZ0YHy89G61meDp0sJssXVZ/sjpfnfA1Umh6IWfC4Xgr+rjUeaoykSnJT1tZu+EUvvbwDT/0z9NZAjd2uzfqyC2qIgXVSFk07qVkaOZftYxMNHMT1Unx4fznp2GmnciBXg9hvxUzd2XlI0xLNxj+JGPs3aWefEHvnWzgDP+1vwosfZDC9kfheKroMp/wzqsL++HzLHlpdqwNH/x1P+3HKTC7PrA5FI3/8JioOOPL2cqq9PnoRml+/ye/1IM3xa8fO03uGv2fONjrOp6b/Hknv5P6DBC3Z5Hd8T67TIOs3kjjDb5WqlnpTYoj/AWl43t4='),
+              'storage-vanished.patch': ('03bd1cb50659d3e8a232e44c5bb365b4a21d3731cf0c0bdc395bb7dbd5103a57', 'eNrlV0tv4zYQvutXTHVYyLCtSHZeDeBtWm8PC7S9BHsKfGCkkUyEIVWScuMt8t87lCxbst081m67bXUwJHIe33Dmm6FTnmUwHObcAjspWHLPcjQnH5hlnwy9fvp4cqNKnWyt/aTUw4mxStNnWLrFUNAS3B1swuMyxUc4Q3Ye4XkYRvFpPMrOII6i89NTbzgcHgGn1+/3j4H1+hqGl+PBJfTpN47h+toDJSGZM5ljINkD9uB3D9zDM3DfMJmAn5Jpv9lwzx3TMIFb33Ir0L8CJxBiyi2XOXwH/i9swXNmuZLhByXRh6vO2o8k6Q/AR8nuBKZkwOoSZ96wsU/OE1VKG5TSoMDEYtqD9xARhrWMewRaeODGOLcTYHIZKDtHbYLeAHgKk/dkRlrGpWlZclu9ntdvOavwa2TpEt69q7/mzNxYZo1b+DMs/W0suVZlgeQYGhy7Mjw1tI8L1MuPabDS2JLbuCLRjAuLeiuATmxkcjuo/aez8vby4bTNuANqzHwz2a/kV/H6VD1b2AUvyOF+2aeNm9Xrk5cei94WjT0Gx9d2VkRP4/giYxiGl2yEowt2PKJvPB3O9o0tR/lvzwZj6NPvxaiivHvwsaB8BHVp/0YJweAesfgZZRn4heYLZnE6JwIQUfExwcIxd1pJd7d7xDWfpyQ2jHs91y/iXsfFtrZDypEUnWxEsk9e3+s7xOAvmORmTqVDSqI0pGRAKhCK+pMGW2oJDLJSCEhYMkdIBFIr4tIqWi+YtpwJqDrOip0GbeD4fAW3YRi6N0JbMX3VdeizofpmxSrLBH2Oo4i+Eoo1rzGTmQ3Hbl3Y1NmKubLKnZN/t7SV0CiKZoP1/oKn2N2nmpnVdmazFWmpBacCA3Kd5wKntcslKTGdG3LbWGnk9wbW4B7twf082h0c9Uxo+a+GwI6UO//vhfBX63XKp0yIOs+uQF1B3iQaUYZr8UHdU69c/vcanCqZcf1Aw+HNlleAb5tIKRPVeFn7jL8UrFN8xenH8ejLyubshbIZd/ZpLuBu1e36MZYn9zSMup5ahhiRmXX3T9v71PyTLow3F+8aw6s1GlCzTrKC9nSZtA2v58oAdnSfz1Z0+a/K1uuz8TyFXzrQLblG6gfnNqj7fDSOXtUPggJlSteHsLr7OC+b09yc2/qEqghn7uLV6BFFnV7GhMFDyNuaNEIxZxqMZIUhNAYKjQb1AoHKqD1/FF1G18VBm8yCRjeK/qdDpgmsykY3smapCW03sOMU6Vtg7p5/hfJvw/FVJf6gKB0j97QBgnNYFzg61aMu1Vlj3P13cbeK6l8oZKT9uWI0ghLp6i6p8dfSabFEK2Pok8TM/L9P9WPnrr1u+GfsVso/e3v9a2L6Su++dbc7zuX3yfsDsD72OA=='),
+              'storage-vanished-fixtures.patch': ('2f7b52ec076f1673102a8e96c6484e809a124edf067ec38b5416122c042b7c9f', 'eNrlVs1v2jAUv+eveMqhCgJCAu3aIVViY5dJ26nqCXFwk5dg1bUz22Ftp/7veyYNJYBa2rKt2zgg+33+3mec8iyDbjfnFlivYMkly9H0PjHLzg0dzz/3zlSpkzXaF6WuesYqTdewdMTQorGhIDpc7MeOx2WK15DG8XHGMAxPWB/7xwziKHp3eOh1u919Ifba7fbeUI9G0H1/1BlAm/6P+zAaeeB+eF1gYoNEldIG32eoMbhELL6iLAO/0HzOLI5nzBq/Q7IJFpYrOV5IN9mtVgd8npJYN2614PQU4lbDxbq2Q8qRFJ1sRLJ3XttrO8Tgz5nkZoapcylKQ0oGpAKhZI4abKklMMhKISBhyQwhEcg0cGkV0QumLWcClEQffnhth8GgDVLK1RAmYRi6E6HVyNIbfwhWl0jXGTNn1oWypFhlmaDrIIrollCseYWZzFR23W/iwh6CX8yUVS5P/sWNXQj1o2jaWfLnPMUmn3pmWtmZTlvVYcZkKjAg13kucFy5vCElpnNDbmsrtfzWwGrc/S24H0e7gSOhQ44r/p0Lf0PK5f+DEP49vSr5mAlR1dk1qGvIs0QjynAp3oFF4w1d/bcaHCuZcX2F6fMt3wOe1JFSJVxZp0uf8UvBOsUdsh/H/Ze1zdETbTNo8DMucLPrNv0Yy5NL1GueVgwxGmbW5B+u8q+4SZownt28Sww7a9Sgpo1iBaU0KOhAK4K2x6QRnLK0xtxhXffxakUnf1W1dq/G4yP8VELX5Gqpj85tUO35aBDttA+CAmXKZR7y1FReHrL5kLdlhhYRTuHgAGo9GlGnlzFh8DXDu/KlEYo502AkKwyhMVBoNKjnCNRGq98flcFDcxCTWdDoPkX/6UemDmxRjWZkNakObTOw/TTpc2Bu5n+B8rfheFOFf1WUbiK3rAGC87otsPdRj5qjzmrjxF+8Kph7jUJG2reLiUZQIr1/S2r8VjotlmhlDF1JzMz+/VHfd+1W6YbfYrNT/uzr9dfE9EbfvtW228/j9877CeBPwzM='),
+              'storage-vanished-source.patch': ('482d18caf6546bbde4c82206fb8b57325fedc919653ff0f7ae59faf90ecc41f5', 'eNqtUrFOwzAQ3fMVh4cqUZo0gVJVSIEOZUBCLIgJMVzjS2qR2pXtICrUf8cuLZRQxEBvsHx3z++9O5mLqoIkqYUFHCyxfMaazGCKFh+Muz7cDO5Vq8tO7VapxcBYpV2atr6YNq4Es39TBEJyeoVzwlFGozTN8mF+Wp1DnmWj4TBIkuQIPoM4jo/hdTKBZHzWH0PszjyHySQAJaGco6wplLigCN4C8CEq8DkUBTDuqNmu4WOGGgp4ZFbYhtgFeEBKXFgha7gCdocvokYrlEynShKDi2+1a4dkfWAkcdYQdwRWt/QUJDt+J16qVtqwlYYaKi3xCC4hcx4+MT4asrAQxnjZAlCuQmXnpE0Y9UFwKC4djbQopNlj8q0oCuI9sY1/TchX0Ot9ZHM09xat8YXfvMRdL7VW7ZKcMOx8/MQIblyfXkivbni4fdHBfUk5aCUaS7ozwLfZHGV3qMPb2ar9vZx9Gr+gHc1JcfgR28zL3O/peG/E0gkexq6/ZLbXdfAOcw0zBg=='),
+          }
+          root = Path("storage-qa")
+          root.mkdir(exist_ok=False)
+          for name, (expected, encoded) in bundle.items():
+              raw = zlib.decompress(base64.b64decode(encoded, validate=True))
+              assert hashlib.sha256(raw).hexdigest() == expected, name
+              assert not Path(name).is_absolute() and ".." not in Path(name).parts
+              (root / name).write_bytes(raw)
+              print(expected, name)
+          STORAGE_QA_BUNDLE
+          python3 -B storage-qa/qa-controls.py | tee evidence/qa-controls.log
+          python3 -B storage-qa/qualify.py "$PWD/app" "$PWD/evidence/native"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: storage-vanished-native-r1-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 7
