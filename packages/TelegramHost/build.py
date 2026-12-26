@@ -51,10 +51,25 @@ def call_library():
     return CALL_ENGINE / architecture() / "lib" / ("call_engine.dll" if SYSTEM == "Windows" else "libcall_engine.so")
 
 
+def default_jobs():
+    process_count = getattr(os, "process_cpu_count", None)
+    affinity = getattr(os, "sched_getaffinity", None)
+    try:
+        if process_count is not None:
+            available = process_count()
+        elif affinity is not None:
+            available = len(affinity(0))
+        else:
+            available = None
+    except OSError:
+        available = None
+    return available or os.cpu_count() or 1
+
+
 def call_engine(jobs=None):
     library = call_library()
     if jobs or not (library.parents[1] / "SHA256SUMS").is_file():
-        run(sys.executable, "-B", CALLS.with_name("calls_windows.py") if SYSTEM == "Windows" else CALLS, CALL_ENGINE, "--jobs", jobs or os.cpu_count() or 1, "--arch", architecture())
+        run(sys.executable, "-B", CALLS.with_name("calls_windows.py") if SYSTEM == "Windows" else CALLS, CALL_ENGINE, "--jobs", jobs or default_jobs(), "--arch", architecture())
     if not library.is_file():
         sys.exit(f"Call engine library not found: {library}")
     return library.parent
@@ -280,7 +295,7 @@ def main():
     parser = argparse.ArgumentParser(description="Builds Telegram for Linux or Windows, or for macOS in a window that gpui draws, from packages/ and prints where it is.")
     parser.add_argument("--engine", type=Path, default=os.environ.get("TELEGRAM_ENGINE"), help="the folder of tools/engine/stage.py (default: TELEGRAM_ENGINE)")
     parser.add_argument("--configuration", choices=("debug", "release"), default="debug")
-    parser.add_argument("--jobs", type=int, default=os.cpu_count() or 1)
+    parser.add_argument("--jobs", type=int, default=default_jobs(), help="parallel jobs (default: CPUs available to this process if known)")
     parser.add_argument("--scratch", type=Path, default=PACKAGE / ".build", help="the build folder (default: .build)")
     parser.add_argument("--sample-account", action="store_true", help="a release build starts with --sample too, as tools/render-compare needs it")
     parser.add_argument("--services", type=Path, help="on macOS, a Telegram.app of the same commit, whose helper services decode photos, stickers and films here too")
