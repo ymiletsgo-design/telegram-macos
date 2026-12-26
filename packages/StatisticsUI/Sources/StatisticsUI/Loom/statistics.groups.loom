@@ -93,16 +93,6 @@ component DatedHeader(text, dates) {
     }.padding(leading: headerInset, top: 4, bottom: 7, trailing: 34)
 }
 
-component ChartSection(graph, chart) {
-    SectionGap()
-    Header(text: l10n(graph.titleKey))
-    if graph.id == "growthGraph" {
-        GrowthChart(chart: chart).id(graph.id)
-    } else {
-        StatsChart(chart: chart).id(graph.id)
-    }
-}
-
 let rankingRowHeight = 56
 
 component RankedPeer(id, member, peer) {

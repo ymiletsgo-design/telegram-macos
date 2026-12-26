@@ -144,6 +144,8 @@ test "a late zoom reply cannot replace the last day selected on the same chart" 
     handle("statsChartZoom", args: ["chart:interactionsGraph#3", 1795262400])
     advance(25)
     expect(state("chartDetails").interactionsGraph.data.x[0] == 1795262400)
+    expect(element("interactionsGraph").exists)
+    expect(element("chart:interactionsGraph#3").exists)
     advance(75)
     expect(state("chartDetails").interactionsGraph.data.x[0] == 1795262400)
 }
@@ -171,4 +173,20 @@ test "returning to the same day accepts only the latest zoom request" {
     advance(50)
     expect(state("chartDetails").interactionsGraph.data.x[0] == 1795176000)
     expect(state("chartDetails").interactionsGraph.data.series[0].values == [30, 31])
+}
+
+test "chart sections preserve growth and regular chart IDs and exclusions" {
+    set(data: [
+        "ready": true, "loading": false, "overview": [:], "posts": [],
+        "charts": [
+            "growthGraph": ["id": "growthGraph", "state": "skeleton", "seriesCount": 1, "source": "chart:growthGraph#1"],
+            "followersGraph": ["id": "followersGraph", "state": "skeleton", "seriesCount": 2, "source": "chart:followersGraph#2"],
+            "muteGraph": ["id": "muteGraph", "state": "empty", "source": "chart:muteGraph#3"]
+        ]
+    ])
+    expect(element("growthGraph").exists)
+    expect(element("chart:growthGraph#1").exists)
+    expect(element("followersGraph").exists)
+    expect(element("chart:followersGraph#2").exists)
+    expect(!element("muteGraph").exists)
 }

@@ -80,16 +80,6 @@ on statsChartZoom(source, x) {
 }
 on statsChartZoomOut(id) { chartDetails[id] = nil }
 
-component ChartSection(graph, chart) {
-    SectionGap()
-    Header(text: l10n(graph.titleKey))
-    if graph.id == "growthGraph" {
-        GrowthChart(chart: chart, detail: chartDetails[graph.id]).id(graph.id)
-    } else {
-        StatsChart(chart: chart, detail: chartDetails[graph.id]).id(graph.id)
-    }
-}
-
 component PostThumbnail(post) {
     PostThumb(image: post.image, story: post.story, live: post.live).margin(trailing: post.story ? 14 : 10)
 }
@@ -140,7 +130,7 @@ FillScreen(bottom: 0) {
                 Header(text: l10n("ChannelStats.Overview"))
                 StatisticsOverview(overview: channelOverview(data), titles: metricTitles()).id("overview")
                 for graph in channelGraphs(data.charts, data.loading) key graph.id {
-                    ChartSection(graph: graph, chart: data.charts[graph.id])
+                    ChartSection(graph: graph, chart: data.charts[graph.id], detail: chartDetails[graph.id])
                 }
                 if !data.loading {
                     SectionGap()

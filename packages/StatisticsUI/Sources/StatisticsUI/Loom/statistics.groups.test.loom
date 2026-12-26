@@ -93,3 +93,20 @@ test "the overview compares the theme inks itself" {
     expect(overviewInks([[0, 0, 0, 1], [0, 1, 0, 1], [1, 0, 0, 1]]) == ["textMatchesGreen": false, "textMatchesRed": false, "redMatchesGreen": false])
     expect(overviewInks([[0, 1, 0, 1], [0, 1, 0, 1], [0, 1, 0, 1]]) == ["textMatchesGreen": true, "textMatchesRed": true, "redMatchesGreen": true])
 }
+
+test "group chart sections preserve growth and regular chart IDs and exclusions" {
+    set(data: [
+        "dates": ["start": "Nov 1", "end": "Nov 30"], "overview": [:],
+        "posters": [], "admins": [], "inviters": [],
+        "charts": [
+            "growthGraph": ["id": "growthGraph", "state": "skeleton", "seriesCount": 1, "source": "chart:growthGraph#1"],
+            "membersGraph": ["id": "membersGraph", "state": "skeleton", "seriesCount": 2, "source": "chart:membersGraph#2"],
+            "newMembersBySourceGraph": ["id": "newMembersBySourceGraph", "state": "empty", "source": "chart:newMembersBySourceGraph#3"]
+        ]
+    ])
+    expect(element("growthGraph").exists)
+    expect(element("chart:growthGraph#1").exists)
+    expect(element("membersGraph").exists)
+    expect(element("chart:membersGraph#2").exists)
+    expect(!element("newMembersBySourceGraph").exists)
+}

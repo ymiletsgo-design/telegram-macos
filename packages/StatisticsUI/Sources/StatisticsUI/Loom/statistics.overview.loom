@@ -132,3 +132,13 @@ component GrowthChart(chart, detail = nil) {
         }.padding(h: rowInset, v: 12)
     }
 }
+
+component ChartSection(graph, chart, detail = nil) {
+    SectionGap()
+    Header(text: l10n(graph.titleKey))
+    if graph.id == "growthGraph" {
+        GrowthChart(chart: chart, detail: detail).id(graph.id)
+    } else {
+        StatsChart(chart: chart, detail: detail).id(graph.id)
+    }
+}
