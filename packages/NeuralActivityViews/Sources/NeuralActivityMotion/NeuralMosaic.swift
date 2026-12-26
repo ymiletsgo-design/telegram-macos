@@ -454,9 +454,9 @@ public final class NeuralMosaic {
                     let xRange = Self.trimmedCircleRange(centerX: piece.x, dy2: dy2, limit: limit, s: s, px: px, xBox: xBox)
                     guard !xRange.isEmpty else { continue }
                     let rowBase = y * width
+                    var x = xRange.lowerBound
                     if dy2 >= highSq {
                         let dy2Vec = SIMD4<Float>(repeating: dy2)
-                        var x = xRange.lowerBound
                         while x + 4 <= xRange.upperBound {
                             let dx = (Float(x) + first4 + 0.5) * px - piece.x
                             let p4 = (dx * dx + dy2Vec) * invVec
@@ -472,25 +472,17 @@ public final class NeuralMosaic {
                             glowB[b] = bl0[0]; glowB[b + 1] = bl0[1]; glowB[b + 2] = bl0[2]; glowB[b + 3] = bl0[3]
                             x += 4
                         }
-                        while x < xRange.upperBound {
-                            let dx = (Float(x) + 0.5) * px - piece.x
-                            let idx = rowBase + x
-                            let h = exp(-(dx * dx + dy2) * inverse) * strength
-                            glow[idx] += h; glowR[idx] += cr * h; glowG[idx] += cg * h; glowB[idx] += cb * h
-                            x += 1
+                    }
+                    for xi in x ..< xRange.upperBound {
+                        let dx = (Float(xi) + 0.5) * px - piece.x
+                        let d2 = dx * dx + dy2
+                        let idx = rowBase + xi
+                        if d2 < highSq {
+                            let b = (d2 <= lowSq ? 1 : 1 - Self.smoothstep(low, high, d2.squareRoot())) * rise
+                            if b > body[idx] { body[idx] = b; flyR[idx] = cr; flyG[idx] = cg; flyB[idx] = cb }
                         }
-                    } else {
-                        for x in xRange {
-                            let dx = (Float(x) + 0.5) * px - piece.x
-                            let d2 = dx * dx + dy2
-                            let idx = rowBase + x
-                            if d2 < highSq {
-                                let b = (d2 <= lowSq ? 1 : 1 - Self.smoothstep(low, high, d2.squareRoot())) * rise
-                                if b > body[idx] { body[idx] = b; flyR[idx] = cr; flyG[idx] = cg; flyB[idx] = cb }
-                            }
-                            let h = exp(-d2 * inverse) * strength
-                            glow[idx] += h; glowR[idx] += cr * h; glowG[idx] += cg * h; glowB[idx] += cb * h
-                        }
+                        let h = exp(-d2 * inverse) * strength
+                        glow[idx] += h; glowR[idx] += cr * h; glowG[idx] += cg * h; glowB[idx] += cb * h
                     }
                 }
                 continue
@@ -502,9 +494,9 @@ public final class NeuralMosaic {
                 let xRange = Self.trimmedCircleRange(centerX: piece.x, dy2: dy2, limit: limit, s: s, px: px, xBox: xBox)
                 guard !xRange.isEmpty else { continue }
                 let rowBase = y * width
+                var x = xRange.lowerBound
                 if dy2 >= highSq {
                     let dy2Vec = SIMD4<Float>(repeating: dy2)
-                    var x = xRange.lowerBound
                     while x + 4 <= xRange.upperBound {
                         let dx = (Float(x) + first4 + 0.5) * px - piece.x
                         let p4 = (dx * dx + dy2Vec) * invVec
@@ -520,25 +512,17 @@ public final class NeuralMosaic {
                         glowBArr[b] = bl0[0]; glowBArr[b + 1] = bl0[1]; glowBArr[b + 2] = bl0[2]; glowBArr[b + 3] = bl0[3]
                         x += 4
                     }
-                    while x < xRange.upperBound {
-                        let dx = (Float(x) + 0.5) * px - piece.x
-                        let idx = rowBase + x
-                        let h = exp(-(dx * dx + dy2) * inverse) * strength
-                        glowArr[idx] += h; glowRArr[idx] += cr * h; glowGArr[idx] += cg * h; glowBArr[idx] += cb * h
-                        x += 1
+                }
+                for xi in x ..< xRange.upperBound {
+                    let dx = (Float(xi) + 0.5) * px - piece.x
+                    let d2 = dx * dx + dy2
+                    let idx = rowBase + xi
+                    if d2 < highSq {
+                        let b = (d2 <= lowSq ? 1 : 1 - Self.smoothstep(low, high, d2.squareRoot())) * rise
+                        if b > bodyArr[idx] { bodyArr[idx] = b; flyRArr[idx] = cr; flyGArr[idx] = cg; flyBArr[idx] = cb }
                     }
-                } else {
-                    for x in xRange {
-                        let dx = (Float(x) + 0.5) * px - piece.x
-                        let d2 = dx * dx + dy2
-                        let idx = rowBase + x
-                        if d2 < highSq {
-                            let b = (d2 <= lowSq ? 1 : 1 - Self.smoothstep(low, high, d2.squareRoot())) * rise
-                            if b > bodyArr[idx] { bodyArr[idx] = b; flyRArr[idx] = cr; flyGArr[idx] = cg; flyBArr[idx] = cb }
-                        }
-                        let h = exp(-d2 * inverse) * strength
-                        glowArr[idx] += h; glowRArr[idx] += cr * h; glowGArr[idx] += cg * h; glowBArr[idx] += cb * h
-                    }
+                    let h = exp(-d2 * inverse) * strength
+                    glowArr[idx] += h; glowRArr[idx] += cr * h; glowGArr[idx] += cg * h; glowBArr[idx] += cb * h
                 }
             }
         }
