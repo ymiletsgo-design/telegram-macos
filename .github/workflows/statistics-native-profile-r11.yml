@@ -1,0 +1,276 @@
+name: Statistics shared chart section Release native QA R11
+on:
+  push:
+    branches: [qa/statistics-chart-section-3885-profile-r11]
+    paths: [.github/workflows/statistics-native-profile-r11.yml]
+permissions:
+  contents: read
+jobs:
+  mac-document:
+    if: github.repository == 'ymiletsgo-design/telegram-macos' && github.event.repository.private == false
+    runs-on: macos-15-intel
+    timeout-minutes: 120
+    env:
+      QA_MODE: mac
+      DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
+      LOOM_SWIFTPM_NATIVE: '1'
+      LOOM_BENCH: '1'
+      PATCH_MANIFEST: '{"base":"2bc9ae801cd05c1ce763bcea0323f8cdaf92677d","pre":{"packages/StatisticsUI/Sources/StatisticsUI/Loom/channel.statistics.loom":"170caa27076050de8f19e78798edc03e90d428e8","packages/StatisticsUI/Sources/StatisticsUI/Loom/channel.statistics.test.loom":"1ddf1847f9f5d1c1fb7fe313dea6bf85b8efb1fd","packages/StatisticsUI/Sources/StatisticsUI/Loom/statistics.groups.loom":"206e768ab61ef12b1982b20a1b35a45386f517e7","packages/StatisticsUI/Sources/StatisticsUI/Loom/statistics.groups.test.loom":"387cc5fb06d8307f5417e9189c98353701798c48","packages/StatisticsUI/Sources/StatisticsUI/Loom/statistics.overview.loom":"5512bfe1421a374deb4467e8872c2f9da2089877"},"post":{"packages/StatisticsUI/Sources/StatisticsUI/Loom/channel.statistics.loom":"997a43687c459d1fc9ca2dcf8e4795566a4d6f1d","packages/StatisticsUI/Sources/StatisticsUI/Loom/channel.statistics.test.loom":"e5debb26a9bcee40ec4f78deb5a9b9c740fd56de","packages/StatisticsUI/Sources/StatisticsUI/Loom/statistics.groups.loom":"3c95aa0f3a8497d21fd9cdb7dcd1308ae304a4f6","packages/StatisticsUI/Sources/StatisticsUI/Loom/statistics.groups.test.loom":"16045844b5c31934b9ebc7050dbd86a8b03c05be","packages/StatisticsUI/Sources/StatisticsUI/Loom/statistics.overview.loom":"66ba19591e794412c376240ba1ae890dca5e1817"},"patch_sha256":"b853a3fd52bb2ecf61743f160471df3bec1e76774c327dbf47ea57799ddece62"}'
+      CANDIDATE_PATCH: 'ZGlmZiAtLWdpdCBhL3BhY2thZ2VzL1N0YXRpc3RpY3NVSS9Tb3VyY2VzL1N0YXRpc3RpY3NVSS9Mb29tL2NoYW5uZWwuc3RhdGlzdGljcy5sb29tIGIvcGFja2FnZXMvU3RhdGlzdGljc1VJL1NvdXJjZXMvU3RhdGlzdGljc1VJL0xvb20vY2hhbm5lbC5zdGF0aXN0aWNzLmxvb20KaW5kZXggMTcwY2FhMjcwNzYwNTBkZThmMTllNzg3OThlZGMwM2U5MGQ0MjhlOC4uOTk3YTQzNjg3YzQ1OWQxZmM5Y2EyZGNmOGU0Nzk1NTY2YTRkNmYxZCAxMDA2NDQKLS0tIGEvcGFja2FnZXMvU3RhdGlzdGljc1VJL1NvdXJjZXMvU3RhdGlzdGljc1VJL0xvb20vY2hhbm5lbC5zdGF0aXN0aWNzLmxvb20KKysrIGIvcGFja2FnZXMvU3RhdGlzdGljc1VJL1NvdXJjZXMvU3RhdGlzdGljc1VJL0xvb20vY2hhbm5lbC5zdGF0aXN0aWNzLmxvb20KQEAgLTgwLDE2ICs4MCw2IEBAIG9uIHN0YXRzQ2hhcnRab29tKHNvdXJjZSwgeCkgewogfQogb24gc3RhdHNDaGFydFpvb21PdXQoaWQpIHsgY2hhcnREZXRhaWxzW2lkXSA9IG5pbCB9CiAKLWNvbXBvbmVudCBDaGFydFNlY3Rpb24oZ3JhcGgsIGNoYXJ0KSB7Ci0gICAgU2VjdGlvbkdhcCgpCi0gICAgSGVhZGVyKHRleHQ6IGwxMG4oZ3JhcGgudGl0bGVLZXkpKQotICAgIGlmIGdyYXBoLmlkID09ICJncm93dGhHcmFwaCIgewotICAgICAgICBHcm93dGhDaGFydChjaGFydDogY2hhcnQsIGRldGFpbDogY2hhcnREZXRhaWxzW2dyYXBoLmlkXSkuaWQoZ3JhcGguaWQpCi0gICAgfSBlbHNlIHsKLSAgICAgICAgU3RhdHNDaGFydChjaGFydDogY2hhcnQsIGRldGFpbDogY2hhcnREZXRhaWxzW2dyYXBoLmlkXSkuaWQoZ3JhcGguaWQpCi0gICAgfQotfQotCiBjb21wb25lbnQgUG9zdFRodW1ibmFpbChwb3N0KSB7CiAgICAgUG9zdFRodW1iKGltYWdlOiBwb3N0LmltYWdlLCBzdG9yeTogcG9zdC5zdG9yeSwgbGl2ZTogcG9zdC5saXZlKS5tYXJnaW4odHJhaWxpbmc6IHBvc3Quc3RvcnkgPyAxNCA6IDEwKQogfQpAQCAtMTQwLDcgKzEzMCw3IEBAIEZpbGxTY3JlZW4oYm90dG9tOiAwKSB7CiAgICAgICAgICAgICAgICAgSGVhZGVyKHRleHQ6IGwxMG4oIkNoYW5uZWxTdGF0cy5PdmVydmlldyIpKQogICAgICAgICAgICAgICAgIFN0YXRpc3RpY3NPdmVydmlldyhvdmVydmlldzogY2hhbm5lbE92ZXJ2aWV3KGRhdGEpLCB0aXRsZXM6IG1ldHJpY1RpdGxlcygpKS5pZCgib3ZlcnZpZXciKQogICAgICAgICAgICAgICAgIGZvciBncmFwaCBpbiBjaGFubmVsR3JhcGhzKGRhdGEuY2hhcnRzLCBkYXRhLmxvYWRpbmcpIGtleSBncmFwaC5pZCB7Ci0gICAgICAgICAgICAgICAgICAgIENoYXJ0U2VjdGlvbihncmFwaDogZ3JhcGgsIGNoYXJ0OiBkYXRhLmNoYXJ0c1tncmFwaC5pZF0pCisgICAgICAgICAgICAgICAgICAgIENoYXJ0U2VjdGlvbihncmFwaDogZ3JhcGgsIGNoYXJ0OiBkYXRhLmNoYXJ0c1tncmFwaC5pZF0sIGRldGFpbDogY2hhcnREZXRhaWxzW2dyYXBoLmlkXSkKICAgICAgICAgICAgICAgICB9CiAgICAgICAgICAgICAgICAgaWYgIWRhdGEubG9hZGluZyB7CiAgICAgICAgICAgICAgICAgICAgIFNlY3Rpb25HYXAoKQpkaWZmIC0tZ2l0IGEvcGFja2FnZXMvU3RhdGlzdGljc1VJL1NvdXJjZXMvU3RhdGlzdGljc1VJL0xvb20vY2hhbm5lbC5zdGF0aXN0aWNzLnRlc3QubG9vbSBiL3BhY2thZ2VzL1N0YXRpc3RpY3NVSS9Tb3VyY2VzL1N0YXRpc3RpY3NVSS9Mb29tL2NoYW5uZWwuc3RhdGlzdGljcy50ZXN0Lmxvb20KaW5kZXggMWRkZjE4NDdmOWY1ZDFjMWZiN2ZlMzEzZGVhNmJmODViOGVmYjFmZC4uZTVkZWJiMjZhOWJjZWU0MGVjNGY3OGRlYjVhOWI5Yzc0MGZkNTZkZSAxMDA2NDQKLS0tIGEvcGFja2FnZXMvU3RhdGlzdGljc1VJL1NvdXJjZXMvU3RhdGlzdGljc1VJL0xvb20vY2hhbm5lbC5zdGF0aXN0aWNzLnRlc3QubG9vbQorKysgYi9wYWNrYWdlcy9TdGF0aXN0aWNzVUkvU291cmNlcy9TdGF0aXN0aWNzVUkvTG9vbS9jaGFubmVsLnN0YXRpc3RpY3MudGVzdC5sb29tCkBAIC0xNDQsNiArMTQ0LDggQEAgdGVzdCAiYSBsYXRlIHpvb20gcmVwbHkgY2Fubm90IHJlcGxhY2UgdGhlIGxhc3QgZGF5IHNlbGVjdGVkIG9uIHRoZSBzYW1lIGNoYXJ0IgogICAgIGhhbmRsZSgic3RhdHNDaGFydFpvb20iLCBhcmdzOiBbImNoYXJ0OmludGVyYWN0aW9uc0dyYXBoIzMiLCAxNzk1MjYyNDAwXSkKICAgICBhZHZhbmNlKDI1KQogICAgIGV4cGVjdChzdGF0ZSgiY2hhcnREZXRhaWxzIikuaW50ZXJhY3Rpb25zR3JhcGguZGF0YS54WzBdID09IDE3OTUyNjI0MDApCisgICAgZXhwZWN0KGVsZW1lbnQoImludGVyYWN0aW9uc0dyYXBoIikuZXhpc3RzKQorICAgIGV4cGVjdChlbGVtZW50KCJjaGFydDppbnRlcmFjdGlvbnNHcmFwaCMzIikuZXhpc3RzKQogICAgIGFkdmFuY2UoNzUpCiAgICAgZXhwZWN0KHN0YXRlKCJjaGFydERldGFpbHMiKS5pbnRlcmFjdGlvbnNHcmFwaC5kYXRhLnhbMF0gPT0gMTc5NTI2MjQwMCkKIH0KQEAgLTE3MiwzICsxNzQsMTkgQEAgdGVzdCAicmV0dXJuaW5nIHRvIHRoZSBzYW1lIGRheSBhY2NlcHRzIG9ubHkgdGhlIGxhdGVzdCB6b29tIHJlcXVlc3QiIHsKICAgICBleHBlY3Qoc3RhdGUoImNoYXJ0RGV0YWlscyIpLmludGVyYWN0aW9uc0dyYXBoLmRhdGEueFswXSA9PSAxNzk1MTc2MDAwKQogICAgIGV4cGVjdChzdGF0ZSgiY2hhcnREZXRhaWxzIikuaW50ZXJhY3Rpb25zR3JhcGguZGF0YS5zZXJpZXNbMF0udmFsdWVzID09IFszMCwgMzFdKQogfQorCit0ZXN0ICJjaGFydCBzZWN0aW9ucyBwcmVzZXJ2ZSBncm93dGggYW5kIHJlZ3VsYXIgY2hhcnQgSURzIGFuZCBleGNsdXNpb25zIiB7CisgICAgc2V0KGRhdGE6IFsKKyAgICAgICAgInJlYWR5IjogdHJ1ZSwgImxvYWRpbmciOiBmYWxzZSwgIm92ZXJ2aWV3IjogWzpdLCAicG9zdHMiOiBbXSwKKyAgICAgICAgImNoYXJ0cyI6IFsKKyAgICAgICAgICAgICJncm93dGhHcmFwaCI6IFsiaWQiOiAiZ3Jvd3RoR3JhcGgiLCAic3RhdGUiOiAic2tlbGV0b24iLCAic2VyaWVzQ291bnQiOiAxLCAic291cmNlIjogImNoYXJ0Omdyb3d0aEdyYXBoIzEiXSwKKyAgICAgICAgICAgICJmb2xsb3dlcnNHcmFwaCI6IFsiaWQiOiAiZm9sbG93ZXJzR3JhcGgiLCAic3RhdGUiOiAic2tlbGV0b24iLCAic2VyaWVzQ291bnQiOiAyLCAic291cmNlIjogImNoYXJ0OmZvbGxvd2Vyc0dyYXBoIzIiXSwKKyAgICAgICAgICAgICJtdXRlR3JhcGgiOiBbImlkIjogIm11dGVHcmFwaCIsICJzdGF0ZSI6ICJlbXB0eSIsICJzb3VyY2UiOiAiY2hhcnQ6bXV0ZUdyYXBoIzMiXQorICAgICAgICBdCisgICAgXSkKKyAgICBleHBlY3QoZWxlbWVudCgiZ3Jvd3RoR3JhcGgiKS5leGlzdHMpCisgICAgZXhwZWN0KGVsZW1lbnQoImNoYXJ0Omdyb3d0aEdyYXBoIzEiKS5leGlzdHMpCisgICAgZXhwZWN0KGVsZW1lbnQoImZvbGxvd2Vyc0dyYXBoIikuZXhpc3RzKQorICAgIGV4cGVjdChlbGVtZW50KCJjaGFydDpmb2xsb3dlcnNHcmFwaCMyIikuZXhpc3RzKQorICAgIGV4cGVjdCghZWxlbWVudCgibXV0ZUdyYXBoIikuZXhpc3RzKQorfQpkaWZmIC0tZ2l0IGEvcGFja2FnZXMvU3RhdGlzdGljc1VJL1NvdXJjZXMvU3RhdGlzdGljc1VJL0xvb20vc3RhdGlzdGljcy5ncm91cHMubG9vbSBiL3BhY2thZ2VzL1N0YXRpc3RpY3NVSS9Tb3VyY2VzL1N0YXRpc3RpY3NVSS9Mb29tL3N0YXRpc3RpY3MuZ3JvdXBzLmxvb20KaW5kZXggMjA2ZTc2OGFiNjFlZjEyYjE5ODJiMjBhMWIzNWE0NTM4NmY1MTdlNy4uM2M5NWFhMGYzYTg0OTdkMjFmZDljZGI3ZGNkMTMwOGFlMzA0YTRmNiAxMDA2NDQKLS0tIGEvcGFja2FnZXMvU3RhdGlzdGljc1VJL1NvdXJjZXMvU3RhdGlzdGljc1VJL0xvb20vc3RhdGlzdGljcy5ncm91cHMubG9vbQorKysgYi9wYWNrYWdlcy9TdGF0aXN0aWNzVUkvU291cmNlcy9TdGF0aXN0aWNzVUkvTG9vbS9zdGF0aXN0aWNzLmdyb3Vwcy5sb29tCkBAIC05MywxNiArOTMsNiBAQCBjb21wb25lbnQgRGF0ZWRIZWFkZXIodGV4dCwgZGF0ZXMpIHsKICAgICB9LnBhZGRpbmcobGVhZGluZzogaGVhZGVySW5zZXQsIHRvcDogNCwgYm90dG9tOiA3LCB0cmFpbGluZzogMzQpCiB9CiAKLWNvbXBvbmVudCBDaGFydFNlY3Rpb24oZ3JhcGgsIGNoYXJ0KSB7Ci0gICAgU2VjdGlvbkdhcCgpCi0gICAgSGVhZGVyKHRleHQ6IGwxMG4oZ3JhcGgudGl0bGVLZXkpKQotICAgIGlmIGdyYXBoLmlkID09ICJncm93dGhHcmFwaCIgewotICAgICAgICBHcm93dGhDaGFydChjaGFydDogY2hhcnQpLmlkKGdyYXBoLmlkKQotICAgIH0gZWxzZSB7Ci0gICAgICAgIFN0YXRzQ2hhcnQoY2hhcnQ6IGNoYXJ0KS5pZChncmFwaC5pZCkKLSAgICB9Ci19Ci0KIGxldCByYW5raW5nUm93SGVpZ2h0ID0gNTYKIAogY29tcG9uZW50IFJhbmtlZFBlZXIoaWQsIG1lbWJlciwgcGVlcikgewpkaWZmIC0tZ2l0IGEvcGFja2FnZXMvU3RhdGlzdGljc1VJL1NvdXJjZXMvU3RhdGlzdGljc1VJL0xvb20vc3RhdGlzdGljcy5ncm91cHMudGVzdC5sb29tIGIvcGFja2FnZXMvU3RhdGlzdGljc1VJL1NvdXJjZXMvU3RhdGlzdGljc1VJL0xvb20vc3RhdGlzdGljcy5ncm91cHMudGVzdC5sb29tCmluZGV4IDM4N2NjNWZiMDZkODMwN2Y1NDE3ZTkxODljOTgzNTM3MDE3OThjNDguLjE2MDQ1ODQ0YjVjMzE5MzRiOWViYzcwNTBkYmQ4NmE4YjAzYzA1YmUgMTAwNjQ0Ci0tLSBhL3BhY2thZ2VzL1N0YXRpc3RpY3NVSS9Tb3VyY2VzL1N0YXRpc3RpY3NVSS9Mb29tL3N0YXRpc3RpY3MuZ3JvdXBzLnRlc3QubG9vbQorKysgYi9wYWNrYWdlcy9TdGF0aXN0aWNzVUkvU291cmNlcy9TdGF0aXN0aWNzVUkvTG9vbS9zdGF0aXN0aWNzLmdyb3Vwcy50ZXN0Lmxvb20KQEAgLTkzLDMgKzkzLDIwIEBAIHRlc3QgInRoZSBvdmVydmlldyBjb21wYXJlcyB0aGUgdGhlbWUgaW5rcyBpdHNlbGYiIHsKICAgICBleHBlY3Qob3ZlcnZpZXdJbmtzKFtbMCwgMCwgMCwgMV0sIFswLCAxLCAwLCAxXSwgWzEsIDAsIDAsIDFdXSkgPT0gWyJ0ZXh0TWF0Y2hlc0dyZWVuIjogZmFsc2UsICJ0ZXh0TWF0Y2hlc1JlZCI6IGZhbHNlLCAicmVkTWF0Y2hlc0dyZWVuIjogZmFsc2VdKQogICAgIGV4cGVjdChvdmVydmlld0lua3MoW1swLCAxLCAwLCAxXSwgWzAsIDEsIDAsIDFdLCBbMCwgMSwgMCwgMV1dKSA9PSBbInRleHRNYXRjaGVzR3JlZW4iOiB0cnVlLCAidGV4dE1hdGNoZXNSZWQiOiB0cnVlLCAicmVkTWF0Y2hlc0dyZWVuIjogdHJ1ZV0pCiB9CisKK3Rlc3QgImdyb3VwIGNoYXJ0IHNlY3Rpb25zIHByZXNlcnZlIGdyb3d0aCBhbmQgcmVndWxhciBjaGFydCBJRHMgYW5kIGV4Y2x1c2lvbnMiIHsKKyAgICBzZXQoZGF0YTogWworICAgICAgICAiZGF0ZXMiOiBbInN0YXJ0IjogIk5vdiAxIiwgImVuZCI6ICJOb3YgMzAiXSwgIm92ZXJ2aWV3IjogWzpdLAorICAgICAgICAicG9zdGVycyI6IFtdLCAiYWRtaW5zIjogW10sICJpbnZpdGVycyI6IFtdLAorICAgICAgICAiY2hhcnRzIjogWworICAgICAgICAgICAgImdyb3d0aEdyYXBoIjogWyJpZCI6ICJncm93dGhHcmFwaCIsICJzdGF0ZSI6ICJza2VsZXRvbiIsICJzZXJpZXNDb3VudCI6IDEsICJzb3VyY2UiOiAiY2hhcnQ6Z3Jvd3RoR3JhcGgjMSJdLAorICAgICAgICAgICAgIm1lbWJlcnNHcmFwaCI6IFsiaWQiOiAibWVtYmVyc0dyYXBoIiwgInN0YXRlIjogInNrZWxldG9uIiwgInNlcmllc0NvdW50IjogMiwgInNvdXJjZSI6ICJjaGFydDptZW1iZXJzR3JhcGgjMiJdLAorICAgICAgICAgICAgIm5ld01lbWJlcnNCeVNvdXJjZUdyYXBoIjogWyJpZCI6ICJuZXdNZW1iZXJzQnlTb3VyY2VHcmFwaCIsICJzdGF0ZSI6ICJlbXB0eSIsICJzb3VyY2UiOiAiY2hhcnQ6bmV3TWVtYmVyc0J5U291cmNlR3JhcGgjMyJdCisgICAgICAgIF0KKyAgICBdKQorICAgIGV4cGVjdChlbGVtZW50KCJncm93dGhHcmFwaCIpLmV4aXN0cykKKyAgICBleHBlY3QoZWxlbWVudCgiY2hhcnQ6Z3Jvd3RoR3JhcGgjMSIpLmV4aXN0cykKKyAgICBleHBlY3QoZWxlbWVudCgibWVtYmVyc0dyYXBoIikuZXhpc3RzKQorICAgIGV4cGVjdChlbGVtZW50KCJjaGFydDptZW1iZXJzR3JhcGgjMiIpLmV4aXN0cykKKyAgICBleHBlY3QoIWVsZW1lbnQoIm5ld01lbWJlcnNCeVNvdXJjZUdyYXBoIikuZXhpc3RzKQorfQpkaWZmIC0tZ2l0IGEvcGFja2FnZXMvU3RhdGlzdGljc1VJL1NvdXJjZXMvU3RhdGlzdGljc1VJL0xvb20vc3RhdGlzdGljcy5vdmVydmlldy5sb29tIGIvcGFja2FnZXMvU3RhdGlzdGljc1VJL1NvdXJjZXMvU3RhdGlzdGljc1VJL0xvb20vc3RhdGlzdGljcy5vdmVydmlldy5sb29tCmluZGV4IDU1MTJiZmUxNDIxYTM3NGRlYjQ0NjdlODg3MmMyZjlkYTIwODk4NzcuLjY2YmExOTU5MWU3OTQ0MTJjMzc2MjQwYmExYWU4OTBkY2E1ZTE4MTcgMTAwNjQ0Ci0tLSBhL3BhY2thZ2VzL1N0YXRpc3RpY3NVSS9Tb3VyY2VzL1N0YXRpc3RpY3NVSS9Mb29tL3N0YXRpc3RpY3Mub3ZlcnZpZXcubG9vbQorKysgYi9wYWNrYWdlcy9TdGF0aXN0aWNzVUkvU291cmNlcy9TdGF0aXN0aWNzVUkvTG9vbS9zdGF0aXN0aWNzLm92ZXJ2aWV3Lmxvb20KQEAgLTEzMiwzICsxMzIsMTMgQEAgY29tcG9uZW50IEdyb3d0aENoYXJ0KGNoYXJ0LCBkZXRhaWwgPSBuaWwpIHsKICAgICAgICAgfS5wYWRkaW5nKGg6IHJvd0luc2V0LCB2OiAxMikKICAgICB9CiB9CisKK2NvbXBvbmVudCBDaGFydFNlY3Rpb24oZ3JhcGgsIGNoYXJ0LCBkZXRhaWwgPSBuaWwpIHsKKyAgICBTZWN0aW9uR2FwKCkKKyAgICBIZWFkZXIodGV4dDogbDEwbihncmFwaC50aXRsZUtleSkpCisgICAgaWYgZ3JhcGguaWQgPT0gImdyb3d0aEdyYXBoIiB7CisgICAgICAgIEdyb3d0aENoYXJ0KGNoYXJ0OiBjaGFydCwgZGV0YWlsOiBkZXRhaWwpLmlkKGdyYXBoLmlkKQorICAgIH0gZWxzZSB7CisgICAgICAgIFN0YXRzQ2hhcnQoY2hhcnQ6IGNoYXJ0LCBkZXRhaWw6IGRldGFpbCkuaWQoZ3JhcGguaWQpCisgICAgfQorfQo='
+      MOCK_CHANNEL_STATISTICS: 'eyJ3aWR0aCI6NDgwLCJoZWlnaHQiOjEzMDAsImxpYnJhcmllcyI6eyJhcHAuZnVsbERhdGUiOnsidmFsdWUiOiJOb3YgMjAsIDIwMjYifX0sInN0YXRlIjp7ImRhdGEiOnsicmVhZHkiOnRydWUsImxvYWRpbmciOmZhbHNlLCJvdmVydmlldyI6eyJmb2xsb3dlcnMiOnsiY3VycmVudCI6MTIwMTQyLCJwcmV2aW91cyI6MTE1ODIxLCJ2YWx1ZSI6IjEyMC4xSyIsImRlbHRhTWFnbml0dWRlIjoiNC4zSyJ9LCJlbmFibGVkTm90aWZpY2F0aW9ucyI6eyJ2YWx1ZSI6MzQuNSwidG90YWwiOjEwMC4wfSwidmlld3NQZXJQb3N0Ijp7ImN1cnJlbnQiOjk1MCwicHJldmlvdXMiOjEwMDAsInZhbHVlIjoiOTUwIiwiZGVsdGFNYWduaXR1ZGUiOiI1MCJ9LCJzaGFyZXNQZXJQb3N0Ijp7ImN1cnJlbnQiOjUwMCwicHJldmlvdXMiOjUwMCwidmFsdWUiOiI1MDAiLCJkZWx0YU1hZ25pdHVkZSI6IjAifSwicmVhY3Rpb25zUGVyUG9zdCI6eyJjdXJyZW50IjoxMiwicHJldmlvdXMiOjAsInZhbHVlIjoiMTIiLCJkZWx0YU1hZ25pdHVkZSI6IjEyIn19LCJjaGFydHMiOnt9LCJwb3N0cyI6W3siaWQiOiJwMSIsInRpdGxlIjoiSGVsbG8iLCJkYXRlIjoxNzk1MjYyNDAwLCJ2aWV3cyI6MTIzNCwic2hhcmVzIjoxNTAwLCJsaWtlcyI6MjQwMCwiaW1hZ2UiOiJpY29uLmNoYW5uZWxTdGF0c0xpa2VzIiwic3RvcnkiOmZhbHNlLCJsaXZlIjpmYWxzZX0seyJpZCI6InAyIiwidGl0bGUiOiJBIHN0b3J5IiwiZGF0ZSI6MTc5NTE3NjAwMCwidmlld3MiOjk5LCJzaGFyZXMiOjAsImxpa2VzIjozLCJpbWFnZSI6Imljb24uY2hhbm5lbFN0YXRzU2hhcmVzIiwic3RvcnkiOnRydWUsImxpdmUiOmZhbHNlfV19LCJwZWVySWQiOiItMTAwMSJ9LCJzY2VuYXJpb3MiOnsicmVhZHkiOnt9LCJvdmVybGFwcGluZ1pvb20iOnsic3RhdGUiOnsiZGF0YSI6eyJyZWFkeSI6dHJ1ZSwibG9hZGluZyI6ZmFsc2UsIm92ZXJ2aWV3Ijp7fSwiY2hhcnRzIjp7ImludGVyYWN0aW9uc0dyYXBoIjp7ImlkIjoiaW50ZXJhY3Rpb25zR3JhcGgiLCJzdGF0ZSI6InNrZWxldG9uIiwic2VyaWVzQ291bnQiOjIsInNvdXJjZSI6ImNoYXJ0OmludGVyYWN0aW9uc0dyYXBoIzMifX0sInBvc3RzIjpbXX19LCJsaWJyYXJpZXMiOnsic3RhdHMuY2hhcnREZXRhaWwiOnsic2VxdWVuY2UiOlt7ImRlbGF5TXMiOjEwMCwidmFsdWUiOnsiaWQiOiJpbnRlcmFjdGlvbnNHcmFwaCIsInNvdXJjZSI6ImNoYXJ0OmludGVyYWN0aW9uc0dyYXBoIzMiLCJ4IjpbMTc5NTE3NjAwMF19fSx7ImRlbGF5TXMiOjI1LCJ2YWx1ZSI6eyJpZCI6ImludGVyYWN0aW9uc0dyYXBoIiwic291cmNlIjoiY2hhcnQ6aW50ZXJhY3Rpb25zR3JhcGgjMyIsIngiOlsxNzk1MjYyNDAwXX19XX19fSwibG9hZGluZyI6eyJzdGF0ZSI6eyJkYXRhIjp7InJlYWR5Ijp0cnVlLCJsb2FkaW5nIjp0cnVlLCJvdmVydmlldyI6e30sImNoYXJ0cyI6e30sInBvc3RzIjpbXX19fSwiY2hhcnRTZWN0aW9uRGlzcGxheSI6eyJzdGF0ZSI6eyJkYXRhIjp7InJlYWR5Ijp0cnVlLCJsb2FkaW5nIjpmYWxzZSwib3ZlcnZpZXciOnt9LCJjaGFydHMiOnsiZ3Jvd3RoR3JhcGgiOnsiaWQiOiJncm93dGhHcmFwaCIsInNvdXJjZSI6ImNoYXJ0Omdyb3d0aEdyYXBoIzEiLCJzdGF0ZSI6ImNoYXJ0Iiwia2luZCI6ImxpbmVzIiwic2VyaWVzIjpbeyJpZCI6InkwIiwibmFtZSI6Ikdyb3d0aCIsImNvbG9yIjoiIzRmOWRkYyIsInZhbHVlcyI6WzEwMiwxMDYsMTA4LDExNl19XSwieCI6WzE3OTUwMDMyMDAsMTc5NTA4OTYwMCwxNzk1MTc2MDAwLDE3OTUyNjI0MDBdLCJjdXJyZW5jeSI6IiIsInJhdGUiOjEsInpvb21hYmxlIjp0cnVlLCJ6b29tZWQiOmZhbHNlLCJzZXJpZXNDb3VudCI6MX0sImZvbGxvd2Vyc0dyYXBoIjp7ImlkIjoiZm9sbG93ZXJzR3JhcGgiLCJzb3VyY2UiOiJjaGFydDpmb2xsb3dlcnNHcmFwaCMyIiwic3RhdGUiOiJjaGFydCIsImtpbmQiOiJsaW5lcyIsInNlcmllcyI6W3siaWQiOiJ5MCIsIm5hbWUiOiJGb2xsb3dlcnMiLCJjb2xvciI6IiM0ZjlkZGMiLCJ2YWx1ZXMiOlsxMCwxOCwxNCwyNF19LHsiaWQiOiJ5MSIsIm5hbWUiOiJVbmZvbGxvd3MiLCJjb2xvciI6IiM2NmI4NzIiLCJ2YWx1ZXMiOlszLDEsNywyXX1dLCJ4IjpbMTc5NTAwMzIwMCwxNzk1MDg5NjAwLDE3OTUxNzYwMDAsMTc5NTI2MjQwMF0sImN1cnJlbmN5IjoiIiwicmF0ZSI6MSwiem9vbWFibGUiOnRydWUsInpvb21lZCI6ZmFsc2UsInNlcmllc0NvdW50IjoyfSwibXV0ZUdyYXBoIjp7ImlkIjoibXV0ZUdyYXBoIiwic291cmNlIjoiY2hhcnQ6bXV0ZUdyYXBoIzMiLCJzdGF0ZSI6ImVtcHR5In19LCJwb3N0cyI6W119LCJjaGFydERldGFpbHMiOnt9LCJwZW5kaW5nWm9vbSI6e319fSwiY2hhcnRTZWN0aW9uRGV0YWlscyI6eyJzdGF0ZSI6eyJkYXRhIjp7InJlYWR5Ijp0cnVlLCJsb2FkaW5nIjpmYWxzZSwib3ZlcnZpZXciOnt9LCJjaGFydHMiOnsiZ3Jvd3RoR3JhcGgiOnsiaWQiOiJncm93dGhHcmFwaCIsInNvdXJjZSI6ImNoYXJ0Omdyb3d0aEdyYXBoIzEiLCJzdGF0ZSI6ImNoYXJ0Iiwia2luZCI6ImxpbmVzIiwic2VyaWVzIjpbeyJpZCI6InkwIiwibmFtZSI6Ikdyb3d0aCIsImNvbG9yIjoiIzRmOWRkYyIsInZhbHVlcyI6WzEwMiwxMDYsMTA4LDExNl19XSwieCI6WzE3OTUwMDMyMDAsMTc5NTA4OTYwMCwxNzk1MTc2MDAwLDE3OTUyNjI0MDBdLCJjdXJyZW5jeSI6IiIsInJhdGUiOjEsInpvb21hYmxlIjp0cnVlLCJ6b29tZWQiOmZhbHNlLCJzZXJpZXNDb3VudCI6MX0sImZvbGxvd2Vyc0dyYXBoIjp7ImlkIjoiZm9sbG93ZXJzR3JhcGgiLCJzb3VyY2UiOiJjaGFydDpmb2xsb3dlcnNHcmFwaCMyIiwic3RhdGUiOiJjaGFydCIsImtpbmQiOiJsaW5lcyIsInNlcmllcyI6W3siaWQiOiJ5MCIsIm5hbWUiOiJGb2xsb3dlcnMiLCJjb2xvciI6IiM0ZjlkZGMiLCJ2YWx1ZXMiOlsxMCwxOCwxNCwyNF19LHsiaWQiOiJ5MSIsIm5hbWUiOiJVbmZvbGxvd3MiLCJjb2xvciI6IiM2NmI4NzIiLCJ2YWx1ZXMiOlszLDEsNywyXX1dLCJ4IjpbMTc5NTAwMzIwMCwxNzk1MDg5NjAwLDE3OTUxNzYwMDAsMTc5NTI2MjQwMF0sImN1cnJlbmN5IjoiIiwicmF0ZSI6MSwiem9vbWFibGUiOnRydWUsInpvb21lZCI6ZmFsc2UsInNlcmllc0NvdW50IjoyfSwibXV0ZUdyYXBoIjp7ImlkIjoibXV0ZUdyYXBoIiwic291cmNlIjoiY2hhcnQ6bXV0ZUdyYXBoIzMiLCJzdGF0ZSI6ImVtcHR5In19LCJwb3N0cyI6W119LCJjaGFydERldGFpbHMiOnsiZ3Jvd3RoR3JhcGgiOnsic291cmNlIjoiY2hhcnQ6Z3Jvd3RoR3JhcGgjMSIsImRhdGEiOnsiaWQiOiJncm93dGhHcmFwaCIsInNvdXJjZSI6ImNoYXJ0Omdyb3d0aEdyYXBoIzEiLCJzdGF0ZSI6ImNoYXJ0Iiwia2luZCI6ImxpbmVzIiwic2VyaWVzIjpbeyJpZCI6InkwIiwibmFtZSI6Ilpvb20gZ3Jvd3RoIiwiY29sb3IiOiIjZDc3OTMyIiwidmFsdWVzIjpbMjgsMTgsMzUsMTFdfV0sIngiOlsxNzk1MTc2MDAwLDE3OTUxNzk2MDAsMTc5NTE4MzIwMCwxNzk1MTg2ODAwXSwiY3VycmVuY3kiOiIiLCJyYXRlIjoxLCJ6b29tYWJsZSI6dHJ1ZSwiem9vbWVkIjp0cnVlLCJzZXJpZXNDb3VudCI6MX19LCJmb2xsb3dlcnNHcmFwaCI6eyJzb3VyY2UiOiJjaGFydDpmb2xsb3dlcnNHcmFwaCMyIiwiZGF0YSI6eyJpZCI6ImZvbGxvd2Vyc0dyYXBoIiwic291cmNlIjoiY2hhcnQ6Zm9sbG93ZXJzR3JhcGgjMiIsInN0YXRlIjoiY2hhcnQiLCJraW5kIjoibGluZXMiLCJzZXJpZXMiOlt7ImlkIjoieTAiLCJuYW1lIjoiWm9vbSBmb2xsb3dlcnMiLCJjb2xvciI6IiM4NjU3YzkiLCJ2YWx1ZXMiOls2LDMyLDE0LDldfSx7ImlkIjoieTEiLCJuYW1lIjoiWm9vbSBvdGhlciIsImNvbG9yIjoiIzY2Yjg3MiIsInZhbHVlcyI6WzUsMywyLDhdfV0sIngiOlsxNzk1MTc2MDAwLDE3OTUxNzk2MDAsMTc5NTE4MzIwMCwxNzk1MTg2ODAwXSwiY3VycmVuY3kiOiIiLCJyYXRlIjoxLCJ6b29tYWJsZSI6dHJ1ZSwiem9vbWVkIjp0cnVlLCJzZXJpZXNDb3VudCI6Mn19fSwicGVuZGluZ1pvb20iOnt9fX0sInJlcGVhdGVkRGF5Wm9vbSI6eyJzdGF0ZSI6eyJkYXRhIjp7InJlYWR5Ijp0cnVlLCJsb2FkaW5nIjpmYWxzZSwib3ZlcnZpZXciOnt9LCJjaGFydHMiOnsiaW50ZXJhY3Rpb25zR3JhcGgiOnsiaWQiOiJpbnRlcmFjdGlvbnNHcmFwaCIsInNvdXJjZSI6ImNoYXJ0OmludGVyYWN0aW9uc0dyYXBoIzMiLCJzdGF0ZSI6ImNoYXJ0Iiwia2luZCI6InR3b0F4aXNTdGVwIiwieCI6WzE3OTUxNzYwMDAsMTc5NTI2MjQwMF0sInNlcmllcyI6W3siaWQiOiJ5MCIsIm5hbWUiOiJWaWV3cyIsImNvbG9yIjoiIzAwN0FGRiIsInZhbHVlcyI6WzEwLDIwXX1dLCJ6b29tYWJsZSI6dHJ1ZSwiem9vbWVkIjpmYWxzZX19LCJwb3N0cyI6W119fSwibGlicmFyaWVzIjp7InN0YXRzLmNoYXJ0RGV0YWlsIjp7InNlcXVlbmNlIjpbeyJkZWxheU1zIjoxMDAsInZhbHVlIjp7ImlkIjoiaW50ZXJhY3Rpb25zR3JhcGgiLCJzb3VyY2UiOiJjaGFydDppbnRlcmFjdGlvbnNHcmFwaCMzIiwic3RhdGUiOiJjaGFydCIsImtpbmQiOiJ0d29BeGlzU3RlcCIsIngiOlsxNzk1MTc2MDAwLDE3OTUxNzYzMDBdLCJzZXJpZXMiOlt7ImlkIjoieTAiLCJuYW1lIjoiVmlld3MiLCJjb2xvciI6IiMwMDdBRkYiLCJ2YWx1ZXMiOlsxMCwxMV19XSwiem9vbWFibGUiOmZhbHNlLCJ6b29tZWQiOnRydWV9fSx7ImRlbGF5TXMiOjI1LCJ2YWx1ZSI6eyJpZCI6ImludGVyYWN0aW9uc0dyYXBoIiwic291cmNlIjoiY2hhcnQ6aW50ZXJhY3Rpb25zR3JhcGgjMyIsInN0YXRlIjoiY2hhcnQiLCJraW5kIjoidHdvQXhpc1N0ZXAiLCJ4IjpbMTc5NTI2MjQwMCwxNzk1MjYyNzAwXSwic2VyaWVzIjpbeyJpZCI6InkwIiwibmFtZSI6IlZpZXdzIiwiY29sb3IiOiIjMDA3QUZGIiwidmFsdWVzIjpbMjAsMjFdfV0sInpvb21hYmxlIjpmYWxzZSwiem9vbWVkIjp0cnVlfX0seyJkZWxheU1zIjoxNTAsInZhbHVlIjp7ImlkIjoiaW50ZXJhY3Rpb25zR3JhcGgiLCJzb3VyY2UiOiJjaGFydDppbnRlcmFjdGlvbnNHcmFwaCMzIiwic3RhdGUiOiJjaGFydCIsImtpbmQiOiJ0d29BeGlzU3RlcCIsIngiOlsxNzk1MTc2MDAwLDE3OTUxNzYzMDBdLCJzZXJpZXMiOlt7ImlkIjoieTAiLCJuYW1lIjoiVmlld3MiLCJjb2xvciI6IiMwMDdBRkYiLCJ2YWx1ZXMiOlszMCwzMV19XSwiem9vbWFibGUiOmZhbHNlLCJ6b29tZWQiOnRydWV9fV19fX19fQo='
+      MOCK_STATISTICS_GROUPS: 'ewogICJ3aWR0aCI6IDQ4MCwKICAiaGVpZ2h0IjogMTMwMCwKICAic3RhdGUiOiB7CiAgICAicGVlcklkIjogIi0xMDAiCiAgfSwKICAic2NlbmFyaW9zIjogewogICAgInJlYWR5Ijoge30sCiAgICAibG9hZGluZyI6IHsKICAgICAgImxpYnJhcmllcyI6IHsKICAgICAgICAic3RhdHMuZ3JvdXAiOiB7CiAgICAgICAgICAidmFsdWUiOiB7CiAgICAgICAgICAgICJvdmVydmlldyI6IHt9LAogICAgICAgICAgICAiY2hhcnRzIjoge30sCiAgICAgICAgICAgICJwb3N0ZXJzIjogW10sCiAgICAgICAgICAgICJhZG1pbnMiOiBbXSwKICAgICAgICAgICAgImludml0ZXJzIjogW10KICAgICAgICAgIH0KICAgICAgICB9CiAgICAgIH0KICAgIH0sCiAgICAiY2hhcnRTZWN0aW9uRGlzcGxheSI6IHsKICAgICAgInN0YXRlIjogewogICAgICAgICJkYXRhIjogewogICAgICAgICAgImRhdGVzIjogewogICAgICAgICAgICAic3RhcnQiOiAiTm92IDEiLAogICAgICAgICAgICAiZW5kIjogIk5vdiAzMCIKICAgICAgICAgIH0sCiAgICAgICAgICAib3ZlcnZpZXciOiB7fSwKICAgICAgICAgICJjaGFydHMiOiB7CiAgICAgICAgICAgICJncm93dGhHcmFwaCI6IHsKICAgICAgICAgICAgICAiaWQiOiAiZ3Jvd3RoR3JhcGgiLAogICAgICAgICAgICAgICJzb3VyY2UiOiAiY2hhcnQ6Z3Jvd3RoR3JhcGgjMSIsCiAgICAgICAgICAgICAgInN0YXRlIjogImNoYXJ0IiwKICAgICAgICAgICAgICAia2luZCI6ICJsaW5lcyIsCiAgICAgICAgICAgICAgInNlcmllcyI6IFsKICAgICAgICAgICAgICAgIHsKICAgICAgICAgICAgICAgICAgImlkIjogInkwIiwKICAgICAgICAgICAgICAgICAgIm5hbWUiOiAiR3Jvd3RoIiwKICAgICAgICAgICAgICAgICAgImNvbG9yIjogIiM0ZjlkZGMiLAogICAgICAgICAgICAgICAgICAidmFsdWVzIjogWwogICAgICAgICAgICAgICAgICAgIDEwMiwKICAgICAgICAgICAgICAgICAgICAxMDYsCiAgICAgICAgICAgICAgICAgICAgMTA4LAogICAgICAgICAgICAgICAgICAgIDExNgogICAgICAgICAgICAgICAgICBdCiAgICAgICAgICAgICAgICB9CiAgICAgICAgICAgICAgXSwKICAgICAgICAgICAgICAieCI6IFsKICAgICAgICAgICAgICAgIDE3OTUwMDMyMDAsCiAgICAgICAgICAgICAgICAxNzk1MDg5NjAwLAogICAgICAgICAgICAgICAgMTc5NTE3NjAwMCwKICAgICAgICAgICAgICAgIDE3OTUyNjI0MDAKICAgICAgICAgICAgICBdLAogICAgICAgICAgICAgICJjdXJyZW5jeSI6ICIiLAogICAgICAgICAgICAgICJyYXRlIjogMSwKICAgICAgICAgICAgICAiem9vbWFibGUiOiB0cnVlLAogICAgICAgICAgICAgICJ6b29tZWQiOiBmYWxzZSwKICAgICAgICAgICAgICAic2VyaWVzQ291bnQiOiAxCiAgICAgICAgICAgIH0sCiAgICAgICAgICAgICJtZW1iZXJzR3JhcGgiOiB7CiAgICAgICAgICAgICAgImlkIjogIm1lbWJlcnNHcmFwaCIsCiAgICAgICAgICAgICAgInNvdXJjZSI6ICJjaGFydDptZW1iZXJzR3JhcGgjMiIsCiAgICAgICAgICAgICAgInN0YXRlIjogImNoYXJ0IiwKICAgICAgICAgICAgICAia2luZCI6ICJsaW5lcyIsCiAgICAgICAgICAgICAgInNlcmllcyI6IFsKICAgICAgICAgICAgICAgIHsKICAgICAgICAgICAgICAgICAgImlkIjogInkwIiwKICAgICAgICAgICAgICAgICAgIm5hbWUiOiAiTWVtYmVycyIsCiAgICAgICAgICAgICAgICAgICJjb2xvciI6ICIjNGY5ZGRjIiwKICAgICAgICAgICAgICAgICAgInZhbHVlcyI6IFsKICAgICAgICAgICAgICAgICAgICAxMDAsCiAgICAgICAgICAgICAgICAgICAgMTE2LAogICAgICAgICAgICAgICAgICAgIDExMiwKICAgICAgICAgICAgICAgICAgICAxMzIKICAgICAgICAgICAgICAgICAgXQogICAgICAgICAgICAgICAgfSwKICAgICAgICAgICAgICAgIHsKICAgICAgICAgICAgICAgICAgImlkIjogInkxIiwKICAgICAgICAgICAgICAgICAgIm5hbWUiOiAiTGVhdmluZyIsCiAgICAgICAgICAgICAgICAgICJjb2xvciI6ICIjNjZiODcyIiwKICAgICAgICAgICAgICAgICAgInZhbHVlcyI6IFsKICAgICAgICAgICAgICAgICAgICAzLAogICAgICAgICAgICAgICAgICAgIDEsCiAgICAgICAgICAgICAgICAgICAgNywKICAgICAgICAgICAgICAgICAgICAyCiAgICAgICAgICAgICAgICAgIF0KICAgICAgICAgICAgICAgIH0KICAgICAgICAgICAgICBdLAogICAgICAgICAgICAgICJ4IjogWwogICAgICAgICAgICAgICAgMTc5NTAwMzIwMCwKICAgICAgICAgICAgICAgIDE3OTUwODk2MDAsCiAgICAgICAgICAgICAgICAxNzk1MTc2MDAwLAogICAgICAgICAgICAgICAgMTc5NTI2MjQwMAogICAgICAgICAgICAgIF0sCiAgICAgICAgICAgICAgImN1cnJlbmN5IjogIiIsCiAgICAgICAgICAgICAgInJhdGUiOiAxLAogICAgICAgICAgICAgICJ6b29tYWJsZSI6IHRydWUsCiAgICAgICAgICAgICAgInpvb21lZCI6IGZhbHNlLAogICAgICAgICAgICAgICJzZXJpZXNDb3VudCI6IDIKICAgICAgICAgICAgfSwKICAgICAgICAgICAgIm5ld01lbWJlcnNCeVNvdXJjZUdyYXBoIjogewogICAgICAgICAgICAgICJpZCI6ICJuZXdNZW1iZXJzQnlTb3VyY2VHcmFwaCIsCiAgICAgICAgICAgICAgInNvdXJjZSI6ICJjaGFydDpuZXdNZW1iZXJzQnlTb3VyY2VHcmFwaCMzIiwKICAgICAgICAgICAgICAic3RhdGUiOiAiZW1wdHkiCiAgICAgICAgICAgIH0KICAgICAgICAgIH0sCiAgICAgICAgICAicG9zdGVycyI6IFtdLAogICAgICAgICAgImFkbWlucyI6IFtdLAogICAgICAgICAgImludml0ZXJzIjogW10KICAgICAgICB9LAogICAgICAgICJtZW1iZXJzIjogW10KICAgICAgfSwKICAgICAgImxpYnJhcmllcyI6IHsKICAgICAgICAic3RhdHMuZ3JvdXAiOiB7CiAgICAgICAgICAidmFsdWUiOiB7CiAgICAgICAgICAgICJkYXRlcyI6IHsKICAgICAgICAgICAgICAic3RhcnQiOiAiTm92IDEiLAogICAgICAgICAgICAgICJlbmQiOiAiTm92IDMwIgogICAgICAgICAgICB9LAogICAgICAgICAgICAib3ZlcnZpZXciOiB7fSwKICAgICAgICAgICAgImNoYXJ0cyI6IHsKICAgICAgICAgICAgICAiZ3Jvd3RoR3JhcGgiOiB7CiAgICAgICAgICAgICAgICAiaWQiOiAiZ3Jvd3RoR3JhcGgiLAogICAgICAgICAgICAgICAgInNvdXJjZSI6ICJjaGFydDpncm93dGhHcmFwaCMxIiwKICAgICAgICAgICAgICAgICJzdGF0ZSI6ICJjaGFydCIsCiAgICAgICAgICAgICAgICAia2luZCI6ICJsaW5lcyIsCiAgICAgICAgICAgICAgICAic2VyaWVzIjogWwogICAgICAgICAgICAgICAgICB7CiAgICAgICAgICAgICAgICAgICAgImlkIjogInkwIiwKICAgICAgICAgICAgICAgICAgICAibmFtZSI6ICJHcm93dGgiLAogICAgICAgICAgICAgICAgICAgICJjb2xvciI6ICIjNGY5ZGRjIiwKICAgICAgICAgICAgICAgICAgICAidmFsdWVzIjogWwogICAgICAgICAgICAgICAgICAgICAgMTAyLAogICAgICAgICAgICAgICAgICAgICAgMTA2LAogICAgICAgICAgICAgICAgICAgICAgMTA4LAogICAgICAgICAgICAgICAgICAgICAgMTE2CiAgICAgICAgICAgICAgICAgICAgXQogICAgICAgICAgICAgICAgICB9CiAgICAgICAgICAgICAgICBdLAogICAgICAgICAgICAgICAgIngiOiBbCiAgICAgICAgICAgICAgICAgIDE3OTUwMDMyMDAsCiAgICAgICAgICAgICAgICAgIDE3OTUwODk2MDAsCiAgICAgICAgICAgICAgICAgIDE3OTUxNzYwMDAsCiAgICAgICAgICAgICAgICAgIDE3OTUyNjI0MDAKICAgICAgICAgICAgICAgIF0sCiAgICAgICAgICAgICAgICAiY3VycmVuY3kiOiAiIiwKICAgICAgICAgICAgICAgICJyYXRlIjogMSwKICAgICAgICAgICAgICAgICJ6b29tYWJsZSI6IHRydWUsCiAgICAgICAgICAgICAgICAiem9vbWVkIjogZmFsc2UsCiAgICAgICAgICAgICAgICAic2VyaWVzQ291bnQiOiAxCiAgICAgICAgICAgICAgfSwKICAgICAgICAgICAgICAibWVtYmVyc0dyYXBoIjogewogICAgICAgICAgICAgICAgImlkIjogIm1lbWJlcnNHcmFwaCIsCiAgICAgICAgICAgICAgICAic291cmNlIjogImNoYXJ0Om1lbWJlcnNHcmFwaCMyIiwKICAgICAgICAgICAgICAgICJzdGF0ZSI6ICJjaGFydCIsCiAgICAgICAgICAgICAgICAia2luZCI6ICJsaW5lcyIsCiAgICAgICAgICAgICAgICAic2VyaWVzIjogWwogICAgICAgICAgICAgICAgICB7CiAgICAgICAgICAgICAgICAgICAgImlkIjogInkwIiwKICAgICAgICAgICAgICAgICAgICAibmFtZSI6ICJNZW1iZXJzIiwKICAgICAgICAgICAgICAgICAgICAiY29sb3IiOiAiIzRmOWRkYyIsCiAgICAgICAgICAgICAgICAgICAgInZhbHVlcyI6IFsKICAgICAgICAgICAgICAgICAgICAgIDEwMCwKICAgICAgICAgICAgICAgICAgICAgIDExNiwKICAgICAgICAgICAgICAgICAgICAgIDExMiwKICAgICAgICAgICAgICAgICAgICAgIDEzMgogICAgICAgICAgICAgICAgICAgIF0KICAgICAgICAgICAgICAgICAgfSwKICAgICAgICAgICAgICAgICAgewogICAgICAgICAgICAgICAgICAgICJpZCI6ICJ5MSIsCiAgICAgICAgICAgICAgICAgICAgIm5hbWUiOiAiTGVhdmluZyIsCiAgICAgICAgICAgICAgICAgICAgImNvbG9yIjogIiM2NmI4NzIiLAogICAgICAgICAgICAgICAgICAgICJ2YWx1ZXMiOiBbCiAgICAgICAgICAgICAgICAgICAgICAzLAogICAgICAgICAgICAgICAgICAgICAgMSwKICAgICAgICAgICAgICAgICAgICAgIDcsCiAgICAgICAgICAgICAgICAgICAgICAyCiAgICAgICAgICAgICAgICAgICAgXQogICAgICAgICAgICAgICAgICB9CiAgICAgICAgICAgICAgICBdLAogICAgICAgICAgICAgICAgIngiOiBbCiAgICAgICAgICAgICAgICAgIDE3OTUwMDMyMDAsCiAgICAgICAgICAgICAgICAgIDE3OTUwODk2MDAsCiAgICAgICAgICAgICAgICAgIDE3OTUxNzYwMDAsCiAgICAgICAgICAgICAgICAgIDE3OTUyNjI0MDAKICAgICAgICAgICAgICAgIF0sCiAgICAgICAgICAgICAgICAiY3VycmVuY3kiOiAiIiwKICAgICAgICAgICAgICAgICJyYXRlIjogMSwKICAgICAgICAgICAgICAgICJ6b29tYWJsZSI6IHRydWUsCiAgICAgICAgICAgICAgICAiem9vbWVkIjogZmFsc2UsCiAgICAgICAgICAgICAgICAic2VyaWVzQ291bnQiOiAyCiAgICAgICAgICAgICAgfSwKICAgICAgICAgICAgICAibmV3TWVtYmVyc0J5U291cmNlR3JhcGgiOiB7CiAgICAgICAgICAgICAgICAiaWQiOiAibmV3TWVtYmVyc0J5U291cmNlR3JhcGgiLAogICAgICAgICAgICAgICAgInNvdXJjZSI6ICJjaGFydDpuZXdNZW1iZXJzQnlTb3VyY2VHcmFwaCMzIiwKICAgICAgICAgICAgICAgICJzdGF0ZSI6ICJlbXB0eSIKICAgICAgICAgICAgICB9CiAgICAgICAgICAgIH0sCiAgICAgICAgICAgICJwb3N0ZXJzIjogW10sCiAgICAgICAgICAgICJhZG1pbnMiOiBbXSwKICAgICAgICAgICAgImludml0ZXJzIjogW10KICAgICAgICAgIH0KICAgICAgICB9CiAgICAgIH0KICAgIH0KICB9LAogICJsaWJyYXJpZXMiOiB7CiAgICAic3RhdHMuZ3JvdXAiOiB7CiAgICAgICJ2YWx1ZSI6IHsKICAgICAgICAiZGF0ZXMiOiB7CiAgICAgICAgICAic3RhcnQiOiAiTm92IDEiLAogICAgICAgICAgImVuZCI6ICJOb3YgMzAiCiAgICAgICAgfSwKICAgICAgICAib3ZlcnZpZXciOiB7CiAgICAgICAgICAibWVtYmVycyI6IHsKICAgICAgICAgICAgImN1cnJlbnQiOiAxMjAwLAogICAgICAgICAgICAicHJldmlvdXMiOiAxMDAwLAogICAgICAgICAgICAidmFsdWUiOiAiMS4ySyIsCiAgICAgICAgICAgICJkZWx0YU1hZ25pdHVkZSI6ICIyMDAiCiAgICAgICAgICB9LAogICAgICAgICAgIm1lc3NhZ2VzIjogewogICAgICAgICAgICAiY3VycmVudCI6IDk1MCwKICAgICAgICAgICAgInByZXZpb3VzIjogMTAwMCwKICAgICAgICAgICAgInZhbHVlIjogIjk1MCIsCiAgICAgICAgICAgICJkZWx0YU1hZ25pdHVkZSI6ICI1MCIKICAgICAgICAgIH0sCiAgICAgICAgICAidmlld2VycyI6IHsKICAgICAgICAgICAgImN1cnJlbnQiOiA1MDAsCiAgICAgICAgICAgICJwcmV2aW91cyI6IDUwMCwKICAgICAgICAgICAgInZhbHVlIjogIjUwMCIsCiAgICAgICAgICAgICJkZWx0YU1hZ25pdHVkZSI6ICIwIgogICAgICAgICAgfSwKICAgICAgICAgICJwb3N0ZXJzIjogewogICAgICAgICAgICAiY3VycmVudCI6IDAsCiAgICAgICAgICAgICJwcmV2aW91cyI6IDMsCiAgICAgICAgICAgICJ2YWx1ZSI6ICIwIiwKICAgICAgICAgICAgImRlbHRhTWFnbml0dWRlIjogIjMiCiAgICAgICAgICB9CiAgICAgICAgfSwKICAgICAgICAiY2hhcnRzIjoge30sCiAgICAgICAgInBvc3RlcnMiOiBbXSwKICAgICAgICAiYWRtaW5zIjogW10sCiAgICAgICAgImludml0ZXJzIjogW10KICAgICAgfQogICAgfQogIH0KfQo='
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: TelegramMessenger/telegram-macos
+          ref: 2bc9ae801cd05c1ce763bcea0323f8cdaf92677d
+          path: app
+          persist-credentials: false
+          submodules: false
+          fetch-depth: 0
+      - name: Verify pinned public source and Release environment
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir evidence
+          { sw_vers; swift --version; xcodebuild -version; uname -a; } | tee evidence/toolchain.log
+          test "$(uname -m)" = x86_64
+          test -d "$DEVELOPER_DIR"
+          grep -Eq 'Swift version 6[.]2[.]3([[:space:]]|$)' evidence/toolchain.log
+          grep -Fx 'Xcode 26.2' evidence/toolchain.log
+          cd app
+          test "$(git rev-parse HEAD)" = '2bc9ae801cd05c1ce763bcea0323f8cdaf92677d'
+          pin='41ba261d763b173e0c5110789619662f8da9e50d'
+          test "$(git rev-parse HEAD:packages/Loom)" = "$pin"
+          git config --global url.https://github.com/.insteadOf git@github.com:
+          git submodule update --init -- packages/Loom
+          test "$(git -C packages/Loom rev-parse HEAD)" = "$pin"
+          printf '%s\n' "$pin" > ../evidence/loom-pin.txt
+          grep -q 'LOOM_BENCH' packages/Loom/Package.swift
+          cd ..
+          python3 -m venv "$RUNNER_TEMP/qa-python"
+          "$RUNNER_TEMP/qa-python/bin/pip" install pillow==11.3.0
+          echo "$RUNNER_TEMP/qa-python/bin" >> "$GITHUB_PATH"
+      - name: Run exact correctness and Release A/B qualification
+        shell: bash
+        run: |
+          cat > qualify.py <<'PYTHON'
+          """Run exact source A/B qualification against checked-in pinned app sources."""
+          from pathlib import Path
+          import base64, hashlib, json, os, subprocess, sys, xml.etree.ElementTree as ET
+          ROOT=Path.cwd(); APP=ROOT/'app'; OUT=ROOT/'evidence'; OUT.mkdir(exist_ok=True)
+          MODE=os.environ['QA_MODE']; MANIFEST=json.loads(os.environ['PATCH_MANIFEST']); PATCH=base64.b64decode(os.environ['CANDIDATE_PATCH'],validate=True); BASE=MANIFEST['base']
+          LINUX_EXPECTED=[['StatisticsChartsTests.StatisticsChartColumnsTests', 'testFractionalValuesOfAParsedGraphAreDrawn'], ['StatisticsChartsTests.StatisticsChartColumnsTests', 'testHourlyAxisEndsAt23AndStepUsesMillisecondsAfterThat'], ['StatisticsChartsTests.StatisticsChartColumnsTests', 'testIncompleteSeriesAndInvalidValuesFailAsAUnit'], ['StatisticsChartsTests.StatisticsChartColumnsTests', 'testNamedColorsTakePriorityOverFallbacksAndHexDropsAlpha'], ['StatisticsChartsTests.StatisticsChartColumnsTests', 'testSeriesFollowTheColumnsAndKeepTheirLoomRecordShape'], ['StatisticsChartsTests.StatisticsLoomChartsTests', 'testALoadedGraphBecomesAChartThatKeepsItsSource'], ['StatisticsChartsTests.StatisticsLoomChartsTests', 'testGraphsWithoutDataSayWhy'], ['StatisticsChartsTests.StatisticsLoomChartsTests', 'testOnlyStepChartsZoomIntoDetails'], ['StatisticsUITests.MonetizationLoomScreensTests', 'testMonetizationAppActionsRegisterByTypedKey']]
+          LINUX_TEST_BLOBS={'packages/StatisticsUI/Tests/StatisticsChartsTests/StatisticsChartColumnsTests.swift': '9d77e03c2cd0d9f9260774fa072128c7e94f882d', 'packages/StatisticsUI/Tests/StatisticsChartsTests/StatisticsLoomChartsTests.swift': '8b1f5660ccaa44fb80f2fc2639678d33a844676f', 'packages/StatisticsUI/Tests/StatisticsUITests/MonetizationUI/MonetizationLoomScreensTests.swift': '3eba66c87600870ced1dfc7701deae37f685cdbc'}
+          MAC_EXPECTED={'channel.statistics': ['overview tiles match base Swift StatsValue and StatsPercentValue fixtures', 'loading shows four overview skeleton tiles', 'overview tiles format raw current and previous values without preformatted strings', 'statsChart fixtures 1', 'statsChart fixtures 2', 'recent posts are listed newest first by the document', 'posts open their statistics by id and zoom keeps only details of the current chart', 'a late zoom reply cannot replace the last day selected on the same chart', 'zooming out keeps an earlier reply from reopening the chart', 'returning to the same day accepts only the latest zoom request', 'chart sections preserve growth and regular chart IDs and exclusions'], 'statistics.groups': ['overview tiles keep growth, decline, unchanged and hidden metrics', 'negative messages stay visible and a zero previous value drops the percentage', 'loading shows four overview skeleton tiles', 'compactOverviewNumber fixtures 1', 'formatPeriodDate fixtures 1', 'the overview compares the theme inks itself', 'group chart sections preserve growth and regular chart IDs and exclusions']}
+          MOCK_BLOBS={'channel.statistics.mock.json': '0617025e051638b243e90a3e670e82ef98c9de73', 'statistics.groups.mock.json': 'f3265ab649c1b97499188b344ac6d6e82a104407'}
+          def require(c,m):
+           if not c: raise RuntimeError(m)
+          def g(*args):return subprocess.check_output(['git',*args],cwd=APP)
+          def blob(b):return hashlib.sha1(f'blob {len(b)}\0'.encode()+b).hexdigest()
+          def run(cmd,name):
+           with (OUT/(name+'.log')).open('wb') as f: p=subprocess.run(cmd,cwd=APP,stdout=f,stderr=subprocess.STDOUT,timeout=9000)
+           print(name,p.returncode,flush=True); require(p.returncode==0,name+' failed')
+          def run_capture(cmd,name,ext):
+           with (OUT/(name+'.'+ext)).open('wb') as f,(OUT/(name+'.stderr')).open('wb') as err: p=subprocess.run(cmd,cwd=APP,stdout=f,stderr=err,timeout=9000)
+           print(name,p.returncode,flush=True); require(p.returncode==0,name+' failed')
+           return OUT/(name+'.'+ext)
+          def apply():
+           p=OUT/'candidate.patch';p.write_bytes(PATCH)
+           g('apply','--check',str(p));g('apply','--index',str(p));require(set(g('diff','--cached','--name-only').decode().splitlines())==set(MANIFEST['post']),'extra paths')
+           for k,v in MANIFEST['post'].items():require(blob(g('show',':'+k))==v and blob((APP/k).read_bytes())==v,k+' wrong postimage')
+          def tests(phase):
+           pkg=APP/'packages/StatisticsUI'; xml=OUT/(phase+'-tests.xml')
+           run(['xvfb-run','-a','swift','test','-c','release','--package-path',str(pkg),'--scratch-path',str(Path(os.environ['RUNNER_TEMP'])/'statistics-tests'),'--manifest-cache','none','-j','3','--parallel','--num-workers','1','--disable-swift-testing','--xunit-output',str(xml)],phase+'-tests')
+           cases=list(ET.parse(xml).iter('testcase')); names={(c.get('classname'),c.get('name')) for c in cases};require(len(cases)==len(names)==len(LINUX_EXPECTED)==9,'missing/duplicate XCTest');require(not any(c.find(k) is not None for c in cases for k in ('failure','error','skipped')),'failed/skipped XCTest');require(names=={tuple(x) for x in LINUX_EXPECTED},'wrong exact native XCTest inventory');return names
+          def mac_test(phase):
+           for screen,expected in MAC_EXPECTED.items():
+            count=len(expected)
+            f=run_capture(['tools/loom/loom','test',screen,'--json'],phase+'-'+screen+'-tests','json'); obj=json.loads(f.read_text()); print(screen, json.dumps(obj)[:1000],flush=True)
+            require(obj['ok'] and obj['passed']==count and obj['failed']==0 and len(obj['tests'])==count, 'fixture count/failure '+screen)
+            require({x['name'] for x in obj['tests']}==set(expected),'wrong exact native fixture inventory '+screen)
+          
+          def tree_fields(value):
+           if isinstance(value,list):return [tree_fields(v) for v in value]
+           if isinstance(value,dict):return {k:tree_fields(v) for k,v in value.items() if k in ('id','kind','type','text','frame','bounds','children','elements','title','value','label','role','visible','hidden','depth','width','height','x','y')}
+           return value
+          def ids(value):
+           if isinstance(value,list):return set().union(*(ids(v) for v in value))
+           if isinstance(value,dict):return ({value['id']} if isinstance(value.get('id'),str) else set())|set().union(*(ids(v) for v in value.values()))
+           return set()
+          def mac_shots(phase):
+           for screen,scenario in [('channel.statistics','chartSectionDisplay'),('channel.statistics','chartSectionDetails'),('statistics.groups','chartSectionDisplay')]:
+            stem=phase+'-'+screen+'-'+scenario
+            raw=run_capture(['tools/loom/loom','tree',screen,'--scenario',scenario,'--tokens','100000','--json'],stem+'-tree','json');tree=json.loads(raw.read_text());require(tree['ok'] and tree['elements'],'empty/failed tree');regular='followersGraph' if screen=='channel.statistics' else 'membersGraph';empty='muteGraph' if screen=='channel.statistics' else 'newMembersBySourceGraph'; found=ids(tree['elements']);require({'growthGraph',regular,'chart:growthGraph#1','chart:'+regular+'#2'}<=found and empty not in found,'wrong chart tree IDs '+stem+str(found)); normalized=tree_fields(tree['elements']); (OUT/(stem+'-tree-normalized.json')).write_text(json.dumps(normalized,sort_keys=True));
+            if phase=='candidate':require(normalized==json.loads((OUT/(stem.replace('candidate-','baseline-',1)+'-tree-normalized.json')).read_text()),'tree parity differs '+stem)
+            for dark in [False,True]:
+             f=OUT/(stem+('-dark' if dark else '-light')+'.png'); cmd=['tools/loom/loom','shot',screen,'--scenario',scenario]+(['--dark'] if dark else [])+[str(f)]
+             run(cmd, f.stem); require(f.is_file() and f.stat().st_size>1000,'missing image')
+          
+          
+          def nearest_rank_p95(values):
+           import math
+           require(len(values)>0,'missing p95 sample')
+           return sorted(values)[math.ceil(.95*len(values))-1]
+          
+          def profile_pair_summary(aa,ab,phase,metric):
+           import math, statistics
+           cap={'instructions':.02,'milliseconds':.05}[metric]
+           regression_cap={'instructions':.02,'milliseconds':.03}[metric]
+           require(len(aa)==5 and len(ab)==7,'wrong profile pair count')
+           def ratio(pair):
+            a,b=(pair[side][phase][metric] for side in ('a','b'))
+            require(all(type(v) in (int,float) and math.isfinite(v) and v>0 for v in (a,b)),'nonpositive/nonfinite profile sample')
+            return (b-a)/a
+           aa_relative=[abs(ratio(p)) for p in aa]; ab_relative=[ratio(p) for p in ab]
+           baseline=[p['a'][phase][metric] for p in ab];candidate=[p['b'][phase][metric] for p in ab]
+           noise=max(aa_relative); median_drift=statistics.median(ab_relative); tail_drift=nearest_rank_p95(ab_relative)
+           quiet=noise<=cap
+           # Seven A/B pairs use nearest-rank p95 (highest observed pair),
+           # not a fabricated population estimate. No tolerance floor.
+           return {'baseline_median':statistics.median(baseline),'candidate_median':statistics.median(candidate),
+                   'baseline_p95':nearest_rank_p95(baseline),'candidate_p95':nearest_rank_p95(candidate),
+                   'aa_absolute_relative':aa_relative,'ab_paired_relative':ab_relative,'paired_median_relative':median_drift,
+                   'paired_p95_relative':tail_drift,'aa_max_relative_noise':noise,'noise_cap_relative':cap,
+                   'noise_acceptable':quiet,'hard_regression_cap_relative':regression_cap,
+                   'median_within_aa_noise':median_drift<=noise,'median_within_hard_cap':median_drift<=regression_cap,
+                   'p95_within_aa_noise':tail_drift<=noise,'p95_within_hard_cap':tail_drift<=regression_cap,
+                   'gate_pass':quiet and median_drift<=min(noise,regression_cap) and tail_drift<=min(noise,regression_cap)}
+          
+          def release_profiles(mock_paths,original):
+           import copy, math, statistics
+           scenarios=[('channel.statistics','chartSectionDisplay',['chartDetails']),('channel.statistics','chartSectionDetails',['chartDetails']),('statistics.groups','chartSectionDisplay',['data'])]
+           source={p:(APP/p).read_bytes() for p in MANIFEST['post'] if not p.endswith('.test.loom')}
+           baseline={p:g('show','HEAD:'+p) for p in source}
+           require(all(blob(v)==MANIFEST['post'][p] for p,v in source.items()),'benchmark source not the verified candidate')
+           require(all(blob(v)==MANIFEST['pre'][p] for p,v in baseline.items()),'benchmark baseline source mismatch')
+           binary=Path(subprocess.check_output(['tools/loom/loom','--print-bin-path'],cwd=APP,text=True).strip())
+           require(binary.is_file() and os.access(binary,os.X_OK) and 'release' in str(binary).lower(),'not executable release CLI')
+           digest=hashlib.sha256(binary.read_bytes()).hexdigest()
+           (OUT/'profile-binary.json').write_text(json.dumps({'binary':str(binary),'sha256':digest,'LOOM_BENCH':os.environ.get('LOOM_BENCH'),'base':BASE},indent=2))
+           os.environ['LOOM_BIN']=str(binary); os.environ['LOOM_CLI_NO_BUILD']='1'
+           require(os.environ.get('LOOM_BENCH')=='1','bench counters not enabled at build')
+           fixture_hashes={}
+           for p in mock_paths:
+            visual=json.loads(base64.b64decode(os.environ['MOCK_'+p.name.removesuffix('.mock.json').replace('.','_').upper()],validate=True))
+            visual['height']=500
+            if p.name=='channel.statistics.mock.json':
+             display=visual['scenarios']['chartSectionDisplay']; detail=visual['scenarios']['chartSectionDetails']
+             display['update']={'chartDetails':copy.deepcopy(detail['state']['chartDetails'])}
+             detail['update']={'chartDetails':{'growthGraph':copy.deepcopy(detail['state']['chartDetails']['growthGraph'])}}
+            else:
+             scenario=visual['scenarios']['chartSectionDisplay']; changed=copy.deepcopy(scenario['state']['data'])
+             changed['charts']['growthGraph']['series'][0]['values']=[103,109,113,119]
+             scenario['update']={'data':changed}
+            raw=(json.dumps(visual,sort_keys=True,ensure_ascii=False)+'\n').encode()
+            p.write_bytes(raw); fixture_hashes[p]=hashlib.sha256(raw).hexdigest()
+           (OUT/'profile-fixture-sha256.json').write_text(json.dumps({str(p.relative_to(APP)):h for p,h in fixture_hashes.items()},indent=2))
+           def switch(phase):
+            expected=baseline if phase=='baseline' else source
+            for p,raw in expected.items():
+             (APP/p).write_bytes(raw)
+             require(blob((APP/p).read_bytes())==(MANIFEST['pre'] if phase=='baseline' else MANIFEST['post'])[p],'profile source mismatch '+p)
+            require(all(hashlib.sha256(p.read_bytes()).hexdigest()==h for p,h in fixture_hashes.items()),'profile fixture drift')
+           def measure(stage,index,phase,screen,scenario,slots,side):
+            switch(phase)
+            stem=f'profile-{stage}-{index}-{side}-{phase}-{screen}-{scenario}'
+            f=run_capture(['tools/loom/loom','profile',screen,'--scenario',scenario,'--json'],stem,'json')
+            j=json.loads(f.read_text());require(j.get('ok') is True and j.get('scenario')==scenario,'invalid profile JSON '+stem)
+            require(j.get('updateSlots')==slots,'wrong measured update slots '+stem)
+            require(j.get('instrumentationAvailable') is True,'diagnostics instrumentation unavailable '+stem)
+            require(j.get('faults')==[],'missing profile fault inventory or runtime faults '+stem)
+            phases=j.get('phases');require(isinstance(phases,list) and [p.get('name') for p in phases]==['open','update','scroll'],'invalid phase inventory '+stem)
+            for p in phases:
+             require(type(p.get('instructions')) is int and p['instructions']>0,'unavailable instruction counter '+stem+' '+p['name'])
+             require(type(p.get('milliseconds')) in (int,float) and math.isfinite(p['milliseconds']) and p['milliseconds']>0,'invalid time '+stem)
+             require(type(p.get('layers')) is int and p['layers']>0,'missing actual rendered layers '+stem)
+             require(type(p.get('evaluations')) is int and p['evaluations']>=0,'invalid evaluation count '+stem)
+             if p['name']=='update':require(p['evaluations']>0,'no actual update evaluation '+stem)
+             if p['name']=='scroll':require(type(p.get('scrollDistance')) in (int,float) and 0<p['scrollDistance']<=296.01,'no actual scroll range '+stem)
+            return {p['name']:{k:p[k] for k in ('instructions','milliseconds','layers','evaluations','scrollDistance')} for p in phases}
+           all_results={}
+           try:
+            for screen,scenario,slots in scenarios:
+             key=screen+'/'+scenario
+             for phase in ('baseline','candidate'):measure('warm',0,phase,screen,scenario,slots,phase)
+             aa=[];ab=[]
+             for stage,rows,n in [('aa',aa,5),('ab',ab,7)]:
+              for i in range(n):
+               order=[('baseline','a'),('baseline' if stage=='aa' else 'candidate','b')]
+               if i%2:order.reverse()
+               pair={side:measure(stage,i,phase,screen,scenario,slots,side) for phase,side in order}
+               require(all(abs(pair['a'][phase]['scrollDistance']-pair['b'][phase]['scrollDistance'])<0.01 for phase in ['open','update','scroll']),'different scroll work '+key)
+               require(all(pair['a'][phase]['layers']==pair['b'][phase]['layers'] for phase in ('open','update','scroll')),'different rendered layer work '+key)
+               rows.append(pair)
+             report={}
+             for phase in ['open','update','scroll']:
+              report[phase]={}
+              for metric in ('instructions','milliseconds'):
+               report[phase][metric]=profile_pair_summary(aa,ab,phase,metric)
+             all_results[key]={'aa':aa,'ab':ab,'summary':report}
+            (OUT/'release-profile-results.json').write_text(json.dumps({'base':BASE,'patch_sha256':MANIFEST['patch_sha256'],'binary_sha256':digest,'measurement':'official Loom CLI, diagnostics-enabled Release, synthetic fixtures, no app account','scenarios':all_results},indent=2))
+            require(all(result['summary'][phase][metric]['gate_pass'] for result in all_results.values() for phase in ('open','update','scroll') for metric in ('instructions','milliseconds')),'excessive A/A noise or paired median/p95 regression; inspect raw results')
+           finally:
+            for p,raw in source.items():(APP/p).write_bytes(raw)
+            for p,raw in original.items():p.write_bytes(raw)
+            require(hashlib.sha256(binary.read_bytes()).hexdigest()==digest,'release executable altered')
+          
+          def main():
+           require(g('rev-parse','HEAD').decode().strip()==BASE,'wrong app pin');require(hashlib.sha256(PATCH).hexdigest()==MANIFEST['patch_sha256'],'wrong patch')
+           for k,v in MANIFEST['pre'].items():require(blob(g('show','HEAD:'+k))==v and blob((APP/k).read_bytes())==v,k+' wrong preimage')
+           if MODE=='linux':
+            require(bool(os.getenv('TELEGRAM_ENGINE')),'engine absent'); pkg=APP/'packages/StatisticsUI'
+            test_files=set(g('ls-tree','-r','--name-only','HEAD','packages/StatisticsUI/Tests').decode().splitlines());require(test_files==set(LINUX_TEST_BLOBS),'source test inventory changed')
+            for p,want in LINUX_TEST_BLOBS.items():require(blob(g('show','HEAD:'+p))==want and blob((APP/p).read_bytes())==want,'test source changed '+p)
+            plan=json.loads(subprocess.check_output(['swift','package','--package-path',str(pkg),'--manifest-cache','none','dump-package'],cwd=APP));require('StatisticsUI' in {x['name'] for x in plan['products']},'UI product missing');require({'StatisticsUITests','StatisticsChartsTests'}<={x['name'] for x in plan['targets']},'missing actual test targets');(OUT/'package-graph.json').write_text(json.dumps(plan,indent=2))
+            run(['python3','-B','tools/lint-deps','--ci'],'baseline-lint'); before=tests('baseline');apply();run(['python3','-B','tools/lint-deps','--ci'],'candidate-lint');after=tests('candidate');require(before==after,'XCTest inventory changed');(OUT/'verified-tests.json').write_text(json.dumps({'base':BASE,'patch_sha256':MANIFEST['patch_sha256'],'baseline':sorted(before),'candidate':sorted(after)},indent=2)); print('real XCTest',len(before),len(after),flush=True)
+           else:
+            # Run the same new test assertions on stock source before applying the production patch.
+            p=OUT/'candidate.patch';p.write_bytes(PATCH);g('apply','--check',str(p));g('apply','--include=*.test.loom',str(p))
+            for k,v in MANIFEST['post'].items():
+             if k.endswith('.test.loom'):require(blob((APP/k).read_bytes())==v,'wrong baseline test fixture')
+            mock_paths=[APP/'packages/StatisticsUI/Sources/StatisticsUI/Loom'/f'{name}.mock.json' for name in ['channel.statistics','statistics.groups']]; original={p:p.read_bytes() for p in mock_paths}
+            for p,b in original.items():require(blob(b)==MOCK_BLOBS[p.name],'wrong stock fixture '+p.name)
+            def install():
+             for p in mock_paths:
+              raw=base64.b64decode(os.environ['MOCK_'+p.name.removesuffix('.mock.json').replace('.','_').upper()],validate=True)
+              stock=json.loads(original[p]); visual=json.loads(raw)
+              expected_new={'chartSectionDisplay','chartSectionDetails'} if p.name=='channel.statistics.mock.json' else {'chartSectionDisplay'}
+              require(set(visual['scenarios'])==set(stock['scenarios'])|expected_new,'unexpected mock scenario inventory '+p.name)
+              require(all(visual['scenarios'][k]==v for k,v in stock['scenarios'].items()),'stock scenarios differ '+p.name)
+              require({k:v for k,v in visual.items() if k not in ('scenarios','width','height')}=={k:v for k,v in stock.items() if k not in ('scenarios','width','height')},'stock mock state/libraries differ '+p.name)
+              require((visual['width'],visual['height'])==(480,1300),'wrong visual mock size '+p.name)
+              if p.name=='statistics.groups.mock.json':
+               scenario=visual['scenarios']['chartSectionDisplay']; data=scenario['state']['data']
+               require(scenario['libraries']['stats.group']['value']==data,'group reactive fixture differs from scenario state')
+               require(set(data['charts'])=={'growthGraph','membersGraph','newMembersBySourceGraph'},'group visual fixture lost charts')
+              p.write_bytes(raw)
+            def restore():
+             for p,b in original.items():p.write_bytes(b)
+            # R10 failed only because a stock scenario was omitted from the visual
+            # overlay. Verify the same exact inventory gate before the costly CLI build.
+            try:install()
+            finally:restore()
+            mac_test('baseline')
+            try:
+             install();mac_shots('baseline')
+            finally:restore()
+            g('restore','--worktree',*[k for k in MANIFEST['pre'] if k.endswith('.test.loom')]);apply();mac_test('candidate')
+            try:
+             install();mac_shots('candidate')
+            finally:restore()
+            from PIL import Image,ImageChops
+            pairs=[]
+            for file in sorted(OUT.glob('baseline-*.png')):
+             other=OUT/file.name.replace('baseline-','candidate-',1);a=Image.open(file).convert('RGBA');b=Image.open(other).convert('RGBA');require(a.size==b.size==(960,2600),'dimension mismatch');require(any(lo!=hi for lo,hi in a.convert('RGB').getextrema()),'blank image');require(a.tobytes()==b.tobytes(),'pixel mismatch '+file.name);pairs.append({'name':file.name,'size':a.size,'rgba_sha256':hashlib.sha256(a.tobytes()).hexdigest()})
+            require(len(pairs)==6,'missing capture pairs'); require({p.name.replace('baseline-','candidate-',1) for p in OUT.glob('baseline-*.png')}=={p.name for p in OUT.glob('candidate-*.png')},'extra/missing candidate captures'); (OUT/'pixel-parity.json').write_text(json.dumps(pairs,indent=2));print('six exact RGBA pairs',flush=True)
+            release_profiles(mock_paths,original)
+          main()
+          PYTHON
+          python3 qualify.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: statistics-native-profile-r11
+          path: evidence
+          if-no-files-found: warn
