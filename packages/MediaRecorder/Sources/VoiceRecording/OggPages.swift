@@ -56,6 +56,15 @@ struct OggPageWriter {
     }
 }
 
+// Callers have checked that the fixed header fits.
+private func pageLayout(_ bytes: [UInt8], offset: Int) -> (sizes: ArraySlice<UInt8>, start: Int, next: Int, position: UInt64)? {
+    let table = offset + 27, count = Int(bytes[offset + 26])
+    guard bytes.count - table >= count else { return nil }
+    let sizes = bytes[table ..< table + count], start = table + count
+    let next = sizes.reduce(start) { $0 + Int($1) }
+    return next <= bytes.count ? (sizes, start, next, (0 ..< 8).reduce(UInt64(0)) { $0 | UInt64(bytes[offset + 6 + $1]) << ($1 * 8) }) : nil
+}
+
 struct OggPackets {
     private(set) var packets: [[UInt8]] = []
     private(set) var end: Int64 = 0
@@ -64,19 +73,15 @@ struct OggPackets {
         var (offset, partial, serial, number) = (0, [UInt8](), ArraySlice<UInt8>(), UInt32(0))
         while offset < bytes.count {
             guard bytes.count - offset >= 27, bytes[offset ..< offset + 5].elementsEqual(Array("OggS".utf8) + [0]) else { return nil }
-            let table = offset + 27, count = Int(bytes[offset + 26])
-            guard bytes.count - table >= count else { return nil }
-            let sizes = bytes[table ..< table + count]
-            var start = table + count
-            let next = start + sizes.reduce(0) { $0 + Int($1) }
-            guard next <= bytes.count else { return nil }
-            var page = Array(bytes[offset ..< next])
+            guard let layout = pageLayout(bytes, offset: offset) else { return nil }
+            var start = layout.start
+            var page = Array(bytes[offset ..< layout.next])
             page.replaceSubrange(22 ..< 26, with: [0, 0, 0, 0])
             guard bytes[offset + 22 ..< offset + 26].elementsEqual(littleEndian(checksum(page))) else { return nil }
             if offset == 0 { serial = bytes[14 ..< 18] }
             guard bytes[offset + 14 ..< offset + 18].elementsEqual(serial), bytes[offset + 18 ..< offset + 22].elementsEqual(littleEndian(number)),
                 (bytes[offset + 5] & 1 != 0) == !partial.isEmpty else { return nil }
-            for size in sizes {
+            for size in layout.sizes {
                 partial += bytes[start ..< start + Int(size)]
                 start += Int(size)
                 if size < 255 {
@@ -84,10 +89,9 @@ struct OggPackets {
                     partial = []
                 }
             }
-            let position = (0 ..< 8).reduce(UInt64(0)) { $0 | UInt64(bytes[offset + 6 + $1]) << ($1 * 8) }
-            if position != .max { end = Int64(bitPattern: position) }
+            if layout.position != .max { end = Int64(bitPattern: layout.position) }
             number &+= 1
-            offset = next
+            offset = layout.next
         }
         guard partial.isEmpty else { return nil }
     }
@@ -97,13 +101,9 @@ func oggOpusSamples(inWholePagesOf bytes: [UInt8]) -> Int64 {
     guard bytes.count > 47, bytes[28 ..< 36].elementsEqual("OpusHead".utf8) else { return 0 }
     var (offset, end) = (0, Int64(0))
     while bytes.count - offset >= 27 {
-        let table = offset + 27, count = Int(bytes[offset + 26])
-        guard bytes.count - table >= count else { break }
-        let next = bytes[table ..< table + count].reduce(table + count) { $0 + Int($1) }
-        guard next <= bytes.count else { break }
-        let position = (0 ..< 8).reduce(UInt64(0)) { $0 | UInt64(bytes[offset + 6 + $1]) << ($1 * 8) }
-        if position != .max { end = Int64(bitPattern: position) }
-        offset = next
+        guard let page = pageLayout(bytes, offset: offset) else { break }
+        if page.position != .max { end = Int64(bitPattern: page.position) }
+        offset = page.next
     }
     return max(0, end - (Int64(bytes[38]) | Int64(bytes[39]) << 8))
 }
