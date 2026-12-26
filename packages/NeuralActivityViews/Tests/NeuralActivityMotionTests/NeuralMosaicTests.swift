@@ -71,13 +71,15 @@ final class NeuralMosaicTests: XCTestCase {
         mosaic.source = try pixels([250, 200, 90, 255])
         var cloud = ChatNeuralCloud(seed: 4)
         for index in 0 ... 120 { cloud.step(to: Double(index) / 60) }
-        let still = try XCTUnwrap(render(mosaic))
-        let flying = try XCTUnwrap(render(mosaic, cloud.frame(time: 2, size: size), settling: 1))
-        XCTAssertNotEqual(still.bytes, flying.bytes)
-        for image in [still, flying] {
-            XCTAssertTrue(stride(from: 0, to: image.bytes.count, by: 4).allSatisfy { max(image.bytes[$0], image.bytes[$0 + 1], image.bytes[$0 + 2]) <= image.bytes[$0 + 3] })
+        for scale in [CGFloat(1), 2, 3] {
+            let still = try XCTUnwrap(render(mosaic, scale: scale))
+            let flying = try XCTUnwrap(render(mosaic, cloud.frame(time: 2, size: size), settling: 1, scale: scale))
+            XCTAssertNotEqual(still.bytes, flying.bytes)
+            for image in [still, flying] {
+                XCTAssertTrue(stride(from: 0, to: image.bytes.count, by: 4).allSatisfy { max(image.bytes[$0], image.bytes[$0 + 1], image.bytes[$0 + 2]) <= image.bytes[$0 + 3] })
+            }
+            XCTAssertEqual(try XCTUnwrap(render(mosaic, scale: scale)).bytes, still.bytes)
         }
-        XCTAssertEqual(try XCTUnwrap(render(mosaic)).bytes, still.bytes)
     }
 
     func testDimensionSwapAndOffscreenPiecesDoNotLeakOrTrap() throws {
