@@ -1,0 +1,90 @@
+name: Invite join preview requestSent native QA
+# Application source only: real native Loom document tests on the same Release CLI.
+# No account, external join or live Telegram API call. Native mock transport.
+on:
+  push:
+    branches: [qa/invite-joinpreview-3882-native-r1]
+    paths: [.github/workflows/invite-joinpreview-native-r1.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  mac-intel:
+    if: github.repository == 'ymiletsgo-design/telegram-macos' && github.event.repository.private == false
+    runs-on: macos-15-intel
+    timeout-minutes: 150
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
+      LOOM_SWIFTPM_NATIVE: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: TelegramMessenger/telegram-macos
+          ref: d37d259c5e37c304c0786e9fae69c34a3a74dbc7
+          path: app
+          persist-credentials: false
+          submodules: false
+          fetch-depth: 1
+      - name: Require actual pinned app, Loom and native Intel SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          {
+            sw_vers
+            uname -a
+            xcodebuild -version
+            xcrun --sdk macosx --show-sdk-path
+            xcrun --sdk macosx --show-sdk-version
+            xcrun --find swift
+            swift --version
+            python3 --version
+          } | tee evidence/toolchain.log
+          test "$(uname -s)" = Darwin
+          test "$(uname -m)" = x86_64
+          test -d "$DEVELOPER_DIR"
+          grep -Fx 'Xcode 26.2' evidence/toolchain.log
+          grep -Fx 'Build version 17C52' evidence/toolchain.log
+          test "$(xcrun --sdk macosx --show-sdk-version)" = '26.2'
+          case "$(xcrun --find swift)" in "$DEVELOPER_DIR"/*) ;; *) echo 'unexpected Swift executable' >&2; exit 1 ;; esac
+          swift --version | grep -E '^Apple Swift version 6[.]2[.]3([ .(]|$)'
+          python3 -c 'import sys; assert sys.version_info >= (3,9)'
+          test "$(git -C app rev-parse HEAD)" = 'd37d259c5e37c304c0786e9fae69c34a3a74dbc7'
+          pin='57fc184eccf4eab2705d6e1e40b7f1ccbf1c0167'
+          test "$(git -C app rev-parse HEAD:packages/Loom)" = "$pin"
+          git -C app -c url.https://github.com/.insteadOf=git@github.com: submodule update --init --checkout -- packages/Loom
+          test "$(git -C app/packages/Loom rev-parse HEAD)" = "$pin"
+          printf '%s\n' "$pin" > evidence/loom-pin.txt
+      - name: Materialize exact QA files and run native stock, red and candidate tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'INVITE_QA_BUNDLE'
+          from pathlib import Path
+          import base64, hashlib, zlib
+          bundle = {
+              'manifest.json': ('1d60172a4268f78e3dfc00bae2140c929f0ba0e193297d4c4817caf382cdf45d', 'eNq1Vk1v3DYQvedXED4HCb8/eusxRQoULXoqgoAcDr2KtaIqSnaLIP+9I612vY6TUx0fDCzFefM48ziPn18xdhPH8eYndpOVy9IEMKgcKK6BO28xlIg2gNJRRadzAnfzeg0q3T/zMuHHdojS2DVeY9ICs0RpgZeSUszGSo3FKoGANmsFxkMswANELUz0yivpZAkUGvQJt6/1uKIZV0B4jQBFY0zScZMtCtQ8uSIAEv3jwu5sBnz4OGObG4X+RQvrqdin2g1swr8X+sAaDjOLZcaJjRPed/jA6ohDY11jbQHA1srSszhkRnuO3RD7DXpDoo25G25ZnRj0tWG+YEAchkroSzp2hE9poBLEmvoxvK9xCz8H5YqNPQnb9tP2D9tpxjjD4aqy3KE22STPg/FZeyeDsNZRs0RCybkE67UIJvggXJABrU6JigfaeUx+r9FY20xon0+sxgh38Rbb23fDfTfj+264a3++e/tHXSZ4tvqemvK225berFR/Ox3kzblZ3uViYgIAhUXFwEWK0SVtJbdK6ygjFqO1PJfkRZIfK9y9+dTqsDIQRVF5hFOFpII+8RgRYoikHq+sTaRogdyrF2WwKu5SAxuTR+pOgYRoRCoevHY8hGKMTNw6Dzkkl9Y2fzk1ZMIf1A+lqNygo5Wh0D2xaCCJQBcwi+BKyiQm7YNOP64fTgmfbaS82VnEoo01JRntDEe6upmGDXUK5I/rRyohmMLB0uUoOmtpFQj0QWXJoxA5GXAxZvG/GewT5hcickmOUoZUVLaU1gYu0Vpw3gl02inNiVPhIRt40eRPGkCFF5LLkpXxsgjjbJJ0dm2k5VylmAwXAgR/UQZPG6C8Ti4YraKwVG4OQdPBk7Pceig+o1Foon68EG1LdjX4AuoSFA/epOBIsKvFZEikHTIAxUF6zKWs5pSomsbTnyJcMEqT2k05Db42U2Eu9rDft+fyuVjH6Wpuk3qiwY9TIwMg34j3cY4TG+KRxvfDAQca6PW+y2QHq23cIY6N1XucSl8fGNnfLe7VJcTNjB5iN5PjDGw+IEvLPNdhC91MhTC7+bB9WjevJkNZHxEiI9yaGU4T+dCEZL9kX3PdIs6ELxA7eqK2PkLMtbJjHP5lcCDfwr7tpK8RVlfcSMV2d/pyIONghXKuP/ZI1nfkXNfktgMmMrUJ29LPz870azd07OdxvCCtsI8A6/bVIx8OXX8qwPprB1m3twPi1f516Xaqy8gOONWTb9PSEY+JWtXmqRtZnJD1MWHfY76mel2susxsjNPcQTfGgbpzoIbuGVeQx7gJj/HEak8CdVkD5mkZIM7I4kxPh2E+tI3N0nBD6SvEnt4FlCTOdbrZ4D68fqLCqzt0rcLz22V/yJyk2JZx7LtdHWdNtpkIPFL9fQ/8ht5eM6JLMh0Avym97Z1Eb5MO8OvuUs4zo+8IlsQxf6e/T9X7LCvdqWdZn0pi3XZO37XLk+xaITAhDnuB16Hy6sur/wCCi3w7'),
+              'qualify.py': ('90c8503dbc633323b628df9dc80935478df8d14b646a572785d070f3219fdd1c', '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'),
+              'qa-controls.py': ('f56b4a87d30bcacaf33cf49790b4b792ae1326ac2280cd1ce8b7fdefe61cdfc4', 'eNqFVk1v3DYQve+vYHmSEFlZtw0QrKFD0GwAA24arI32sBAMWpq1GWtJmqJsb4v+98yQ+tyP2AevKL4Zzrx5MyLn/KtWZ0o4+QxMwX14KLRyVlc122jL4FUUjlkw2jqGALhgSjtmrC4b3HBQOwbPsgRVQMo5n8mthxba7GYbq7fMCPdQyTvWbnzDZQdysDUbWUG3fmpEJTc7Jmr2NJuVsGG1gUJuQUXCmITVhQVQCTMPooZ4MWP4B68IcVCyjD2lf376evlleX2z5rXTxeMthVfzfB0Mc/aORWOQgpcOwuSmdc8y8vRttfz7cvkPE6oMx7FfMha8cgYVrtd57AOw/uyAQVNu4d5CXUtk9g6QQuAe5s9B4Dr3S+JWiS0wqfoUQkLep35BaCkLFxEoo38JI6qy2lkig73HIFfLK/yN2rjfMZ7SKWml9ZbHccIqqSA7n8e9X0yyO/QED0MMbRxIZQFKWKmRpDamf6U5xWPCImTgqcHVNSjHE8YNqFKqe3qstPCPcRyvKZB8HBkRSXT7CH0RVsvPB/GkjSlRhhFYq23mMbfL1eqvVZvux1+HdH1MKbKFEURo2xXMNVaFTPRjRnLGo1FVoq6hzCpUmzeMz6RyEW4hkxuB3JfZ8MIjsoCbzV6ke+jVnN4AyVnY3WdpsbDa7qKYNO1CMlS9zPdB5OIUtaKrZ4jiXhYTlSfYSaUvWBT1qkxaISbzOMG315fXN8vV+OWEtGN/Y1+Hgk3Ovd8eUWBZJLG+f+JkIx5q9ZQ+g8VOvg2DI5q0cZtfaOKE0kv2XyddFUNzTcx/Gnmwug99fNJuCDvgadJY+A4kiLvvgfLplPFqsrvFQWaE71MYjphmEeZUAcaxVaMchrQk9S6CEoeuFxJnyCdUoXWYk8dEXKpnnIplN4NFQX6g5INgtp1CeGm14QmHV2cF/paNqWThy8NfrFb3Z6TPftE3dvcC2e6fqZkGZFBWuyp0Q53d7wnX1Lgs9Nag+zPfmXxEHHKU0fcgLQEMPfge6reptxqLQw7Dpi71OdEvpoSmaz4a0X4g0YDgeRaafzLciIksCzQsJsap0SY6hg1c7YHbkTEM4BYWHz2tZ3nqZX2e76U92Z3nx5yNyrTomFlzv84z/r5RFio8qhxN+pNe+vqOPA3DPOun8UkHpIeRbSgsGraVbqfiaXuvoZEDv86zj7+dDtkLbY/HeT46+60zgzhbD2Gko9n8Jyd6+bYG+hHBN7aBI/ipvr1B9h9ZLL4IvBAkbYwLfoVVYX9cXbK7RlZlx9L/Q58Po+b89BBrUfRpmr+J8hOPvO2PtsPe89D44k2GL0Zhzg8dG0sfQ74c3w/9oBI0uxbsAzO6lv5CWe+UewAni+FqSd/589+P3DlDxeiSydp7aVEJuU3x1B+e/WEG'),
+              'invite-joinpreview.patch': ('07e45d5b80958d4872916672591be2002c68419598917929e64bb184c478eb87', 'eNq9Vktv00AQvudXjHxK5MSNlUeTSpWQECCqIiFKuVQc1vY4WbrZNbvrFkTz35n1I46VlASU4oMTz+Ob585swtMUBoMFt8DOMhbfswWas/fygVu85vLe3L4/u1G5jneo10qtznhBCr4pLj9qfOD4GAiiQ3Q6rA6XCf6A0SidjONxEMzOk3TCIgiHw+l43BkMBqf0vOP7/km9f/UKBueT/gx8es+BPpWEWCiD3R786kCayxic1lsuuVli0tVocmELpnsEWjCW2dzAJZS8oPwu+TyFbMkMwuUleA6Iy4VHygOoHhKo9SsJTDx4etqmPmL0hVx2ev4/6bXJGr/naOwNSuvVcdRP5Sx4aRWw15jcNdtGgpwHVjFjuyIcyq73qeRekW9BIdLrwbptjjQSJbHOasNcAwpy5DnvsrKIXlHA2bh/Dv5sQm/6PFiy/aFYpT7k8fKqSmQRTJZHgiA2AOsjAG4NalPpc5mqKhfvtMqzoGB+LgXfaK30npS0UVNq02QXzrnpGjx46/hbUIMji9XuiAVK1DzetXMr76V6lFsG/tANf4HS1LlT/6w7ycmn3UrF98E3Q2c6OjFgNffOR+EsmbIgCNNRNBuGLzD3GpMnHH4NqDtAYTjvT8F3P+GEztB2Q+7WCuouWPfL31ZnXTRDyhM80kxzNNtUomdIx6Dwp/S2zSaBBybyHSrRy2YjRsvkttBWg27+Nj32Yo1myZeT7tYNYNVoUTqfT9JhEExZNMNZ8gKN1pg8YaM1oK7RpvP+CHz3HrtR7ZjgMaimOTxyu1S5hYxpy2OeMWkNLHmCBuwSadRonhUbq1OpalyxYqXCClcRaohV7nSspiXALAKzJCnt0gCTCeS0PByQUDETYJDsMEsjyUFSt3T82iEXAVQtRnKS+iS1BF87qjKUBrgBk8eUC5PmojBAMisumdhsahOjpBOguq2G7ZXMJakI7NIy4yumfx5JLm4nNRF/ZBjb10yIrldvX68PTC/MBdwVa6IVh/e1X+boAsI9EDsHs4GiIvCFPKBfjX1vIzTcL+R2foN998y5/nrQWIWzV6jrQF0a3Z3B65XbtL7UkGSr4FTPxLWR0uXtL9mUOmZSKkpeHq3cuKAsxooq7XK0p8oVzr+U8hnZA+U5Ks9H56eMfSc7QrEiO3VOEkUnspWVZ9JRKf6/EIcHQ6xvjkWMvwEqhj1e'),
+              'invite-joinpreview-fixtures.patch': ('4eb41ed2e26c0ffbbad5624ef631ece6d43c58cafc09ca415a8383272f94eb94', 'eNq9VE1v2zAMvftXED5lcOLEaJslBQoE2KlDDwOKnYoeaJmO1dqSJ8lthyH/fZTtfC0pUgzZcrAc6vGJfHxyJvMcRqOldIDjGsUzLsmOb9WLdHQn1bP9fju+140RB9E7rauxbEPxk5bqm6EXSa9xpcVz/GS1gvTMhIFUGb3B54tklk0xjpP8Ip1NEkgmk+nlZTAajc7eQxBF0fn7WCxglCTz4RQivyRXsFgEsP2tgsPXVRC1y7BbQ0M/GrLunpQLr+FXF+V4KVODRpLdjXK8JjK2raerdn+bAS9YNgdRjluHrvFse0fuglbbP5vXvu524ccqyM5uNMe1xCVvnmtAG8LeaGk+n1/lkzieYjqjWfYPjLY98oxG25J6o03nwwuI/POSbQZ+E0KEugPDq3SFbhzUaJwUskblLBQyIwuuILDOyDpkU0DQpxqqUCqpllBRlZIBoRuf40yjBDoCdIxUrrCAKoPGUktUaoElWOJz0GnTUrJbgmhdkO8AeosxTrFPcsf060J1TcqCtGAbwVrYvCnbAxhTSYVluHauFaT4BujBnmE/dZsFp5Q0CGsjKzQ/PxgWpba0DtJbTcJ9wbIchI2MnUbrwiGgWdpreAi//tlH+DjsNLqG5AjFwcXcUvEQ5FKdyOcSpMp1uAFNjoMyrXa4H965148nD+t5joIGntTLWKDXC25uIMzZLLagzMu3N3CeZ+ZtpNlCXt9sM2qBSmkWr0kr/7lgFYXmSXuNjky55/mbUb6DPTGeD+n8YX263g/UKTW26qw1yTTfyD1V3pGjT/x/LU5Ottj30PX4GzsdtUk='),
+              'invite-joinpreview-source.patch': ('9e4f930985b978944eb4dcb37fccb30c28edffc34ab9d55888838dec5349d45f', 'eNqtUktPwkAQvvdXTHqClC4YiuCBxIsaCSZGxXtpZ2Gl7tZ9gInw392+hAZUNOxhNzsz3zffPGJGKfj+jGkI22kYLcIZqvYtXzKNY8YXanLbfhRGRnvWsRCvbZabyItg/F7ikuGKJNYO09NxOYzH+A7dLu0FUUDIoB/TXjiFs07nPAgc3/dPqdzxPO+k6i8vwe/3WgPw7H0B9is4RIlQ2GjChwPU8Agy1DXjTM0xbkhUJtG5MzsJalA61EbBEAofKf6Fn1FI56FCGA7BzYgYn7kW7EN5bECFLyMwdmG93rWucPpsJWc471+4ulnim0GlH5Frt6qjOqVYcGlZsLtNuZ+2zgSGES1CpRvJWYc33IfCO7LaSB7SbMKmns4iYsGx6urWuQFMrJDv1KXFEN18gIOg1Qdv0LO3/f46ssOlaCHuTDQflY3Mi0nNNLEUXwSbIwgmCqUq8YxTUfbiRgqTktz5VAReSSnkgZbUWald03ifLpOZLTi5zvw7VP6Rw6pvxAw5Shbt55nwBRcrvpPgh234A8t2zk71bJxP6VuIBw=='),
+          }
+          root = Path("invite-qa")
+          root.mkdir(exist_ok=False)
+          for name, (expected, encoded) in bundle.items():
+              raw = zlib.decompress(base64.b64decode(encoded, validate=True))
+              assert hashlib.sha256(raw).hexdigest() == expected, name
+              assert not Path(name).is_absolute() and ".." not in Path(name).parts
+              (root / name).write_bytes(raw)
+              print(expected, name)
+          INVITE_QA_BUNDLE
+          python3 -B invite-qa/qa-controls.py | tee evidence/qa-controls.log
+          python3 -B invite-qa/qualify.py "$PWD/app" "$PWD/evidence/native"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: invite-joinpreview-native-r1-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 7
