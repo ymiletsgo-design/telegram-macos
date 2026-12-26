@@ -6,23 +6,66 @@ host="$(dirname "$here")"
 root="$(cd "$host/../.." && pwd)"
 loom="$root/packages/Loom/Devkit/android"
 
-export ANDROID_HOME="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
-export ANDROID_NDK_HOME="${ANDROID_NDK_HOME:-$ANDROID_HOME/ndk/28.2.13676358}"
-export JAVA_HOME="${JAVA_HOME:-/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home}"
-export RUSTUP_TOOLCHAIN="${RUSTUP_TOOLCHAIN:-1.100.0}"
 swift_version=6.4.4-RELEASE
-export PATH="$HOME/Library/Developer/Toolchains/swift-$swift_version.xctoolchain/usr/bin:$HOME/.cargo/bin:$JAVA_HOME/bin:$ANDROID_HOME/build-tools/36.0.0:$PATH"
+case "$(uname -s)" in
+    Darwin)
+        default_sdk="$HOME/Library/Android/sdk"
+        default_java=/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home
+        swift_path="$HOME/Library/Developer/Toolchains/swift-$swift_version.xctoolchain/usr/bin:"
+        sdk_store="$HOME/Library/org.swift.swiftpm/swift-sdks"
+        ndk_host=darwin-x86_64
+        default_jobs=(sysctl -n hw.ncpu)
+        resize=(sips)
+        ;;
+    Linux)
+        [[ "$(uname -m)" == x86_64 ]] || { echo "Android NDK r30 requires an x86_64 Linux build host" >&2; exit 1; }
+        default_sdk="$HOME/Android/Sdk"
+        if [[ -z "${JAVA_HOME:-}" ]]; then
+            javac_path="$(command -v javac)" || { echo "Install JDK 21 or set JAVA_HOME" >&2; exit 1; }
+            default_java="$(dirname "$(dirname "$(readlink -f "$javac_path")")")"
+        fi
+        swift_path=""
+        sdk_store="${XDG_CONFIG_HOME:+$XDG_CONFIG_HOME/swiftpm}"
+        sdk_store="${sdk_store:-$HOME/.swiftpm}/swift-sdks"
+        ndk_host=linux-x86_64
+        default_jobs=(getconf _NPROCESSORS_ONLN)
+        if command -v magick >/dev/null; then
+            resize=(magick)
+        elif command -v convert >/dev/null; then
+            resize=(convert)
+        else
+            echo "Install ImageMagick to resize the Android icons" >&2; exit 1
+        fi
+        ;;
+    *) echo "Android build hosts supported: macOS and x86_64 Linux" >&2; exit 1 ;;
+esac
+
+export ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$default_sdk}}"
+# Swift 6.4's Android runtime uses NDK r30 (including libc++_shared.so).
+export ANDROID_NDK_HOME="${ANDROID_NDK_HOME:-$ANDROID_HOME/ndk/30.0.16248370}"
+export JAVA_HOME="${JAVA_HOME:-$default_java}"
+export RUSTUP_TOOLCHAIN="${RUSTUP_TOOLCHAIN:-1.100.0}"
+export PATH="$swift_path$HOME/.cargo/bin:$JAVA_HOME/bin:$ANDROID_HOME/build-tools/36.0.0:$PATH"
 
 configuration="${CONFIGURATION:-debug}"
 scratch="${SCRATCH:-$host/.build/android}"
-jobs="${JOBS:-$(sysctl -n hw.ncpu)}"
+jobs="${JOBS:-$("${default_jobs[@]}")}"
+[[ "$jobs" =~ ^[1-9][0-9]*$ ]] || { echo "JOBS must be a positive integer" >&2; exit 1; }
 mkdir -p "$scratch"
 scratch="$(cd "$scratch" && pwd)"
 
 platform="$ANDROID_HOME/platforms/android-36/android.jar"
-ndk="$(echo "$ANDROID_NDK_HOME"/toolchains/llvm/prebuilt/*)"
+ndk="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/$ndk_host"
 sysroot="$ndk/sysroot/usr/lib/aarch64-linux-android"
-runtime="${SWIFT_RUNTIME:-$HOME/Library/org.swift.swiftpm/swift-sdks/swift-${swift_version}_android.artifactbundle/swift-android/swift-resources/usr/lib/swift-aarch64/android}"
+runtime="${SWIFT_RUNTIME:-$sdk_store/swift-${swift_version}_android.artifactbundle/swift-android/swift-resources/usr/lib/swift-aarch64/android}"
+
+[[ -x "$JAVA_HOME/bin/javac" ]] || { echo "$JAVA_HOME has no javac; install JDK 21 or set JAVA_HOME" >&2; exit 1; }
+[[ -f "$platform" ]] || { echo "Install Android platform 36 in $ANDROID_HOME" >&2; exit 1; }
+[[ -x "$ndk/bin/llvm-readelf" && -x "$ndk/bin/llvm-strip" && -d "$sysroot/28" ]] || { echo "Install Android NDK r30 for $ndk_host in $ANDROID_NDK_HOME" >&2; exit 1; }
+[[ -f "$runtime/libswiftCore.so" ]] || { echo "Install the matching Swift $swift_version Android SDK or set SWIFT_RUNTIME" >&2; exit 1; }
+for tool in "${resize[0]}" javac d8 aapt2 zip zipalign keytool apksigner; do
+    command -v "$tool" >/dev/null || { echo "Missing Android build tool: $tool" >&2; exit 1; }
+done
 
 export LOOM_PORTABLE=1
 export PYTHON="${PYTHON:-$(python3 -c 'import sys; print(sys.executable)')}"
@@ -57,7 +100,12 @@ python3 -B "$here/pack.py" libraries --readelf "$ndk/bin/llvm-readelf" --system 
 icon="$root/Telegram-Mac/Assets.xcassets/AppIcon.appiconset/Logo_512.png"
 for density in mdpi:48 hdpi:72 xhdpi:96 xxhdpi:144 xxxhdpi:192; do
     mkdir -p "$apk/icons/mipmap-${density%:*}"
-    sips -Z "${density#*:}" "$icon" --out "$apk/icons/mipmap-${density%:*}/icon.png" > /dev/null
+    target="$apk/icons/mipmap-${density%:*}/icon.png"
+    if [[ "${resize[0]}" == sips ]]; then
+        sips -Z "${density#*:}" "$icon" --out "$target" > /dev/null
+    else
+        "${resize[@]}" "$icon" -resize "${density#*:}x${density#*:}" "$target"
+    fi
 done
 find "$loom/java" -name '*.java' -print0 | xargs -0 javac --release 11 -Xlint:-options -classpath "$platform" -d "$apk/classes"
 find "$apk/classes" -name '*.class' -print0 | xargs -0 d8 --min-api 28 --lib "$platform" --output "$apk"
