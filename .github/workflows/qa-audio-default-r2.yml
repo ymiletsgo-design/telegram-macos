@@ -1,0 +1,496 @@
+name: Audio default native R2
+on:
+  push:
+    branches: [qa/audio-default-r2-3299]
+    paths: ['.github/workflows/qa-audio-default-r2.yml']
+permissions:
+  contents: read
+jobs:
+  stock:
+    if: github.repository == 'ymiletsgo-design/telegram-macos' && github.event.repository.fork == true && github.event.repository.private == false && github.ref == 'refs/heads/qa/audio-default-r2-3299' && github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: TelegramMessenger/telegram-macos
+          ref: 21f2e5dd3fac9166f2f10fc7c5e760f7c80c2121
+          path: app
+          persist-credentials: false
+          submodules: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: FFmpeg/FFmpeg
+          ref: b591b1fc0f69af869a2462963b96ef8aeeb456b6
+          path: ffmpeg-src
+          persist-credentials: false
+          submodules: false
+      - name: Verify immutable source and fixture tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence qa
+          test "$(git -C app rev-parse HEAD)" = 21f2e5dd3fac9166f2f10fc7c5e760f7c80c2121
+          test "$(git -C ffmpeg-src rev-parse HEAD)" = b591b1fc0f69af869a2462963b96ef8aeeb456b6
+          test "$(git hash-object ffmpeg-src/RELEASE)" = ac2895c59674575238b0f575e64ef621ec3d4b31
+          test "$(cat ffmpeg-src/RELEASE)" = 8.1.4
+          cat ffmpeg-src/RELEASE | tee evidence/ffmpeg-version.txt
+          git -C app rev-parse HEAD | tee evidence/app-pin.txt
+          git -C ffmpeg-src rev-parse HEAD | tee evidence/ffmpeg-pin.txt
+          S=app/packages/MediaDecodeXPC/Sources/MediaDecodeSession
+          while read -r hash file; do
+            actual=$(git hash-object "$S/$file"); test "$actual" = "$hash"; printf '%s %s\n' "$actual" "$file"
+          done <<'PINS' | tee evidence/blobs.txt
+          9cd1e5c1446d9132574896c343bf2b36e74a636e MediaDecodeSession.c
+          bd0d049982f04b7925ccb1e5d419599eefc80659 MediaDecodeTiming.c
+          4f60d360305504acf1dddfe1a54b750474b61c0f MediaDecodeInput.h
+          fa4072f42d917a9cb30b88b5eceb281a27ec5e61 include/MediaDecodeSession.h
+          ba735858526b7c5446d3a3d8a2e1efbb712c374a include/MediaDecodeTiming.h
+          1a05606239549518509288f0cdf11944aab33f5b MediaDecodeHardware.h
+          b8d5a957e6a86ed8f7cd2b241748ae0f01207fa0 MediaDecodeHardware.c
+          1f2efc6bbb9da4a9e1c8921105a92917b63b6360 MediaDecodeThumbnailInput.h
+          PINS
+          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+          ffmpeg -version | head -n 1 | tee evidence/fixture-tool.txt
+          cc --version | head -n 1 | tee evidence/compiler.txt
+      - name: Build exact FFmpeg 8.1.4 native C libraries
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd ffmpeg-src
+          ./configure --disable-all --disable-everything --disable-autodetect --disable-programs --disable-doc --disable-network --disable-x86asm --disable-shared --enable-static --enable-avutil --enable-avcodec --enable-avformat --enable-swresample --enable-demuxer=matroska,mov --enable-decoder=pcm_s16le,flac,vorbis
+          make -j4
+      - name: Build exact A/B and gate native regression
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > qa/harness.c <<'END_caf4397c615f5c799bb7'
+          #include "MediaDecodeSession.h"
+          #include <stdio.h>
+          #include <stdlib.h>
+          #include <math.h>
+          #include <string.h>
+          #include <time.h>
+          #include <libavcodec/avcodec.h>
+          #include <libavformat/avformat.h>
+          #include <libavutil/channel_layout.h>
+          #include <libavutil/mem.h>
+          #include <fcntl.h>
+          #include <unistd.h>
+          #include <errno.h>
+          #include "MediaDecodeInput.h"
+          typedef struct {uint8_t *bytes;int64_t size; uint64_t reads,readBytes;} Input;
+          static int32_t copy_input(void *opaque,int64_t offset,MDInputSink *sink,int32_t count){Input *i=opaque;if(offset<0||offset>i->size||count<0)return -1;if(count>i->size-offset)count=(int32_t)(i->size-offset);int32_t adapted=MDInputSinkWriteBytes(sink,i->bytes,i->size,offset,count);if(adapted>=0){i->reads++;i->readBytes+=(uint64_t)adapted;}return adapted;}
+          static int eq(double a,double b){return isfinite(a)&&fabs(a-b)<.001;}
+          #define REQ(x,msg) do{if(!(x)){fprintf(stderr,"ERROR %s: %s\n",argv[1],msg);return 2;}}while(0)
+
+          static volatile double checksum;
+          static double secs(clockid_t id){struct timespec t;if(clock_gettime(id,&t))abort();return t.tv_sec+t.tv_nsec/1e9;}
+          static int one(Input *in,const char *op){
+           MDMediaTiming timing={0};MDMediaFacts facts={0};char title[128],performer[128];
+           if(!strcmp(op,"timing")){if(!MDProbeInputTiming(in,in->size,copy_input,&timing)||!timing.hasAudio)return 0;checksum+=timing.audioDuration;return 1;}
+           if(!strcmp(op,"facts")){if(!MDProbeInput(in,in->size,copy_input,&facts,title,performer,sizeof(title))||!facts.timing.hasAudio)return 0;checksum+=facts.timing.audioDuration;return 1;}
+           MDSessionOptions options={0};MDSession*p=MDSessionOpenInput(in,in->size,copy_input,&options);if(!p)return 0;MDMediaInfo info=MDSessionGetInfo(p);int good=info.sampleRate==44100&&info.channels==2;
+           if(!strcmp(op,"decode")){MDSessionFrame frame;int status;uint8_t b[262144];int frames=0;while((status=MDSessionRead(p,&frame))==MDDecodeFrame){if(frame.audioByteCount<=0||frame.audioByteCount>sizeof(b)||!MDSessionCopyAudio(p,b,frame.audioByteCount)){good=0;break;}frames+=frame.sampleCount;checksum+=b[0];}good=good&&status==MDDecodeEnd&&frames>0;}else if(strcmp(op,"session"))good=0;
+           checksum+=info.duration;MDSessionClose(p);return good;
+          }
+          static int bench(char **argv){
+           const char *path=argv[2],*op=argv[3];int count=atoi(argv[4]);FILE*f=fopen(path,"rb");if(!f||count<1||count>100000||fseek(f,0,SEEK_END))return 2;long n=ftell(f);if(n<=0||n>2097152||fseek(f,0,SEEK_SET))return 2;Input in={(uint8_t*)malloc(n),n};if(!in.bytes||fread(in.bytes,1,n,f)!=(size_t)n)return 2;fclose(f);
+           for(int i=0;i<3;i++)if(!one(&in,op))return 2;in.reads=in.readBytes=0;
+           double start=secs(CLOCK_MONOTONIC),cpu=secs(CLOCK_PROCESS_CPUTIME_ID);for(int i=0;i<count;i++)if(!one(&in,op))return 2;double c=secs(CLOCK_PROCESS_CPUTIME_ID)-cpu,w=secs(CLOCK_MONOTONIC)-start;free(in.bytes);
+           printf("%.9f %.9f %llu %llu\n",c,w,(unsigned long long)in.reads,(unsigned long long)in.readBytes);return 0;
+          }
+          typedef struct {uint8_t *bytes; int64_t size,offset;} HeaderInput;
+          static int header_read(void *opaque,uint8_t *bytes,int count){
+           HeaderInput *i=opaque;if(count<=0||i->offset<0||i->offset>i->size)return AVERROR(EINVAL);if(i->offset==i->size)return AVERROR_EOF;
+           if(count>i->size-i->offset)count=(int)(i->size-i->offset);memcpy(bytes,i->bytes+i->offset,count);i->offset+=count;return count;
+          }
+          static int64_t header_seek(void *opaque,int64_t pos,int whence){
+           HeaderInput*i=opaque;whence&=~AVSEEK_FORCE;if(whence==AVSEEK_SIZE)return i->size;
+           int64_t base=whence==SEEK_SET?0:whence==SEEK_CUR?i->offset:whence==SEEK_END?i->size:-1;
+           if(base<0||pos< -base||pos>i->size-base)return AVERROR(EINVAL);return i->offset=base+pos;
+          }
+          static int refuse_io(AVFormatContext*f,AVIOContext**p,const char*url,int flags,AVDictionary**options){(void)f;(void)p;(void)url;(void)flags;(void)options;return AVERROR(EPERM);}
+          static int header_only(const char *path){
+           FILE*f=fopen(path,"rb");if(!f||fseek(f,0,SEEK_END))return 2;long n=ftell(f);if(n<=0||n>2097152||fseek(f,0,SEEK_SET))return 2;
+           HeaderInput in={(uint8_t*)malloc(n),n,0};if(!in.bytes||fread(in.bytes,1,n,f)!=(size_t)n)return 2;fclose(f);AVFormatContext*fmt=avformat_alloc_context();uint8_t*buffer=av_malloc(65536);if(!fmt||!buffer)return 2;
+           AVIOContext*io=avio_alloc_context(buffer,65536,0,&in,header_read,NULL,header_seek);if(!io)return 2;fmt->pb=io;fmt->flags|=AVFMT_FLAG_CUSTOM_IO;fmt->io_open=refuse_io;fmt->max_streams=32;
+           AVDictionary*opts=NULL;int good=MDInputOptions(&opts,false)&&avformat_open_input(&fmt,NULL,NULL,&opts)>=0;av_dict_free(&opts);
+           // Exact pre-find_stream_info predicate of production has_track_times, using actual pinned demuxer.
+           good=good&&fmt->iformat==av_find_input_format("mov")&&fmt->nb_streams==2;
+           if(good)for(unsigned j=0;j<fmt->nb_streams;j++){const AVStream*st=fmt->streams[j];
+            if(st->disposition&AV_DISPOSITION_ATTACHED_PIC||st->codecpar->codec_type!=AVMEDIA_TYPE_AUDIO||st->codecpar->codec_id==AV_CODEC_ID_NONE||st->time_base.num<=0||st->time_base.den<=0||st->start_time==AV_NOPTS_VALUE||st->duration<=0||st->nb_frames<=0){good=0;break;}
+            printf("header stream %u default=%d start=%lld duration=%lld frames=%lld\n",j,!!(st->disposition&AV_DISPOSITION_DEFAULT),(long long)st->start_time,(long long)st->duration,(long long)st->nb_frames);
+           }
+           avformat_close_input(&fmt);av_freep(&io->buffer);avio_context_free(&io);free(in.bytes);
+           if(good)puts("complete MOV header without stream-info PASS");return good?0:2;
+          }
+          static int metadata_unopenable(const char *path){
+           FILE*f=fopen(path,"rb");if(!f||fseek(f,0,SEEK_END))return 2;long n=ftell(f);if(n<=0||n>2097152||fseek(f,0,SEEK_SET))return 2;Input in={(uint8_t*)malloc(n),n};if(!in.bytes||fread(in.bytes,1,n,f)!=(size_t)n)return 2;fclose(f);
+           MDMediaTiming timing={0};MDMediaFacts facts={0};char title[128],performer[128];int t=MDProbeInputTiming(&in,in.size,copy_input,&timing),m=MDProbeInput(&in,in.size,copy_input,&facts,title,performer,sizeof(title));
+           MDSessionOptions options={0};MDSession*p=MDSessionOpenInput(&in,in.size,copy_input,&options);int opened=p!=NULL;if(p)MDSessionClose(p);free(in.bytes);
+           printf("unopenable timing=%d audio=%d %.6f %.6f facts=%d audio=%d %.6f %.6f session=%d\n",t,timing.hasAudio,timing.audioStart,timing.audioDuration,m,facts.timing.hasAudio,facts.timing.audioStart,facts.timing.audioDuration,opened);return opened?2:0;
+          }
+          static int open_failure(void){
+           AVFormatContext*f=avformat_alloc_context();if(!f)return 2;AVStream*a=avformat_new_stream(f,NULL),*b=avformat_new_stream(f,NULL);if(!a||!b)return 2;
+           AVStream*ss[]={a,b};for(int i=0;i<2;i++){AVCodecParameters*p=ss[i]->codecpar;p->codec_type=AVMEDIA_TYPE_AUDIO;p->codec_id=i?AV_CODEC_ID_VORBIS:AV_CODEC_ID_PCM_S16LE;p->sample_rate=44100;av_channel_layout_default(&p->ch_layout,2);ss[i]->time_base=(AVRational){1,44100};}a->codecpar->format=AV_SAMPLE_FMT_S16;b->disposition=AV_DISPOSITION_DEFAULT;
+           const AVCodec*codec=avcodec_find_decoder(AV_CODEC_ID_VORBIS);if(!codec||avcodec_find_decoder(AV_CODEC_ID_PCM_S16BE))return 2;AVCodecContext*c=avcodec_alloc_context3(codec);if(!c||avcodec_parameters_to_context(c,b->codecpar)<0)return 2;int err=avcodec_open2(c,codec,NULL);avcodec_free_context(&c);if(err>=0)return 2;printf("Vorbis registered; real avcodec_open2 without headers failed: %d\n",err);
+          #ifdef QA_CANDIDATE
+           unsigned int order[32];if(MDAudioPreferenceOrder(f,order)!=2||order[0]!=1||order[1]!=0||MDAudioStreamCanOpen(f,b)||!MDAudioStreamCanOpen(f,a))return 2;puts("candidate preference order + open rejection + fallback decoder PASS");
+          #endif
+           avformat_free_context(f);return 0;
+          }
+
+          int main(int argc,char **argv){
+           if(argc==5&&!strcmp(argv[1],"bench"))return bench(argv);
+           if(argc==3&&!strcmp(argv[1],"header-only"))return header_only(argv[2]);
+           if(argc==3&&!strcmp(argv[1],"metadata-unopenable"))return metadata_unopenable(argv[2]);
+           if(argc==2&&!strcmp(argv[1],"open-failure"))return open_failure();
+            if(argc!=6&&argc!=7)return 2;bool fragment=argc==7&&strcmp(argv[6],"ignore")==0;if(argc==7&&!fragment)return 2;
+            int pcm=atoi(argv[2]),want=atoi(argv[3]);double start=atof(argv[4]),duration=atof(argv[5]);
+            FILE *f=fopen(argv[1],"rb");REQ(f&&!fseek(f,0,SEEK_END),"fixture open");long n=ftell(f);REQ(n>0&&n<2097152&&!fseek(f,0,SEEK_SET),"fixture size");Input in={(uint8_t*)malloc(n),n};REQ(in.bytes&&fread(in.bytes,1,n,f)==(size_t)n,"fixture read");fclose(f);
+            MDMediaTiming timing={0};MDMediaFacts facts={0};char title[128],performer[128];
+          #ifdef QA_CANDIDATE
+           REQ(MDProbeInputTimingWithPreference(&in,in.size,copy_input,!fragment,&timing)&&timing.hasAudio,"timing");
+          #else
+           REQ(MDProbeInputTiming(&in,in.size,copy_input,&timing)&&timing.hasAudio,"timing");
+          #endif
+           if(!fragment){REQ(MDProbeInput(&in,in.size,copy_input,&facts,title,performer,sizeof(title))&&facts.timing.hasAudio,"metadata");}
+           int fd=open(argv[1],O_RDONLY);REQ(fd>=0,"fd open");MDMediaTiming fdTiming={0};
+          #ifdef QA_CANDIDATE
+           int fdOK=fragment?MDProbeTimingWithPreference(fd,false,&fdTiming):MDProbeTiming(fd,&fdTiming);
+          #else
+           int fdOK=MDProbeTiming(fd,&fdTiming);
+          #endif
+           close(fd);REQ(fdOK&&fdTiming.hasAudio&&eq(fdTiming.audioStart,timing.audioStart)&&eq(fdTiming.audioDuration,timing.audioDuration),"fd/ranged timing parity");
+
+            MDSessionOptions options={0};options.ignoreEditList=fragment;MDSession *s=MDSessionOpenInput(&in,in.size,copy_input,&options);REQ(s,"session open");MDMediaInfo info=MDSessionGetInfo(s);REQ(info.sampleRate==44100&&info.channels==2,"output format");
+            MDSessionFrame frame;int status,first=0,frames=0;double pts=0;
+            while((status=MDSessionRead(s,&frame))==MDDecodeFrame){REQ(frame.sampleRate==44100&&frame.channels==2&&frame.sampleCount>0&&frame.sampleCount<=65536&&frame.audioByteCount==frame.sampleCount*4&&frame.audioBytes&&frame.timescale>0&&frames<200000,"frame shape");uint8_t b[262144];REQ(MDSessionCopyAudio(s,b,frame.audioByteCount),"copy PCM");if(!frames){first=(int16_t)(b[0]|((unsigned)b[1]<<8));pts=(double)frame.pts/frame.timescale;}for(int i=0;i<frame.audioByteCount;i+=2)REQ((int16_t)(b[i]|((unsigned)b[i+1]<<8))==first,"PCM consistency");frames+=frame.sampleCount;}
+            REQ(status==MDDecodeEnd&&MDSessionRead(s,&frame)==MDDecodeEnd,"EOF");MDSessionClose(s);free(in.bytes);
+            int p=first==pcm&&frames==want,t=eq(pts,start)&&eq(timing.audioStart,start)&&(fragment||eq(facts.timing.audioStart,start)),d=duration<0||(eq(timing.audioDuration,duration)&&(fragment||eq(facts.timing.audioDuration,duration)));
+            printf("pcm=%d frames=%d pts=%.6f timing=(%.6f,%.6f) facts=(%.6f,%.6f) pcm=%s start=%s duration=%s\n",first,frames,pts,timing.audioStart,timing.audioDuration,facts.timing.audioStart,facts.timing.audioDuration,p?"PASS":"FAIL",t?"PASS":"FAIL",d?"PASS":"FAIL");return p&&t&&d?0:1;
+          }
+          END_caf4397c615f5c799bb7
+          cat > qa/test.py <<'END_89a097324487d3789b6d'
+          import pathlib,subprocess as s,json,struct,hashlib,math,re
+          cases=[('second-default.mkv','comment','default','pcm_s16le',16384,88200,.25,-1,1,'FAIL FAIL PASS'),('second-default.mp4','comment','default','pcm_s16le',16384,88200,0.,2.25,1,'FAIL PASS FAIL'),('first-default.mkv','default','0','pcm_s16le',4096,44100,0.,-1,0,'PASS PASS PASS'),('neither-default.mkv','0','0','pcm_s16le',4096,44100,0.,-1,0,'PASS PASS PASS'),('both-default.mkv','default','default','pcm_s16le',4096,44100,0.,-1,0,'PASS PASS PASS'),('unsupported-default.mkv','0','default','pcm_s16be',4096,44100,0.,-1,0,'PASS PASS PASS')]
+          for name,fst,snd,codec,pcm,frames,start,duration,rc,gates in cases:
+           p=pathlib.Path('qa')/name
+           c=['ffmpeg','-v','error','-nostdin','-f','lavfi','-i','aevalsrc=0.125|0.125:s=44100:d=1','-itsoffset','0.25','-f','lavfi','-i','aevalsrc=0.5|0.5:s=44100:d=2','-map','0:a','-map','1:a','-metadata:s:a:0','language=eng','-metadata:s:a:1','language=eng','-disposition:a:0',fst,'-disposition:a:1',snd,'-c:a:0','pcm_s16le','-c:a:1',codec]
+           c+=['-movflags','frag_keyframe+empty_moov','-f','mp4'] if name.endswith('.mp4') else ['-f','matroska']
+           payload=s.check_output(c+['pipe:1']);p.write_bytes(payload)
+           streams=json.loads(s.check_output(['ffprobe','-v','error','-show_streams','-of','json',str(p)]))['streams'];assert len(streams)==2
+           for i,st in enumerate(streams):
+            assert st['codec_name']==('pcm_s16le' if i==0 else codec),st
+            assert st['disposition']['default']==int((fst,snd)[i]=='default'),st
+            assert st['disposition']['comment']==int((fst,snd)[i]=='comment'),st
+            assert st['sample_rate']=='44100' and st['channels']==2 and st.get('tags',{}).get('language')=='eng',st
+            raw=s.check_output(['ffmpeg','-v','error','-nostdin','-i',str(p),'-map',f'0:a:{i}','-c:a','pcm_s16le','-f','s16le','pipe:1']);v=4096 if i==0 else 16384
+            assert raw==struct.pack('<hh',v,v)*(44100 if i==0 else 88200)
+           print('fixture',name,len(payload),hashlib.sha256(payload).hexdigest(),flush=True)
+           if name.endswith('.mp4'): assert abs(float(streams[0]['duration'])-1)<.001 and abs(float(streams[1]['duration'])-2.25)<.001,streams
+           else: assert abs(float(streams[0]['start_time']))<.001 and abs(float(streams[1]['start_time'])-.25)<.001,streams
+           out=s.run(['qa/stock',str(p),str(pcm),str(frames),str(start),str(duration)],capture_output=True,text=True)
+           print(out.stderr,out.stdout,sep='',end='',flush=True)
+           assert out.returncode==rc,(name,out.returncode,rc)
+           m=re.fullmatch(r'pcm=4096 frames=44100 pts=0\.000000 timing=\(0\.000000,([0-9.]+)\) facts=\(0\.000000,([0-9.]+)\) pcm=(PASS|FAIL) start=(PASS|FAIL) duration=(PASS|FAIL)\n',out.stdout);assert m,(name,out.stdout)
+           assert ' '.join(m.groups()[2:])==gates,(name,m.groups())
+           if name.endswith('.mp4'): assert abs(float(m[1])-1.)<.001 and abs(float(m[2])-1.)<.001,(name,m.groups())
+
+           out=s.run(['qa/candidate',str(p),str(pcm),str(frames),str(start),str(duration)],capture_output=True,text=True,timeout=60)
+           print('CANDIDATE',name,out.stdout,out.stderr,flush=True);assert out.returncode==0,(name,out.returncode)
+           m=re.fullmatch(r'pcm=(-?\d+) frames=(\d+) pts=(-?[0-9.]+) timing=\((-?[0-9.]+),([0-9.]+)\) facts=\((-?[0-9.]+),([0-9.]+)\) pcm=(PASS|FAIL) start=(PASS|FAIL) duration=(PASS|FAIL)\n',out.stdout)
+           assert m and (int(m[1]),int(m[2]))==(pcm,frames) and ' '.join(m.groups()[7:])=='PASS PASS PASS',(name,out.stdout)
+           if name.endswith('.mp4'):assert abs(float(m[5])-2.25)<.001 and abs(float(m[7])-2.25)<.001
+          print('STOCK CONFIRMED: 2 intended red, 4 controls green; CANDIDATE 6/6 PASS',flush=True)
+
+          def run(bin,p,pcm,n,start,dur,extra=(),rc=0,gates='PASS PASS PASS'):
+           out=s.run([bin,str(p),str(pcm),str(n),str(start),str(dur),*extra],text=True,capture_output=True,timeout=60)
+           print(bin,p,out.stdout,out.stderr,flush=True);assert out.returncode==rc,(bin,p,out.returncode)
+           m=re.fullmatch(r'pcm=(-?\d+) frames=(\d+) pts=(-?[0-9.]+) timing=\((-?[0-9.]+),([0-9.]+)\) facts=\((-?[0-9.]+),([0-9.]+)\) pcm=(PASS|FAIL) start=(PASS|FAIL) duration=(PASS|FAIL)\n',out.stdout)
+           assert m and ' '.join(m.groups()[7:])==gates,(bin,p,out.stdout);return m
+          for binary in ('qa/stock','qa/candidate'):
+           m=run(binary,'qa/second-default.mp4',4096,44100,0.,1.,('ignore',));assert int(m[1])==4096 and int(m[2])==44100 and abs(float(m[5])-1)<.001
+           opened=s.run([binary,'open-failure'],text=True,capture_output=True,timeout=60);print(binary,opened.stdout,opened.stderr,flush=True);assert opened.returncode==0 and 'real avcodec_open2 without headers failed:' in opened.stdout
+           if binary.endswith('candidate'):assert 'candidate preference order + open rejection + fallback decoder PASS' in opened.stdout
+
+          def inspect(p,count,disp,codecs,rates):
+           payload=p.read_bytes();assert 0<len(payload)<2097152
+           streams=json.loads(s.check_output(['ffprobe','-v','error','-show_streams','-of','json',str(p)]))['streams'];assert len(streams)==count
+           facts=[]
+           for i,st in enumerate(streams):
+            assert st['codec_name']==codecs[i] and st['channels']==2 and int(st['sample_rate'])==rates[i] and st['disposition']['default']==int(disp[i]=='default'),st
+            n=rates[i]*(1 if i==0 else 2);pcm=4096 if i==0 else 16384
+            raw=s.check_output(['ffmpeg','-v','error','-nostdin','-i',str(p),'-map',f'0:a:{i}','-c:a','pcm_s16le','-f','s16le','pipe:1']);assert raw==struct.pack('<hh',pcm,pcm)*n,(p,i,len(raw))
+            start=float(st['start_time']);assert math.isfinite(start) and abs(start-(0 if i==0 else .25))<.001,st
+            dur=float(st['duration']) if 'duration' in st else -1.
+            if p.suffix in ('.mov','.mp4'):assert b'moof' not in payload and int(st['nb_frames'])>0 and math.isfinite(dur) and dur>0,st
+            facts.append((pcm,n,start,dur))
+           print('fixture extra',p,len(payload),hashlib.sha256(payload).hexdigest(),facts,flush=True);return facts
+
+          def make(name,disp,codecs,rates):
+           p=pathlib.Path('qa')/name
+           cmd=['ffmpeg','-v','error','-nostdin','-y','-f','lavfi','-i',f'aevalsrc=0.125|0.125:s={rates[0]}:d=1']
+           if len(disp)==2:cmd+=['-itsoffset','0.25','-f','lavfi','-i',f'aevalsrc=0.5|0.5:s={rates[1]}:d=2']
+           for i in range(len(disp)):cmd+=['-map',f'{i}:a','-metadata:s:a:'+str(i),'language=eng','-disposition:a:'+str(i),disp[i],'-c:a:'+str(i),codecs[i]]
+           if p.suffix in ('.mov','.mp4'):cmd+=['-movflags','+faststart']
+           s.run(cmd+[str(p)],check=True,timeout=60)
+           # The MOV muxer auto-enables the first track even with both dispositions 0.
+           # Construct a valid no-default negative control by clearing track-enabled
+           # only in the two parsed tkhd full-box flags; ffprobe must independently
+           # confirm both dispositions and exact PCM afterwards.
+           if name=='neither-default.mov':
+            data=bytearray(p.read_bytes())
+            def atoms(start,end):
+             while start<end:
+              assert start+8<=end
+              length=int.from_bytes(data[start:start+4],'big');typ=bytes(data[start+4:start+8]);assert length>=8 and start+length<=end,(typ,length)
+              yield typ,start+8,start+length
+              start+=length
+             assert start==end
+            moovs=[(a,b) for k,a,b in atoms(0,len(data)) if k==b'moov'];assert len(moovs)==1
+            traks=[(a,b) for k,a,b in atoms(*moovs[0]) if k==b'trak'];assert len(traks)==2
+            for a,b in traks:
+             headers=[(x,y) for k,x,y in atoms(a,b) if k==b'tkhd'];assert len(headers)==1
+             x,y=headers[0];assert y>=x+4 and data[x] in (0,1);data[x+3]&=~1
+            p.write_bytes(data)
+           return p,inspect(p,len(disp),disp,codecs,rates)
+          for name in ('single.mkv','single.mp4'):
+           p,f=make(name,['default'],['pcm_s16le'],[44100]);run('qa/stock',p,*f[0]);run('qa/candidate',p,*f[0])
+          for name,disp,pref in [('first-default.mov',['default','0'],0),('both-default.mov',['default','default'],0),('second-default.mov',['0','default'],1),('neither-default.mov',['0','0'],0)]:
+           p,f=make(name,disp,['pcm_s16le']*2,[44100]*2)
+           for binary in ('qa/stock','qa/candidate'):
+            native=s.run([binary,'header-only',str(p)],text=True,capture_output=True,timeout=60)
+            print(binary,p,native.stdout,native.stderr,flush=True)
+            assert native.returncode==0 and native.stdout.endswith('complete MOV header without stream-info PASS\n'),native
+            assert [int(x) for x in re.findall(r'header stream \d+ default=(\d)',native.stdout)]==[int(x=='default') for x in disp],native.stdout
+           run('qa/stock',p,*f[0]);run('qa/candidate',p,*f[pref])
+          p,f=make('ineligible-default.mkv',['0','default'],['pcm_s16le']*2,[44100,4000]);run('qa/stock',p,*f[0]);run('qa/candidate',p,*f[0])
+          p,f=make('unsupported-first.mkv',['default','0'],['pcm_s16be','pcm_s16le'],[44100]*2)
+          m=run('qa/stock',p,*f[1],rc=1,gates='PASS FAIL PASS');assert abs(float(m[4]))<.001 and abs(float(m[6]))<.001
+          run('qa/candidate',p,*f[1])
+          p,f=make('all-unopenable.mkv',['0','default'],['pcm_s16be']*2,[44100]*2)
+          outputs=[]
+          for binary in ('qa/stock','qa/candidate'):
+           result=s.run([binary,'metadata-unopenable',str(p)],text=True,capture_output=True,timeout=60)
+           print(binary,result.stdout,result.stderr,flush=True);assert result.returncode==0 and result.stdout.startswith('unopenable timing=') and result.stdout.endswith('session=0\n'),result
+           outputs.append(result.stdout)
+          assert outputs[0]==outputs[1],outputs
+          print('EXTRA native controls PASS',flush=True)
+
+          END_89a097324487d3789b6d
+          cat > qa/bench.py <<'END_2ed910da1e221deecea0'
+
+          import subprocess as s,statistics as st,math,json,shutil
+          shutil.copyfile('qa/stock','qa/stock-AA');shutil.copymode('qa/stock','qa/stock-AA')
+          fixtures=[('single.mkv','ordinary'),('single.mp4','ordinary'),('neither-default.mkv','ordinary'),('neither-default.mov','ordinary'),('first-default.mkv','preferred-control'),('both-default.mkv','preferred-control'),('first-default.mov','preferred-control'),('both-default.mov','preferred-control'),('second-default.mov','corrected-output'),('second-default.mp4','corrected-output')]
+          def sample(bin,name,op,n):
+           p=s.run([bin,'bench','qa/'+name,op,str(n)],text=True,capture_output=True,check=True,timeout=60)
+           v=p.stdout.split();assert len(v)==4,(p.stdout,p.stderr);v=[float(v[0]),float(v[1]),int(v[2]),int(v[3])];assert all(math.isfinite(x) and x>0 for x in v),v;return v
+          q=[];bad=[];aa={}
+          def p90(a):return sorted(a)[math.ceil(.9*len(a))-1]
+          for name,kind in fixtures:
+           for op in ('timing','facts','session','decode'):
+            if kind=='corrected-output' and op=='decode':continue
+            n=10
+            while n<2560 and sample('qa/stock',name,op,n)[0]<.10:n*=2
+            for pair,other in [('AA','qa/stock-AA'),('AB','qa/candidate')]:
+             ratios=[];counters={'A':set(),'B':set()}
+             for block in range(11):
+              ordered='ABBA' if block%2==0 else 'BAAB';vals={'A':[],'B':[]}
+              for variant in ordered:
+               v=sample('qa/stock' if variant=='A' else other,name,op,n);vals[variant].append(v);counters[variant].add(tuple(v[2:]))
+              rr=[sum(x[k] for x in vals['B'])/sum(x[k] for x in vals['A']) for k in range(2)];ratios.append(rr);record=dict(name=name,kind=kind,op=op,pair=pair,block=block,iterations=n,values=vals,ratio=rr);q.append(record)
+              with open('evidence/perf-raw.jsonl','a') as f:print(json.dumps(record),file=f)
+             cpu=[r[0] for r in ratios];wall=[r[1] for r in ratios];med=st.median(cpu);p=p90(cpu);wm=st.median(wall);wp=p90(wall)
+             reads={k:sorted((x[0]/n,x[1]/n) for x in counters[k]) for k in ('A','B')}
+             print(name,kind,op,pair,'n',n,'cpu median/p90',med,p,'wall median/p90',wm,wp,'reads/bytes per iteration',reads,flush=True)
+             stable=len(counters['A'])==len(counters['B'])==1
+             if pair=='AA':
+              good=stable and counters['A']==counters['B'] and .97<=med<=1.03 and p<=1.08 and .95<=wm<=1.05 and wp<=1.12;aa[name,op]=good
+              if not good:bad.append((name,op,'A/A INCONCLUSIVE'))
+             elif kind=='ordinary':
+              good=stable and all(x<=y for x,y in zip(next(iter(counters['B'])),next(iter(counters['A'])))) and med<=1.05 and p<=1.10 and wm<=1.10 and wp<=1.15
+              if not good:bad.append((name,op,'ordinary regression or noise'))
+             else:
+              if stable:
+               a,b=next(iter(counters['A'])),next(iter(counters['B']))
+               if b[0]>2*a[0] or (b[1]-a[1])/n>65536:bad.append((name,op,'preferred extra IO requires review'))
+               if kind=='preferred-control' and (med>1.05 or p>1.10 or wm>1.10 or wp>1.15 or b[0]>a[0] or b[1]>a[1]):bad.append((name,op,'unchanged output preference regression or noise'))
+              else:bad.append((name,op,'preferred counter instability'))
+          with open('evidence/perf-raw.json','w') as f:json.dump(q,f,indent=2)
+          print('GATES',bad,flush=True);assert not bad,bad
+          END_2ed910da1e221deecea0
+          cat > qa/transform-initial.py <<'END_aea7357b3b7ec165808f'
+          import pathlib,sys,hashlib
+          r=pathlib.Path(sys.argv[1])/'packages/MediaDecodeXPC/Sources/MediaDecodeSession'
+          def sha(s):
+           return hashlib.sha1(f'blob {len(s)}\0'.encode()+s).hexdigest()
+          def initial(name,want):
+           p=r/name;b=p.read_bytes();assert sha(b)==want,(name,sha(b));return p,b.decode('ascii')
+          def once(s,a,b):
+           assert s.count(a)==1,a[:80]
+           return s.replace(a,b)
+          def finish(p,s,want):
+           b=s.encode('ascii');assert sha(b)==want,(p,sha(b));p.write_bytes(b)
+          p,h=initial('MediaDecodeInput.h','4f60d360305504acf1dddfe1a54b750474b61c0f')
+          a='void MDReadDisplay(AVFormatContext *format, AVStream *stream, MDMediaInfo *info);'
+          h=once(h,a,a+'\nunsigned int MDAudioPreferenceOrder(const AVFormatContext *format, unsigned int order[32]);\nbool MDAudioStreamCanOpen(AVFormatContext *format, AVStream *stream);')
+          finish(p,h,'a7a5c96dd74a984807355c03fabbb27b0c69a124')
+          p,s=initial('MediaDecodeSession.c','9cd1e5c1446d9132574896c343bf2b36e74a636e')
+          anchor='static void adopt_extradata(AVCodecParameters *parameters, const AVPacket *packet) {'
+          s=once(s,anchor,'''static bool audio_stream_eligible(const AVStream *stream) {
+              const AVCodecParameters *parameters = stream->codecpar;
+              return parameters->codec_type == AVMEDIA_TYPE_AUDIO && !(stream->disposition & AV_DISPOSITION_ATTACHED_PIC) &&
+                  stream->time_base.num > 0 && stream->time_base.den > 0 && parameters->extradata_size <= 1048576 &&
+                  parameters->sample_rate >= 8000 && parameters->sample_rate <= 192000 &&
+                  parameters->ch_layout.nb_channels >= 1 && parameters->ch_layout.nb_channels <= 64;
+          }
+
+          unsigned int MDAudioPreferenceOrder(const AVFormatContext *format, unsigned int order[32]) {
+              if (format->nb_streams > 32) return 0;
+              unsigned int count = 0;
+              for (unsigned int pass = 0; pass < 2; pass++) {
+                  for (unsigned int index = 0; index < format->nb_streams; index++) {
+                      const AVStream *stream = format->streams[index];
+                      if (stream->codecpar->codec_type != AVMEDIA_TYPE_AUDIO || (stream->disposition & AV_DISPOSITION_ATTACHED_PIC)) continue;
+                      if (((stream->disposition & AV_DISPOSITION_DEFAULT) != 0) != (pass == 0)) continue;
+                      order[count++] = index;
+                  }
+                  if (!count) return 0;
+              }
+              return count > 1 ? count : 0;
+          }
+
+          bool MDAudioStreamCanOpen(AVFormatContext *format, AVStream *stream) {
+              if (!audio_stream_eligible(stream)) return false;
+              MDSession probe = { .format = format, .threadLimit = 1 };
+              bool opened = open_stream_codec(&probe, stream, &(MDSessionOptions){0});
+              avcodec_free_context(&probe.codec);
+              return opened;
+          }
+
+          '''+anchor)
+          s=once(s,'''    bool foundTrack = false;
+              for (unsigned int index = 0; index < session->format->nb_streams; index++) {
+                  AVStream *stream = session->format->streams[index];''','''    unsigned int audioOrder[32];
+              unsigned int preferred = video || thumbnail || options->ignoreEditList ? 0 : MDAudioPreferenceOrder(session->format, audioOrder);
+              bool foundTrack = false;
+              for (unsigned int entry = 0; entry < (preferred ? preferred : session->format->nb_streams); entry++) {
+                  unsigned int index = preferred ? audioOrder[entry] : entry;
+                  AVStream *stream = session->format->streams[index];''')
+          s=once(s,'        if (!video && (stream->codecpar->sample_rate < 8000 || stream->codecpar->sample_rate > 192000 || stream->codecpar->ch_layout.nb_channels < 1 || stream->codecpar->ch_layout.nb_channels > 64)) continue;','        if (!video && !audio_stream_eligible(stream)) continue;')
+          finish(p,s,'65fa000ce6769e2486926f14ff01b98a6966b723')
+          p,t=initial('MediaDecodeTiming.c','bd0d049982f04b7925ccb1e5d419599eefc80659')
+          t=once(t,'    if (capacity || !has_track_times(format)) {','    unsigned int audioOrder[32];\n    if (capacity || !has_track_times(format) || MDAudioPreferenceOrder(format, audioOrder)) {')
+          t=once(t,'''    for (unsigned int i = 0; i < format->nb_streams; i++) {
+                  AVStream *stream = format->streams[i];
+                  if ((stream->disposition & AV_DISPOSITION_ATTACHED_PIC)''','''    const AVStream *preferredAudio = NULL;
+              unsigned int preferred = MDAudioPreferenceOrder(format, audioOrder);
+              for (unsigned int index = 0; index < preferred; index++) {
+                  AVStream *stream = format->streams[audioOrder[index]];
+                  if (MDAudioStreamCanOpen(format, stream)) { preferredAudio = stream; break; }
+              }
+              for (unsigned int i = 0; i < format->nb_streams; i++) {
+                  AVStream *stream = format->streams[i];
+                  if ((stream->disposition & AV_DISPOSITION_ATTACHED_PIC)''')
+          t=once(t,'        if (stream->codecpar->codec_type == AVMEDIA_TYPE_AUDIO && !result->hasAudio) {','        if (stream->codecpar->codec_type == AVMEDIA_TYPE_AUDIO && !result->hasAudio && (!preferredAudio || stream == preferredAudio)) {')
+          finish(p,t,'7bb1d984bbe14708f98aa2b56e6cb5cc51ae07b9')
+          print('candidate exact 3/3')
+          END_aea7357b3b7ec165808f
+          cat > qa/transform-r2.py <<'END_12009d0cd685cb3df67b'
+          import pathlib,sys,hashlib
+          r=pathlib.Path(sys.argv[1])/'packages/MediaDecodeXPC/Sources'
+          def sha(s): return hashlib.sha1(f'blob {len(s)}\0'.encode()+s).hexdigest()
+          def initial(name,want):
+           p=r/name;b=p.read_bytes();assert sha(b)==want,(name,sha(b));return p,b.decode('ascii')
+          def once(s,a,b):
+           assert s.count(a)==1,a[:80]
+           return s.replace(a,b)
+          def finish(p,s,want):
+           b=s.encode('ascii');assert sha(b)==want,(p,sha(b));p.write_bytes(b)
+          p,t=initial('MediaDecodeSession/MediaDecodeTiming.c','7bb1d984bbe14708f98aa2b56e6cb5cc51ae07b9')
+          t=once(t,'static bool probe_input(MDTimingInput input, MDMediaFacts *facts, char *title, char *performer, size_t capacity, uint8_t *artwork, int64_t *artworkSize) {','static bool probe_input(MDTimingInput input, bool preferAudio, MDMediaFacts *facts, char *title, char *performer, size_t capacity, uint8_t *artwork, int64_t *artworkSize) {')
+          t=once(t,'    if (capacity || !has_track_times(format) || MDAudioPreferenceOrder(format, audioOrder)) {','    if (capacity || !has_track_times(format) || (preferAudio && MDAudioPreferenceOrder(format, audioOrder))) {')
+          t=once(t,'    unsigned int preferred = MDAudioPreferenceOrder(format, audioOrder);','    unsigned int preferred = preferAudio ? MDAudioPreferenceOrder(format, audioOrder) : 0;')
+          t=once(t,'static bool probe_timing(MDTimingInput input, MDMediaTiming *result) {','static bool probe_timing(MDTimingInput input, bool preferAudio, MDMediaTiming *result) {')
+          t=once(t,'    bool success = probe_input(input, &facts, NULL, NULL, 0, NULL, NULL);','    bool success = probe_input(input, preferAudio, &facts, NULL, NULL, 0, NULL, NULL);')
+          t=once(t,'''bool MDProbeTiming(int fd, MDMediaTiming *result) {
+              struct stat info;
+              if (!result || fd < 0 || fstat(fd, &info) != 0 || !S_ISREG(info.st_mode) || info.st_size <= 0 || info.st_size > 68719476736LL) return false;
+              return probe_timing((MDTimingInput){.fd = fd, .size = info.st_size}, result);
+          }
+          #endif
+
+          bool MDProbeInputTiming(void *context, int64_t size, MDInputRead read, MDMediaTiming *result) {
+              if (!context || !read || !result || size <= 0 || size > INT64_C(68719476736)) return false;
+              return probe_timing((MDTimingInput){.fd = -1, .size = size, .context = context, .read = read}, result);
+          }''','''bool MDProbeTimingWithPreference(int fd, bool preferAudio, MDMediaTiming *result) {
+              struct stat info;
+              if (!result || fd < 0 || fstat(fd, &info) != 0 || !S_ISREG(info.st_mode) || info.st_size <= 0 || info.st_size > 68719476736LL) return false;
+              return probe_timing((MDTimingInput){.fd = fd, .size = info.st_size}, preferAudio, result);
+          }
+
+          bool MDProbeTiming(int fd, MDMediaTiming *result) {
+              return MDProbeTimingWithPreference(fd, true, result);
+          }
+          #endif
+
+          bool MDProbeInputTimingWithPreference(void *context, int64_t size, MDInputRead read, bool preferAudio, MDMediaTiming *result) {
+              if (!context || !read || !result || size <= 0 || size > INT64_C(68719476736)) return false;
+              return probe_timing((MDTimingInput){.fd = -1, .size = size, .context = context, .read = read}, preferAudio, result);
+          }
+
+          bool MDProbeInputTiming(void *context, int64_t size, MDInputRead read, MDMediaTiming *result) {
+              return MDProbeInputTimingWithPreference(context, size, read, true, result);
+          }''')
+          t=once(t,'return probe_input((MDTimingInput){.fd = -1, .size = size, .context = context, .read = read}, result, title, performer, capacity, NULL, NULL);','return probe_input((MDTimingInput){.fd = -1, .size = size, .context = context, .read = read}, true, result, title, performer, capacity, NULL, NULL);')
+          t=once(t,'return probe_input((MDTimingInput){.fd = -1, .size = size, .context = context, .read = read}, &facts, NULL, NULL, capacity, destination, &count) ? count : 0;','return probe_input((MDTimingInput){.fd = -1, .size = size, .context = context, .read = read}, false, &facts, NULL, NULL, capacity, destination, &count) ? count : 0;')
+          finish(p,t,'5e529d710390b809c0b729375227ecb85dca1118')
+          p,a=initial('MediaDecodeSession/include/MediaDecodeTiming.h','ba735858526b7c5446d3a3d8a2e1efbb712c374a')
+          a=once(a,'bool MDProbeTiming(int fd, MDMediaTiming *result);','bool MDProbeTiming(int fd, MDMediaTiming *result);\nbool MDProbeTimingWithPreference(int fd, bool preferAudio, MDMediaTiming *result);')
+          finish(p,a,'192d80552e415350195c5a0807c11e3701940971')
+          p,b=initial('MediaDecodeSession/include/MediaDecodeSession.h','fa4072f42d917a9cb30b88b5eceb281a27ec5e61')
+          b=once(b,'bool MDProbeInputTiming(void *context, int64_t size, MDInputRead read, MDMediaTiming *result);','bool MDProbeInputTiming(void *context, int64_t size, MDInputRead read, MDMediaTiming *result);\nbool MDProbeInputTimingWithPreference(void *context, int64_t size, MDInputRead read, bool preferAudio, MDMediaTiming *result);')
+          finish(p,b,'b8efda6beab51542263cf740983a5039e436f768')
+          p,c=initial('MediaDecodeServer/MediaDecodeService.swift','5fd460d7353456d257d196ef6d6133cabcc89f9a')
+          c=once(c,'return MDProbeTiming(file.fileDescriptor, &timing) ? values(timing) : nil','return MDProbeTimingWithPreference(file.fileDescriptor, !fragment, &timing) ? values(timing) : nil')
+          finish(p,c,'8eac96df7b06160b6e175938820f3811b4f66e19')
+          p,d=initial('MediaDecodeServer/Portable/PortableMediaDecodeService.swift','d9ae599917e4cd00d3bc785fdbdff1a3e655374f')
+          d=once(d,'MediaDecodeServerProbe.timing(stream) : MediaDecodeServerProbe.metadata(stream)','MediaDecodeServerProbe.timing(stream, fragment: command == .timing(fragment: true)) : MediaDecodeServerProbe.metadata(stream)')
+          finish(p,d,'4f15259755a3e3457c787ada113732a5328ac898')
+          p,e=initial('MediaDecodeServer/Portable/PortableMediaProbe.swift','31a1366114ad674f55cbe7e1cbaa47ed75c9b817')
+          e=once(e,'static func timing(_ stream: MediaDecodeHelperStream) -> MediaDecodeAnswer {','static func timing(_ stream: MediaDecodeHelperStream, fragment: Bool) -> MediaDecodeAnswer {')
+          e=once(e,'MDProbeInputTiming(MDSessionContext(stream.token), stream.size, MediaDecodeHelperStream.read, &tracks)','MDProbeInputTimingWithPreference(MDSessionContext(stream.token), stream.size, MediaDecodeHelperStream.read, !fragment, &tracks)')
+          finish(p,e,'4e9a7e7a53db2d827deab87484915f7e310ba35f')
+          print('R2 fragment transform exact 6/6; prior Session/Input unchanged')
+          END_12009d0cd685cb3df67b
+          cp -a --reflink=auto app app-candidate
+          python3 -B qa/transform-initial.py app-candidate | tee evidence/transform-r1.log
+          python3 -B qa/transform-r2.py app-candidate | tee evidence/transform-r2.log
+          F=ffmpeg-src
+          sha256sum "$F"/libavformat/libavformat.a "$F"/libavcodec/libavcodec.a "$F"/libswresample/libswresample.a "$F"/libavutil/libavutil.a | tee evidence/ffmpeg-libs.txt
+          for variant in stock candidate; do
+           if [[ "$variant" == stock ]]; then S=app/packages/MediaDecodeXPC/Sources/MediaDecodeSession; flags=(); else S=app-candidate/packages/MediaDecodeXPC/Sources/MediaDecodeSession; flags=(-DQA_CANDIDATE); fi
+           set -x
+           cc -std=gnu17 -O2 "${flags[@]}" -I"$S" -I"$S/include" -I"$F" qa/harness.c "$S/MediaDecodeSession.c" "$S/MediaDecodeHardware.c" "$S/MediaDecodeTiming.c" "$F/libavformat/libavformat.a" "$F/libavcodec/libavcodec.a" "$F/libswresample/libswresample.a" "$F/libavutil/libavutil.a" -lm -pthread -o "qa/$variant"
+           set +x
+           ldd "qa/$variant" | tee "evidence/$variant-ldd.txt"
+           if grep -Eq 'libav(format|codec|util)|libswresample' "evidence/$variant-ldd.txt"; then echo 'system FFmpeg linked' >&2; exit 2; fi
+           sha256sum "qa/$variant" | tee "evidence/$variant-bin.txt"
+          done
+          sha256sum qa/harness.c qa/test.py qa/bench.py qa/transform-*.py | tee evidence/qa-source-sha256.txt
+          python3 -B qa/test.py 2>&1 | tee evidence/correctness.log
+          python3 -B qa/bench.py 2>&1 | tee evidence/perf.log
+      - name: Upload generated evidence only
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: audio-default-r2-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 7
