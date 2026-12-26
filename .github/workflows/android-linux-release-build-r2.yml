@@ -1,0 +1,298 @@
+name: QA only - Android Linux release APK build R2 (no device test)
+on:
+  push:
+    branches: [qa/android-linux-release-build-r2]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    if: github.repository == 'ymiletsgo-design/telegram-macos' && github.event.repository.private == false && github.event.repository.fork == true && github.ref == 'refs/heads/qa/android-linux-release-build-r2' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    env:
+      GIT_TERMINAL_PROMPT: '0'
+    steps:
+      - name: Materialize hash pinned QA only payload
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p qa evidence
+          python3 - <<'PYCODE'
+          import base64,zlib,hashlib,pathlib
+          payload={'manifest.json': ('edeb0e3ec31af91ca48c708b741b47999390a0fa730f8308055f6c25e9a96c7f', 'eNrVV0FvmzcSvftXCD4HDoccDsndk9EGWGDbbrDbng0OZxgLkSVBkrMbFP3v++QkdhBLRVKgh/pkEeL3zbw3773RrxeLxWXfbm+2y/Xl3xaXnmLVFhJLqHN6s5E1MtdU2LMUbrXOMlu8fPHp4mqzubt5szysluu3xyeknjiwUZnObrMEsU61BxqcU5k2JDaZvX14wsPtu75cPxZQnNrQ0GKduYdgwQbe7q0yd9NaO/fQ9KkAXPoV/+LDto+3/Y3vX/7sK3+z63f/2OwPL6/Xttss7aXeL1d2tb99/P7xxs4/+4gDfX/wPY6Yqb54Ot7f9pjlWF6gmHuuOQfOMWsONDuFMmdKJccWRgnJp6DLMrWreLLuUXOKGoe2evnZU3W10QfEzFtqZkaVdcYilnVYCnMK4ykqcwL3OS4/Xv3txWP9aPB0A1KonWygWJXRqgaZwYjZQ4guSVuMI/t0yUXQQKxkFKpxGCFRVi7DdFQtpxrA02KyTDGQtBIpR8L4dMDisQ8t3bnPaPq8gW7mhkfk8ni087vNu4fDdvHZl8+w+/rD6dX+v8t5+CpqKXGjk9CkJFFys0RWUy2E+QOjgsGfaRB4rE2ZmnMTXAE/wmTcWUgApvopaICzug6fuYmbcGptUkoTkKZemEseOXad38ItJWlysgPINeSG2WsljJRJI5U48Y4QmIVHC5MLhQRNQdsSE2FIm7TBVjjbyek0VGhsEUV3CR5HEihzavLOUHrtNbDmks+TW09wW7+C20/KRdeHmw/y3b5/zvH6frX6KtRqbGdQ66PNACWUobGkIsLRok3qI5mlnFPuuN6yUg2D2lEPlPKE9EfNJyUhMQP+CoeA3dXg4L5YEGAYwYpJHVW8ZzqPGiU6gVv4Btz+/er6+x9fXd3ZH8aMUz0tFYfBQwfeO2O8LVkSa2l0k+FOAG3MWEdzOIA0BAJmMAc32FnAce2nICuYSdilkGctHCX0iQjKNUSrk81Dgz/CB89DVsp5xC4+XnhInKfM+N7fvV0eXprv3x422z9gJ4iC00kRtRU9jhaFGCMFR6rBYpEN0Qq5hnHMNGAHMcHgR24h5Do1wxkwJienqjlhOPECTtQyWS5VBU+diuMGZHnQQIJ+i5tUoXjaDvMcsZQCLmFuTKMXRwzABhEgUzo7EhkaYZ9wFEpwSlhPzqYJWWFyqgEfMbakQaEjM+2iyjAi9jrwB1AsZmsuvyOLExTTFxRvtoflZt1XN/t+t135n7Ih/EUC9nc2hBbDyQYQgggmzeypj9Brp+4IjCQ+dBBBx02kBO080AxyhhwhgLwkSlP5ZIjwrDyCzxQFq10Gy8xYNME4Jl2LFcxQFanneeevkPbDHtsP44nBx25h6zl/dM3PtrmhkFOayHJwMI6D3NRGy+Kh8gwwpFFnhUgx3yPV3uFvtcHimJSEPrb62CalOJ00wQoThsDJBORiZQ5pTKsUdU68+kGfT250rmaJ5VnFDp774IhdGCUilEAJPuJ/tUgII61aE3Ka05TkPIBsRK51dalYVr+sGPvCxA7Qq+QkoLzRxIIi2ZH1akTcHQo3ujwnrnPF1yDPip803fpsY2CBkRCxIM8Ip8ghYG68aqqSYJdwfYyWKMYFgRInSutZxL4snqdK5NIqwqccf2xQ6MrZjzOJJSiTe+va9Kn45disn9dKsUSJz8rNBZYcIo0RqVeAbFWpz4wBxkbYFYFFsdbUoW9gZTywC1lB5nOMOdZn02HQi+UwW23WwIyCTMcZxFGjlsYJvxV4PJW7H5vt0X8uf1iu7/+3uIWYFx/darG/3243u8PV4qfN4j/XP77+4dXN9Xff/euXn35ejI35YrleaN/73xefCFvsfdt3/eCLW1/ZAhrarfr7h/vrfli+88X1638uNrvFzvHl7e1m7Yvd/frq8uK3i/8Dd0iaHA=='), 'app.patch': ('0cb6623f30f315cef039bdc956e084f0feec8f8bd3013c38aa6ce89ee141b161', 'eNrlPXtf20iS//MpekluZWM9sCFAzHluPEASdhLggOzsLsPZwmpjBVnSSjKPyWQ/+1VVd0styTbOPHb3d5eZBKnVXV1dXe9+YFkWc53YHd25tzx1LnnAbxN3+i5KM6cfeknke87NzA88O52stVotdrNq5W+/ZdaO2dlirR1zZ4d9++0aS6Io662/bIw8tv5ygq1sG/5fZ3/8I4sfvOb6GguiaApVsGbR0XsodA75/Z2fOa7oB6quWfwxjpKM9U8Oz0+PDwfvTj8cQdvP+nvXeok/nPf+TeImTzmaqXf3Zb0G4eTw+xoUVQaQdMBO6N05nT27Y7e3dnZ3tl7tafD+1P9zPweUv3QtJ4ozZxJN+U3CH+glinn4ybv7ttN2Av+GP/KRKrLhr3MQhRkPs9R5B42gg1b64I+zwT1PUj8Kezv2tr1tnR+9P+pfHK21Rm7KgbKNWehOObPS5jrzw7UWgz+HbvLgh03xgn88PnZnQTYAQgCSi2i0Xm/wyb13e79uIAVQMZzYzSZVJGC6eQAQEucyioLRxPXD1KHq1ssSEezHUaZqOLM0cW78sKvhDaMYpFmU8GoPUXJrEyTxbzyV4KFBqrWHeR4gr/Y8IqH1uLcz2NmeQ5foJu010qd0lAXMCtnkwQ5H8UwjecJT/ycOdfw41Yr398Xzez+cPWrlV1faXE5hLns9Jjpn19fs55/ZZ8ZHk4ity/liwKks2dqEfv4+86Ez5oaqAcFmJJsMB7POvvljZ5/xRz9j7X32ZSlfKH64KPGDP0YMrZ9YmcW/rAN2+yyb8LCoi3+Qb0ZqqhujaDoFUWbWvfgAw9NGdBymmRsE7E8wok6bRQlLuSZVi7GvMSp05fkJ0bD8mHDXC/zwjlljeC2QW2/SfwXIsT+fXRew2Oe/HL4dHJyevDl+KyjSelkpcSS7fVkEIX9Ryksx6JdnODTAWX6GQW95NorCMRucnJ2fHhxdXJyeXwxOT96fNEtTq83P1L31R3fsG8fj9044C4J5s6t4W1TWYPGgDA06B8HNVgQna5fgpbxct8wyx4AB/yBQziIJCHtgSkx8AJqWWGj+ZCu53GhW5KwQo5Slsxg1Pve6QKfR6QXDYepCV+qIYPLUHa214OdK1it/vwA7dH56egllmox+QS56wS6QLxiYAyPNx5nMwswHZp+loAqUbmj44SiYeX54y0BNj1qtQTpxEw4WO2raNZy+1h5ubdqbdnuns723tbuJmD1jD1/qsgr1max//vHi8uPZ4PL09P3Bu/7xCTarlnWttt3ehA7R7i4zi8oon/Uv3/22VkZK58hNbiNRkI9NvJYIRGxjIZTU2doBQm12XyJOBZkkhoWW+a06YGsod2P/dpa4GVII6Ck00sfz/uXxKRDT4zezW5yCdAR1RqikP18cwNeDdzBPwlmjDpQHhmQnlYJTevrdBdSaY/2QCaq14FHXSVffXn9Zp4pk8bAIbN0/2P9cta3X11eb8M/Gy4rJQ1BsOkszdsOZy+Io9TP/noO7k/FbntQMBJvege5nVgwdyAGWhipcUvVF80fXWBy42ThK0CstUVuVp4og1taOerQ/uQmQJyQb2hAov6wK0LqTFTwXBPdTJ044kjhzNtAAidbVVosbvVR2AEf2lEpnG8VSvhHfgtQ7rpuMJjvblrAXuUdtSY1BU//D8ZvLwfnHk8vjuhO9zHNS0vO5JD5fBooybpL5Y3eU3cxCL+Cytqs8TnoDnR3NkhE4/gphWUugrTFgawnGuRX952JEXGw9wnyXRNUhD2O9wsZFHTZxUxZGwhnaBz7+SgcIO0VHRnFltSdlHpVxUPXY1g50xkqsPR86DgmZCQeDjGehB8WDMUlL/WuaJX4svpFoSRbs7D2HmbJUgB3LWbqEYy5AC6kg2QJniibqANgALNyirtE7mKLko1kUprSs/XPkwAirySjxWx0VRB9FFTEH7hR+yNUmqDoxx8zbY64bZx32kx/jXzfwb0N2x5+olRvfpfDOk33mRcIP0Zyo9ZdYaV1zovRhffDTFEdS9lewRZephhVsvSjkqOykIXp/evphcHZ6ftn/7v1Rr52Xn/318t0pWWPxhNo8fsomUbjFrBEz/ClVg8neZ3ECyhgtgo3B4CxzbwLeNFDPY2bg1a65y1pgv812h3ID6JWpwF8lFqwP7sjpp0DtFOyvSw9OP46Poa7txjF5cjxz3ke30eBVu2PH4S0oPyS9x0MwCU9I/akX+93tPTbBn7sd9kgPr3fYo3hqb2/Do3x+3SGCkwOo2QyYDod6c6Z+PHVjC00Y9fAf3Q20hOTEQ1zHrL+x9fzji40uzPf6S2y6ziwrmmXPAqNPNBL2DcvnV7BABo4AR62+KgjRTIRqFS6EaJIQrkdrq45DYDMHzbKPXvSLhr6AIl3zci+PtT5lLwIe+OdM8OrYD1GvYL6IdCsApNDO2LDx1YB5QwbcZD+zR4AAA9qUgmdBzwHHVEm7zay/gBHMulYUo18EtUYB8Bn6XiVlSjoMiU6febqeI6AXFihQyVwcQOwta+qHlhv7rIMvoKTKfSF5Y8UpwFtLUnRnolTY4aX5uXJNFMF222xvggzSDxTBNfYCOCVKGzITwQJQc+ATcZgQBtxCgQJrsav1g4kbhjy44FkGiib9eLxugjbFyOvADe9dVYDqNczOoFgV3PsZB+h3WON6zaIOeHLvg2ntsqtLmmr7kMc8BC4YPV1Dt1d2nETebJQ1kLhdtn4mKSXCK5PJ8WpfLiTI9eb1WmuVPqT9lv4NikboB+y/fmXfDLq7FlSkTAOMZd1KKHvw8vT8+O3xCRJFlqwDYdHSSRwkcchDuwARyFYmD6GWY6GjWP7SzOk/miUgb9/zp9Xn4KJo9MZ/zGZJpauFM/H8gFaei9UHKiaitepoV8bgF1BB8sQLVJFC2Cht8E8QNva7CAJY6LlDxnI1WlQ227vmHmvRv6hqEJfoIXzjB9N0WbfrxCpUTWiu9YpUzR4vOeZhULb6o1EEjt8H7vkulcomQAz5CamTVj4dgAdYK4s8fhAF4PPXv0ynsxDmHEFVvh0m7jirlCHq790nntTKkzSDmc2qHbwFdHjy9IMPluO28g3XQcD9SWvFwBn8XRTdVb+c+SPkync8iGsYnM/CELrA4Ve+XMQcHMlqIU4EIvwD2L3oodSTYmihUJQlkxYHeU0Zn5pWEeWLJTqbQLFtO/NVl+ppETcrbkcx+sXaw2Rzm56Bo+sG5YYwPYc8vcuiONd3KxNjieT9UiJpau8rKNX47RXwLyUhDaBZ1hZQdJGhbBAH1RRB7fMLGKU/VjEH6KBXug6akGRok1OHPSmEZ6F5LAtAGahQTXHcD93gKfNHKakRECRQJTDw7ByESRW98zFj8fQB1E+gyo5D8AXP3FCUSPUgVLzSB+r5LJjd+iG9khI856Mo8XiCBafhIcfpEMJNykHyxHEaBZQVpMIEavGHCxxdInpRbuRfzg6Uz7YKTQTj1WixWNX/n6GRJncrEGohQUQQWpWcfuwfgGfAw8x3g7LUVT41zUUQSnTW22sfFra+d8ESHHk+TAKNXWtf/gQQUOr2XmOkT/+i1M2DWXJtCnha8SJsFN1h6KWmqvwohMnmzzYnHwCTRHOBFF8BjgUzW3hxpFuYUBSemlb/q2we8GRZi2MBqcx6RaUaq/XV5ghPqc5685ovqsOoO6p1ABWSquacXtEiQ5iq5QFW2CqSgVgMxH6R+Il4ZdPEgNRsb7WRV1rr68JQUGDkgHPsxxlLABBPaU0G03EO5euc8xnW8G/RpaFUV8rAgcZVjyyJQB14YOJccCLXWtoCoQluNg8Ck+Czg7OPDgX+np+OonvQILSYFyU+jNANKENFQBPuBgDocsLZWLj9TEbsfspOTi+ZS1VY/+x7ggClCNIFNeOxBx96wIRjxjFZhiKfgdNv02jXWjKDNnHTSeDfmJ/SKDSj1Ewns8wPzDRLgHvNdHYDjAzzBB+eUhMhjf2Am+iYIlHXWuMkmtIEYXJBwjyDV8xPvzs6P+rhS2MwwGaDQdPGBHdwzxtNmPUEFMha6+Lg/PjsUtSLUptDNJEAyUF/NQyViP3u4/H7w8Hl0cXlQFQ3TATuGGoTkNHUQAPpD05PVoaIlQU8iVN61bl2jF+TG6ygc3h0cnF8eXx00ftsYJLQ6G7vmcaEnnY7pvEoHl/vwKN8bm9v44t6e935stb689H5xTEMzBBrAqXFx99hkcFQc0NLoT3DMF78Qa1IOkBUJhOyOS9VeajMPD/5xDvLWOYOPH4xbZjNBRt2f7V53bRRL+xjWquXF7e7oB2Jw3HvjzbLVwbN6fvTt8a1abhGk7kpG3fH9gPEz7yBKNrebBqnjc8GSq/RxU6hJkA1utiJaYwePKMLIHEHw4PXaJoGADe6n++6FW66a1IK+A6TvwVr4YqBYRrVRQQoypdV4Lm6ygxFpWQ4vF/C1L49738YHJ28PT7BkoP3x0cnl4OT/uXxn48G74+/O++f/1W1LPq/uDSaX740W8aPP4YG8J/Hx+zeDWa8MQ7c22Y34aBLQiJ6A4d8hf/YQAf+KGq02uANt/wxoxmRDGeQjjEsK51EDxYwgYWTaODgsX1X5OFrU3F2fnr48eDywkCQtElDAqUkqdFda7G4J7AzLM9oOkaU3ILKFtLnUN5V8e8b947LlOd+LKXVpux5Q4pu7zKZcZM/gu82iO7orQlVafYHN0+gtBo3hqasCZjSrkYFQ2/P6LKGwk1mSxFDmYe1gWBGczFw+LwINK3I0OCJi6Vw2H/zYwg+eN5nZAD3PQgu/qn7k+gKlHPDeHP8l8uP50cWmAGrf2KBCQA+0PoWSz43EagBUP3V7tUykNEVwmqPovgJMRD8YHWuTfHQrs6aXDcyugpFKKDVzxohxjBZTFlKhcg+C6MM7Ba0qpFErUQJRqP+N6+R+5Yg2r429fkBxbsiUDC7/vgJRB4mUiqgHGTT9lOyWI1m0QrKgbO9FOerkVuHvlK78V11PLi6AWjnWtBOZmHjqiYfxx/6b49IDxiS6EB8Qy5aGKKkfd0yHo2WfBZl29fX5mjCR5LJK33T/oh8dKQ8e1eGFQKTyB0TxvW+kFhjt4o5bQU0pEAbYkengYs7OZzUuKbFFwaKc7qzjQDAPqy1zvoH36OlqFqEp3SZ3v/ddHvF+cBh/f9Q9V+t6GnVqCwhSLWUVBQCBPkaRwHEoSDnz2tc2QIdCv+eL9OR4EGxvJpkwznIBBS1+hIhMhi6SgYV/zxSjdhBOEp07TRahlgg42RNgROLCxqnE7eBvJzTWDrS4Iu6nVc79M3GjQsSNDiEE/7o+RCjZA05T+AoDlDIJSCx8Ji4D71a43x1NQCBgBrN/2xvbuL+AHi+6u5d/6F3Y/z4uPf67OTtj8mP4Y+PbRfYQVVod7rtHapz/O7w3Ogmrg+S2yfVANHNUZJEYFCEXqZ4QugejwE4Q/YtRyniAnsWYsDVML45PjZM6mKn29lGVlprCYuK8dd36JxTSqKhAgYbXw/clKvhEi159jFupDwYq1I5WlQJKqH4B+QBCNFAo0JFO73zY4QFmnjCUwxyMDnPH3kywsFh3FNEdMRLfDoDUBBBhcGT3KWe73QAkHyEtDC0DaDUj49BXE/anoeJPwLdL7aegvrBDRqlL3IXaQ2KUMPH6UmUnUQhbxSgTcOfs58UVQ348DOYCzEKCglpWnyMLuaCRyZvYDBTWC/TmMotGnlwCcboE4yVINYAZdO4p4I8mCoZNx76CbSIkqdGnHAQh56hvDMVWFhIZQvEUKDjeQcBd8OZmFSECk4bFVQ7pL1jwuNXNVFJS0C477+X13MMfDeKT1LkZWVwSPW6FJob+SdVt0q5ONYbwatsIgfWU7UcY2mKodxqji7SO644MiLIMnUAemC73yh/AS7IVXDto0Tngxv6YxS3x2mQ67iMP4K4/OdUfnO+qU0/nYmZM+I5x2IM2TO55+TKOwvd9rkWo/kVAAgBJHcfhPTez57EzovywITeqdZkn7/UhonMOgBd3dMQEJs/5m9YdOQ2jpz1RPMlg1JVyN5gB1jwjL0hRSWNTg1lmU5MS8wqFIT6JLFTrxUOUcVfYwEp6luIksjH6QiBHruFZuKDYhDx5hihmwlPYLlskG6Xu2V10KJIjjGIbvWPI0yb2uj+BUWFSGPkX5XKKSAuDjhBBVWEGvWwmbesjpBOjOjDI/sDtPvk3SnCkUgYoLpWopm0ZJWmYjNorkOwRIbdTTt9muJmkUEWLWi0Wg8qHtSq6zsSGzJ3AK427i03mt06MASD9TUQjWLywNKHczRe/olyv3b8VFYHGIjUtOPimjXevu9BDHAvfH7zHkeiBQTQdgpeGboo6DXd2SmuWYvIsAgOYMxi6yb59xfyp/TzlSePnn7//O3poIgTIIYlh+WOgBMN9WgCd6QjaLFlHp7ykCHPtABMfc891v7++GxA2OBL/8PZ+6NB/+Dg9OMJFlTODSEo2nUJoUWdMPYs9sCPatApC0xF5Pa4adK5grwM5rXZArKhO5vyuKVHclgTojiBe9FEJvlNObrig1QATbM0sp6hVLOpQsOiCQhe0yyloIpvSh3KCkUM3itcs5pa8u56+VhzU4uH1aSOCFUFqAkKr3pMRdZSO8k1UHN2txuOzPZW/VHhLeKJnIbqy1S9m4Z+MEu5Y6pJqJpQzdIhw5qwSySXmDi189mobH1eZlDEjmfc2ixbq34xCtBVgqlHRPiHIqLV831YWxNxLY0tP44m08hrbEa7r15pKFQpZSKlMgyktbOV6LHi3BqLzkcYDjTZb0jNvsqJCKezt0pUvUjD6pvkQXaLXfFVbStQQpOi61t95IqtTGSrOaPPz6gQiz93MsXYVzW+Yu5Ui8VcBPyjalXNDm2LJaJ4e0AKkWU1i3SnqSUEq6YIR1Q/2WQ4FJAsEEPkFEWmgprA3WK5UdByYwOYMHF1OkrxB3X4M9gZVEv3Td3YUANlZ77kLggE3mizGzKqm8MZuGe5V805GjcuRBJmrv3mRBnX5uihiHZMNIDcHAH5ZgkfiCyLmC4UKPkEAgxfejubWv/ki/WuKBcXRK6XNgIxMOLVfByU3CDZBEckDvwMhoWJjmsK+1UtYg00tJRqxK0OxbFNSkfgaE3qsiC+CIaBNIL4WEXOtPhy9HfwmhtYbAsoo8jj5iZVBEPuwZBaxo+h0VIFPEm0uUXeEJCpX5MESSWBrhIaa4Jjpc84nORKZCOvez38ea1JHfqbtcRHDdc8T1T4k2YD3FMT/jZVzK3Vx9yUVhVf0R1tVmRFbn83aXM8IJyvUiq+6z6DibTJGDbLQwKG0zDkOQGgn4DfdAx1SsAAvLE5ddnUicopXgKVOJAH9tKBCG/oUA4ubg4QyEBkpmokK/igp4yTFMASeZApiB+kYSTyl5g3UXEDTbOYYeW51gmN2Tj62DQ7Ghg6hqjJIGXppRCBMMqD0aCLakejwSPK5QsEA3V4o7mEM6jzq83rK5HUvjav0O0AyBZ63JSat+73XCywcpVpGh3UjUQf+pL7UAadEcCfnwwTR3H9fOft37LzaHTHqThGOybj5q/DB4mBWf1rs+JUFiHonJksxlJpi0jogpM+1PlDRDgL+CN9KDOHng8MG8uW8kFhP2hzW4KPTZUrMQvvwughLLsUSOXlzXPCL64m1Yn+/crqdHGmLTqSq2ZFb3QSEXjrsBpmrNBPW+unjatglbXmZdMvweP6DfwordBo8wlWvrl4jJXG+XqOBiBcBUARr2ktMWZ+vun8dZ+F3OyslLjSORj99V6IplczVjWezkNlacHkrFTWYprqQ4W5dGotdpQdPVqpHfcEY4GoNheBliHEnFqCA1fEoRQHLURiCd+RkFfJl2dFmmYbcAOH0xQLznXtoTmkc3gDvuTE775CyUuFH2tZECSa1fjYMeh4vf0JPjZFJZCcFGoa+KOrVMs8+RMIatpcLpHP6WTu6ncZ5hsXfLY6YWhRvGb6+SP4gCMfDDT0mfgeT8nkIxMOcL1mANOFO8f5gFxCdH2BwnXPSQXgItChM7QSoLEflj+elD6WgnLZmoJVdbdFrWqRj/olkfCipGopDpMh2NygXk5FjgWQo7eIEfBjBRVFRn3fotyS8bxPVbpIBLGs3eKBaBdXceTazywdZe5JwplFekZPzZhFzqrXNjHr1et8lTdXY3Akg76qai6hwwqsXMj4KnwvfIRVqkp381+gsn8fbV1W1BXJx8sTUN4GYxjEDco7Cv6jdzuQzVYRcnySAr4s87aKcEHPpaUFusyk0A/w2TGWZOv2lybOfiNN8bxkqit8SDor2V0cgxCnrfnitJKzC2w115NZ5n8t9JwW+JbGlnH9L5CCpfwq3IWBTBoN8o0DuYVKB2jipPnKJvXwvpy7E1utTLVhSxnI1VZJKhnpOdfq/VKpqGSH9+ckrVe5o+XfRS7m2KJfZ0qWiMVCbt6dH/Usg/SMMC1B8Kpg/W7neom8CH4DRAHTvwlfL2yKBmE5K0T7LDFH19z/9zBIq7nuXyvhKrcq4iuRfwrFFT8g1zccxssHCZ9G91grxiNa0SyV6Z052TyxMJxM8fDF1wZFIHngWvdq2TYDi+fK0tRN7njSw4ycoXAzZGlpuwQEhvecFUswX5FGg/hqQRK1lmRYdudOaaCmnm2tS4kcgJY2NrUR1J0qGsSimZXTL7KKIbC179H9YOCD+IGaYbH5BarXZvT3n5Hnl9jkOsDvOnfli4oWz5BO8a+duZWUN/oqm790FM9c4PZ7DYs21Q4GaN0HA9B3g8EUZH0wMLr5VkgswKD7BlF6guDmF5xsOz/qH344sqeefqptlw5Atl4w1aS4jEscKEX0hmrtZ8hGSZSmFr2ntHNyjPc85Y1ph27osal7x1M2nBP7D1GecRu3TPmyhurwNXNY/+wY759BELgBM2na7JgC65RF4YLLLOWpNzzYRrdKIlYpru0FEcwIo9g2P1ugTiCgEaKKQi6Z2K9sMn6Plw49THjIhuXtAzI/NpQbQAGhGCSO9r6K8B+ZitD1U3lwgXpaa6mbfXCjptqChfd3KZxiP+a4pmUjrV+8YN/lV3ligSXA2+A7yY42NigHvLEh/EMYBdY1WRzM0vK1YfkNYWox3UYhOg3ZB3ekho/HFwO8pgFJMvzH0lsoh7iLXii9fZgQBCb2nOI5Q4QnHURFE0I6t144hUPczDG0cVj69WX5zW8bG1s7Gxumdj1YSmW4vIrlOPkbG9I0bGwgBo1hyVUdNjVKlGALaI2h690Mm3gPq9pOi0BJzBDcvFtLEQzMKhldcQhHYrCPLFem+QGIotTGCA7Ya8JxltyQJZ09k9H2XzaCVzQhiAaufRIMkB6bIS+j2ROExX4EJzAGXgu5QXTeU0jAvqzWP/8A4qDfAYt1kAvzu2AZoMGJ8OL+PpPh8VQgpryxFNgpPwY6nJsiHsqrvkw2pLwDXiU5RMQ2Nrbttt3B+Tmjc35si2g6/MmPhzbym9yZPGf7cmMotkgPGaoFBqDFvuhhM+duEuYxKuLAnYUjJCftccblvXRfaoU7zmPQOOiiCvZCOor8N6PTJFdDsVQvyobXDbrmHf/XywstiWyUcLTPHuI1o63RPlDWi0azKRhtIGk8uwn8ERviyo8FeESpFfvhMNeHlg+YyQOU6NjCaBBWnPj3uL38ltay75C1ILa7B3bA++hs9gbClugBeSZjAp+CFvq+SYSFdA6Bd3EP5uxmCsol4KkpFZByFEuEAM6Ty0AMVTwdWkZFs+TiQeR/QQD8SGuU6Wwqhp9OoGuhTddaV4XYK9m5nfkev25MsixOu47z8PAgQ0DcwqtoSdcYOHgedQToF1GhBePON47fiqP3Fu2g4549yaYBOltgoIZD/E0AYhMqNMs5TfXqwWhRzLSu9dU0qaHzrSkYBM9ZbXNWP0xrA4727U/MsnJqbXZGNzc77Ved151Nj++2dzdfj9pbr7xOm2/f7Oy+3uW8vbWz13k13tva5t7O3tZrUGk74223szne3d3Ei0XTbBZrClUNU4ow9AbmBfeUsqkf+lM3KNqQ5DLXw9N+c2QbmhZgJTi8ux/EHNwECV51l0s/tFKXUZIGYGpdlqYEZ+YHpVKi8dgf+W5Q0qkyaYGocKmeCwtCToA/4iEadTdA9+kJHIfRiMfI7SgRTyBaCMjMURvm+4z2i31GQ9BY2m6dfWFOhiZgCYPYL5sPobkUGNFiKFTjEPgC8AUJTIYkMm9QnnB0oCjQM4uSJ0owMnecoZYC9w2GTAcxhOrQb2PQGDe/rvI7VlJGJO0QFjPUUkqnKNmf654wuUuy3oCt+vs05MxdFu4BuVVDPbOA2rooUSnEodiRk4FvgEbvwccbFzWXQks2DdEZQC+EqP0P/Tp/+iQ8u6ILtVwwRKYMxd4tF/knBtUBSpMMpVoaCp4Ko2MiTsM8qTMUyjZFK+aDVc09RjSKpHBBgu5xVYkNaW/zsPBa9hXOfibNDTZ8J3/hBIy0+HUTQ3XBvbDnZT9MrRP5qfJCaetCqtqIamstlBBPnadh4gJENlx0c7+WSgN+R2MKZJ2TZwNeRu8WoOSk2KdRaRO1LE83xCvZPwKnDUsrNENxEAkQHo85xrT5MIsh5Fal4iqSXzrE6AslVe7nxcfqaUgsqx1qxEK1LDQkDxGAFQtCQxBODJ+YZmCH+nrRMJcMNI1S0VjCbiqMQUSF376Pk587+CF/YCL3I3wvoRSADjJ4Iq8SmpvkJrpgf3k60UYOnk0ckN+HrIW9z0ARJBRUUIQE/YJioNBB43VxPC1KYCDgy4r7QlDuAMdYxDu2En48JksWNgXdLLobYkTy9xkdghO23uMWmAhXXEcnOFZilnLuiSUvj/gVkfADYfBFYCVCwf0iylEthd+JjbLERZsAwMCbAr8noBtwr/D4DXuxtbe3W3gH4BFNZjeYzM611AcOoXQIKlccLfLTFFB3sBkyYp+pfjH+IwGmQ3sSUfTZM3S2yRVGv0F5lER3MeJ8PtdatIzt5zNj4czAnJEgH0bCocYbkQF/sgjyEKQC9Ak9avDo1dnCtVY2AeCY3EeRZOL3HIDo5Hv7IeAdHB8KdVoqfNe/eDek+xLISgLXQZX/7jPlZthKRy+7jAZGtsDMfM0lOMoiqEhcCxzdWwwLM1becutI6icqI+FUjvaD+TPluW2Ke/TjiwtuvNFjBnW4UTgW8rQiiWh+XJECcS/iYmZpKKaYOpoGGfflV+LYrJ+zJ/FOwDOYPSnbOouJGAsxoraSk0RgIi/ioV90g8Erw/SPP34iPFEa7LX/BVpNggA='), 'loom.patch': ('eaf2ac424ade08138bc1c42e08bd21857b8b8360e43f63e4c7ef207cabe6801f', 'eNqtUD1vgzAQ3f0rTrQDCDDNUFVCisqQsUOkZosYHDiIBdjIPppWVf57TQlqUrXpUi9n657fVxzHIJIVvjSSkhJtQ7pP1qJoRI3cHmRFLAxD2F2HZBnEi8V99ADhNLKMwXw4CVMj+Up0mIL3JNXwutaGROtFUGKPqkRVSLQptOMOQrB6UKUNonMStLT5jWjjlvYPNnfZXojn0Yho0DwjkVS1+7HXlhykmZVzFo+jP4WdglheSWMJ3uH2jo9eYLl0brTuVlM5Hhwf+bkVLvrx4V/IByz8T+6rLRdalZKkVinwwx6V37eCKm06l3nLP3vKgyCYQs+OeqPLoaAvhVbujDBvP0uc/KffS55ZbxyFrBgc2Qcldc2m'), 'pins.json': ('bb85d504882ef8e1621823e29e44445c2f9dcb1bbfe1019bcb1943f721082dd7', 'eNqdlctu5DYQRffzFYbWbpksvr2zk/ZqVskHNIqsYluwLDX0sOMM5t9Tao+TGUwjCAL0Qi2pDov33qK+fLq6avB0am6vGjYQc1LGehVr5UTFZbA2mmDZ+WBTjDXUBM31VnTslr4bnmap/CL/5c4JyxMeeb75PI7PzW1j0FhlSYfKlqkG5Ql1RKWLdSZUKh6Sr5jOPKlfHruJdieclreb146OvOxmHCiPfwiMctKp6KKKrbpkSMAZDVYdglWoovSJhOA+YPOan0dae2ln6cdl6VggCaimSAVUysWkrLd9cQkWY4keFVYHJhFfghwP4+siDFlbgzVS7ooRVPQWik41B44UK/mqNBa8zCjY96JYox3FLI274GyWFa32rsbAZDQaZVLVHILCcAHSd/k0dfMzCoYx5ygiluIdRpMgUTAiCnsQnjaErvps9aVeuuEN52lT1kQjLnEFRmYVgwPITMlkEK84mSKaOR0bYXw9W78O+IJdj7nng/TyggsfunE+fIvEZj0UH6qysjUfA+aoa4YYuVhVMFB1NZHjmN+jRGNZn3lYmA6nNfddOdOwX3gahL31mAK4VBIpo5UiiBY16sqaJGMQQ3IxQKnlnbdVDzxvvJ9T+n3KnpfTNC7jjodjN2zrgM6IVEiXCiBaiKOyYFEUfZCk1Oww1xrCpcguJL/NlJgk3z5Dtb4ILZmaUpB8EhDWmqzRWSeif/ScX7u6HJZx7MsjdkNz+6VZp15Qj8tymm9vbmh8HfoRqT2/2Y7T8eZ8tfOtbe1u4p5x5ps1r8OyggzdD49/23/e3/2+v3Rv91HSKtsuOLXHP5vrZn6UQfKb7JJzVyg4L4prHbKXYa4lIOSK4EEFUyCEwFnLhWfxFWrxMXuGyNVvrO4oHq4TH/6mFq1isTlLwqhGrVglb6MtxclAq6BD4pKrMyWCK5LMolwiEczEBD5oOS+abzs+PPGbAB3c34e9+XUP8S7o+z3A/hflHh72D1HdRe/vbbhLUT9I4Zhnnl62oE380o2rBAWX7oUP0yq6O528skr5oL53Rg6haezoMNPT//bmG2MnjP9qzse6rcSrq1gW8Yp6vuCTgpLFGyenoiIWBZUclcYRaLbZhxSYtfEiZ5VRZxlJkzxYXy2CkjQrYXUkA9jVjrcj4V+aad6FGeg85qpVrRaUfCM2yIdQpx6XOk7yETD+uslr19M53tvRZ7zUbC9P6/xD6BvdymyfHxWcjuPhfQ3b6haaT18//QVnzPrS'), 'verify.py': ('4aba664b53d58ea471e33326305afe75b62317058d2c3b6035ee010a32439302', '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')}
+          for name,(expected,encoded) in payload.items():
+              data=zlib.decompress(base64.b64decode(encoded));assert hashlib.sha256(data).hexdigest()==expected
+              file=pathlib.Path('qa')/name;assert not file.exists();file.write_bytes(data);assert hashlib.sha256(file.read_bytes()).hexdigest()==expected;print(name,expected)
+          PYCODE
+      - name: Verify the exact R1 aapt2 receipt and negative controls before native build
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > qa/badging-gate.py <<'PYCODE'
+          import base64, hashlib, sys
+          from pathlib import Path
+
+          # Actual aapt2 36.0.0 output, native R1 artifact 17926075507 / job 160704569022.
+          FIXTURE = base64.b64decode("cGFja2FnZTogbmFtZT0nb3JnLnRlbGVncmFtLmxvb20ucHJldmlldycgdmVyc2lvbkNvZGU9JzEnIHZlcnNpb25OYW1lPScwLjEnIHBsYXRmb3JtQnVpbGRWZXJzaW9uTmFtZT0nMTYnIHBsYXRmb3JtQnVpbGRWZXJzaW9uQ29kZT0nMzYnIGNvbXBpbGVTZGtWZXJzaW9uPSczNicgY29tcGlsZVNka1ZlcnNpb25Db2RlbmFtZT0nMTYnCm1pblNka1ZlcnNpb246JzI4Jwp0YXJnZXRTZGtWZXJzaW9uOiczNicKdXNlcy1wZXJtaXNzaW9uOiBuYW1lPSdhbmRyb2lkLnBlcm1pc3Npb24uSU5URVJORVQnCnVzZXMtcGVybWlzc2lvbjogbmFtZT0nYW5kcm9pZC5wZXJtaXNzaW9uLkFDQ0VTU19ORVRXT1JLX1NUQVRFJwphcHBsaWNhdGlvbi1sYWJlbDonVGVsZWdyYW0gTG9vbScKYXBwbGljYXRpb24taWNvbi0xNjA6J3Jlcy9taXBtYXAtbWRwaS12NC9pY29uLnBuZycKYXBwbGljYXRpb24taWNvbi0yNDA6J3Jlcy9taXBtYXAtaGRwaS12NC9pY29uLnBuZycKYXBwbGljYXRpb24taWNvbi0zMjA6J3Jlcy9taXBtYXAteGhkcGktdjQvaWNvbi5wbmcnCmFwcGxpY2F0aW9uLWljb24tNDgwOidyZXMvbWlwbWFwLXh4aGRwaS12NC9pY29uLnBuZycKYXBwbGljYXRpb24taWNvbi02NDA6J3Jlcy9taXBtYXAteHh4aGRwaS12NC9pY29uLnBuZycKYXBwbGljYXRpb246IGxhYmVsPSdUZWxlZ3JhbSBMb29tJyBpY29uPSdyZXMvbWlwbWFwLW1kcGktdjQvaWNvbi5wbmcnCmFwcGxpY2F0aW9uLWRlYnVnZ2FibGUKbGF1bmNoYWJsZS1hY3Rpdml0eTogbmFtZT0nb3JnLnRlbGVncmFtLmxvb20uYW5kcm9pZC5Mb29tSG9zdEFjdGl2aXR5JyAgbGFiZWw9JycgaWNvbj0nJwpmZWF0dXJlLWdyb3VwOiBsYWJlbD0nJwogIHVzZXMtZmVhdHVyZTogbmFtZT0nYW5kcm9pZC5oYXJkd2FyZS5mYWtldG91Y2gnCiAgdXNlcy1pbXBsaWVkLWZlYXR1cmU6IG5hbWU9J2FuZHJvaWQuaGFyZHdhcmUuZmFrZXRvdWNoJyByZWFzb249J2RlZmF1bHQgZmVhdHVyZSBmb3IgYWxsIGFwcHMnCm1haW4Kc3VwcG9ydHMtc2NyZWVuczogJ3NtYWxsJyAnbm9ybWFsJyAnbGFyZ2UnICd4bGFyZ2UnCnN1cHBvcnRzLWFueS1kZW5zaXR5OiAndHJ1ZScKbG9jYWxlczogJy0tXy0tJwpkZW5zaXRpZXM6ICcxNjAnICcyNDAnICczMjAnICc0ODAnICc2NDAnCm5hdGl2ZS1jb2RlOiAnYXJtNjQtdjhhJwo=")
+          FIXTURE_SHA = "3669c40191b62cc3beb9d6823123787cabcf8387a4006270dab3e353be47a8af"
+
+          def check(raw):
+              lines=raw.decode("utf-8", errors="strict").splitlines()
+              for key,expected,exact in (
+                  ("package:", "package: name='org.telegram.loom.preview'", False),
+                  ("minSdkVersion:", "minSdkVersion:'28'", True),
+                  ("targetSdkVersion:", "targetSdkVersion:'36'", True),
+                  ("native-code:", "native-code: 'arm64-v8a'", True),
+              ):
+                  fields=[line for line in lines if line.startswith(key)]
+                  if len(fields)!=1 or not (fields[0]==expected if exact else fields[0].startswith(expected+" ")):
+                      raise ValueError(f"wrong or ambiguous APK badging {key}: {fields!r}")
+              if any(line.startswith("sdkVersion:") for line in lines):
+                  raise ValueError("unexpected obsolete sdkVersion field for pinned aapt2 36.0.0")
+
+          def self_test():
+              if hashlib.sha256(FIXTURE).hexdigest()!=FIXTURE_SHA:
+                  raise ValueError("bad native R1 receipt fixture hash")
+              check(FIXTURE)
+              controls=(
+                  ("obsolete min SDK spelling", FIXTURE.replace(b"minSdkVersion:",b"sdkVersion:")),
+                  ("wrong minimum", FIXTURE.replace(b"minSdkVersion:'28'",b"minSdkVersion:'27'")),
+                  ("wrong target", FIXTURE.replace(b"targetSdkVersion:'36'",b"targetSdkVersion:'35'")),
+                  ("wrong package", FIXTURE.replace(b"org.telegram.loom.preview",b"org.telegram.loom.other")),
+                  ("foreign ABI", FIXTURE.replace(b"arm64-v8a",b"x86_64")),
+                  ("mixed ABI", FIXTURE.replace(b"'arm64-v8a'",b"'arm64-v8a' 'x86_64'")),
+                  ("missing min SDK", FIXTURE.replace(b"minSdkVersion:'28'\n",b"")),
+                  ("duplicate min SDK", FIXTURE+b"minSdkVersion:'28'\n"),
+                  ("ambiguous minimum spelling", FIXTURE+b"sdkVersion:'29'\n"),
+                  ("duplicate target", FIXTURE+b"targetSdkVersion:'36'\n"),
+                  ("duplicate ABI", FIXTURE+b"native-code: 'arm64-v8a'\n"),
+                  ("duplicate package", FIXTURE+b"package: name='org.telegram.loom.preview' versionCode='1'\n"),
+              )
+              for name,bad in controls:
+                  try: check(bad)
+                  except ValueError: pass
+                  else: raise RuntimeError("negative control accepted: "+name)
+              print(f"R1 exact native aapt2 receipt: PASS; {len(controls)} negative controls rejected")
+
+          if __name__=="__main__":
+              if sys.argv[1:]==["--self-test"]: self_test()
+              elif len(sys.argv)==2: check(Path(sys.argv[1]).read_bytes()); print("APK package, min SDK 28, target SDK 36, arm64-only badging: PASS")
+              else: raise SystemExit("usage: badging-gate.py --self-test | aapt2-badging.log")
+          PYCODE
+          echo "7ae337a36bb774813b19c04a3fbf64e3b439ab5c275700ea712bf3812523f801  qa/badging-gate.py" | sha256sum -c -
+          python3 -B qa/badging-gate.py --self-test | tee evidence/badging-gate-controls.log
+      - name: Disable checkout line ending conversion
+        shell: bash
+        run: |
+          git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: TelegramMessenger/telegram-macos
+          ref: e328b9034608ffe9dc5b2448374e5674988f7f92
+          path: app
+          persist-credentials: false
+          submodules: false
+          fetch-depth: 1
+      - name: Check out exact documented public native dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          exec > >(tee evidence/source-setup.log) 2>&1
+          # Exact public links only; the engine README's public alternate is necessary
+          # because the app's recorded Telegram-iOS gitlink is private.
+          test "$(git -C app rev-parse HEAD)" = 'e328b9034608ffe9dc5b2448374e5674988f7f92'
+          test "$(git -C app rev-parse HEAD:submodules/telegram-ios)" = '32c67f0439d687ab81fb288ec40ca7df5f9d5e8b'
+          git -C app -c url.https://github.com/.insteadOf=git@github.com: submodule update --init -- packages/Loom third-party/widget-sandbox submodules/tlottie submodules/tg_owt submodules/tgcalls submodules/libprisma submodules/tinyasr
+          git clone --filter=blob:none --single-branch --branch loom-macos-pin https://github.com/TelegramMessenger/Telegram-iOS.git app/submodules/telegram-ios
+          git -C app/submodules/telegram-ios checkout --detach d97259c9d03100d284a1a1fe1da3428795872cfc
+          git -C app/submodules/telegram-ios -c url.https://github.com/.insteadOf=git@github.com: submodule update --init -- third-party/mtproto-engine third-party/td/td
+          python3 - <<'PYCODE'
+          from pathlib import Path
+          import json,subprocess
+          p=json.loads(Path('qa/pins.json').read_text());app=Path('app');ios=app/'submodules/telegram-ios'
+          def git(folder,*args):return subprocess.check_output(['git','-C',str(folder),*args],text=True).strip()
+          for path,pin in p['gitlinks'].items():assert git(app,'rev-parse','HEAD:'+path)==pin and git(app/path,'rev-parse','HEAD')==pin and not git(app/path,'status','--porcelain','--ignore-submodules=all');print(path,pin)
+          assert git(ios,'rev-parse','HEAD')==p['documented_public_ios_alternate']
+          for path,pin in p['ios_nested_gitlinks'].items():assert git(ios,'rev-parse','HEAD:'+path)==pin and git(ios/path,'rev-parse','HEAD')==pin and not git(ios/path,'status','--porcelain','--ignore-submodules=all');print(path,pin)
+          assert not git(ios,'status','--porcelain','--ignore-submodules=all')
+          PYCODE
+          python3 -B qa/verify.py source app pre
+          cp app/packages/TelegramHost/Android/build.sh qa/stock-build.sh
+      - name: Provision official Swift Android SDK and pinned native tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          exec > >(tee evidence/toolchain-install.log) 2>&1
+          test "$(uname -sm)" = "Linux x86_64"
+          # Signed distro prerequisite packages and the actual official Swift archive
+          # verified first in native Gallery run 51960400670. No third-party action.
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ca-certificates curl git python3 clang-18 lld-18 llvm-18 cmake ninja-build meson nasm gperf make perl pkg-config gcc g++ build-essential unzip zip xz-utils zstd gnupg2 binutils libc6-dev libcurl4-openssl-dev libedit2 libgcc-13-dev libpython3-dev libsqlite3-0 libstdc++-13-dev libxml2-dev libncurses-dev libz3-dev tzdata libasound2-dev libssl-dev libzstd-dev libclang-dev openjdk-21-jdk-headless imagemagick
+          work="$RUNNER_TEMP/telegram-android-tools";mkdir -p "$work/swift" "$work/gnupg";chmod 700 "$work/gnupg"
+          export GNUPGHOME="$work/gnupg"
+          base='https://download.swift.org/swift-6.4.4-release/ubuntu2404/swift-6.4.4-RELEASE/swift-6.4.4-RELEASE-ubuntu24.04.tar.gz'
+          key='52BB7E3DE28A71BE22EC05FFEF80A866B47A981F'
+          curl --proto '=https' --tlsv1.2 -fsSL --retry 2 "$base" -o "$work/swift.tar.gz"
+          curl --proto '=https' --tlsv1.2 -fsSL --retry 2 "$base.sig" -o "$work/swift.tar.gz.sig"
+          printf '%s  %s
+          %s  %s
+          ' 'd43c5cd756284117b617ffc7a2bfa262073c2777eb13c26ef5f2fc68b6e28ef6' "$work/swift.tar.gz" 'c108c4bb93bdf810e096484cc5a3a07179ecbf53c825c4d1c059d9dd38926719' "$work/swift.tar.gz.sig" | tee evidence/swift-download.sha256 | sha256sum -c -
+          gpg --batch --keyserver keyserver.ubuntu.com --recv-keys "$key"
+          gpg --batch --status-fd 1 --verify "$work/swift.tar.gz.sig" "$work/swift.tar.gz" | tee evidence/swift-signature.log
+          python3 - <<'PYCODE'
+          from pathlib import Path
+          key='52BB7E3DE28A71BE22EC05FFEF80A866B47A981F';rows=[l.split() for l in Path('evidence/swift-signature.log').read_text().splitlines() if l.startswith('[GNUPG:] VALIDSIG ')]
+          assert len(rows)==1 and (rows[0][2]==key or rows[0][-1]==key)
+          PYCODE
+          tar -xzf "$work/swift.tar.gz" --strip-components=1 -C "$work/swift"
+          rm "$work/swift.tar.gz" "$work/swift.tar.gz.sig"
+          export JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64
+          export PATH="$work/swift/usr/bin:$JAVA_HOME/bin:$HOME/.cargo/bin:$PATH"
+          swift --version | tee evidence/swift.log;grep -q '^Swift version 6[.]4[.]4' evidence/swift.log
+          "$JAVA_HOME/bin/javac" -version 2>&1 | tee evidence/javac.log
+          # Use the runner's official Android SDK command-line tooling. No license
+          # acceptance or account sign-in is automated: missing acceptance is a blocker.
+          export ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          sdkmanager="$(command -v sdkmanager || true)"
+          [[ -n "$sdkmanager" ]] || sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          test -x "$sdkmanager"
+          "$sdkmanager" --version | tee evidence/sdkmanager.log
+          "$sdkmanager" --sdk_root="$ANDROID_HOME" --install 'platforms;android-36' 'build-tools;36.0.0' 'ndk;30.0.16248370' 'platform-tools' </dev/null 2>&1 | tee evidence/android-install.log
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/30.0.16248370"
+          cat "$ANDROID_NDK_HOME/source.properties" | tee evidence/ndk.properties
+          grep -Eq '^Pkg[.]Revision[[:space:]]*=[[:space:]]*30[.]0[.]16248370$' evidence/ndk.properties
+          cat "$ANDROID_HOME/build-tools/36.0.0/source.properties" | tee evidence/build-tools.properties
+          grep -Eq '^Pkg[.]Revision[[:space:]]*=[[:space:]]*36[.]0[.]0$' evidence/build-tools.properties
+          cat "$ANDROID_HOME/platforms/android-36/source.properties" | tee evidence/platform.properties
+          grep -Eq '^AndroidVersion[.]ApiLevel[[:space:]]*=[[:space:]]*36$' evidence/platform.properties
+          export PATH="$ANDROID_HOME/build-tools/36.0.0:$ANDROID_HOME/platform-tools:$PATH"
+          ndk="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64"
+          sha256sum "$ndk/bin/llvm-readelf" "$ndk/bin/llvm-strip" "$ndk/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" "$ANDROID_HOME/platforms/android-36/android.jar" "$ANDROID_HOME/build-tools/36.0.0/"{aapt2,d8,apksigner,zipalign} | tee evidence/android-tools.sha256
+          swift sdk install 'https://download.swift.org/swift-6.4.4-release/android-sdk/swift-6.4.4-RELEASE/swift-6.4.4-RELEASE_android.artifactbundle.tar.gz' --checksum 02cbb6152920de71709c135d21e4b6797ee136825f834ed68396246f4a20f770 2>&1 | tee evidence/swift-sdk-install.log
+          swift sdk list | tee evidence/swift-sdk-list.log
+          grep -Fxq 'swift-6.4.4-RELEASE_android' evidence/swift-sdk-list.log
+          runtime_root="${XDG_CONFIG_HOME:+$XDG_CONFIG_HOME/swiftpm}";runtime_root="${runtime_root:-$HOME/.swiftpm}/swift-sdks"
+          runtime="$runtime_root/swift-6.4.4-RELEASE_android.artifactbundle/swift-android/swift-resources/usr/lib/swift-aarch64/android"
+          test -f "$runtime/libswiftCore.so";sha256sum "$runtime/libswiftCore.so" | tee evidence/swift-runtime.sha256
+          command -v rustup
+          rustup toolchain install 1.100.0 --profile minimal --no-self-update
+          rustup target add aarch64-linux-android --toolchain 1.100.0
+          cargo +1.100.0 install cargo-ndk --version 4.1.2 --locked --root "$work/cargo-ndk"
+          export PATH="$work/cargo-ndk/bin:$PATH"
+          rustc +1.100.0 --version | tee evidence/rustc.log
+          cargo +1.100.0 ndk --version | tee evidence/cargo-ndk.log
+          grep -q '^rustc 1[.]100[.]0 ' evidence/rustc.log
+          grep -q '4[.]1[.]2' evidence/cargo-ndk.log
+          # Ensure the build.sh PATH prefix cannot silently choose another cargo-ndk.
+          prod_path="$HOME/.cargo/bin:$JAVA_HOME/bin:$ANDROID_HOME/build-tools/36.0.0:$PATH"
+          actual_ndk="$(PATH="$prod_path" command -v cargo-ndk)"
+          test "$(readlink -f "$actual_ndk")" = "$(readlink -f "$work/cargo-ndk/bin/cargo-ndk")"
+          printf '%s
+          ' "$actual_ndk" > evidence/cargo-ndk-selected.log
+          printf '%s
+          ' "$work/swift/usr/bin" "$JAVA_HOME/bin" "$HOME/.cargo/bin" "$work/cargo-ndk/bin" "$ANDROID_HOME/build-tools/36.0.0" "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          printf 'JAVA_HOME=%s
+          ANDROID_HOME=%s
+          ANDROID_NDK_HOME=%s
+          ' "$JAVA_HOME" "$ANDROID_HOME" "$ANDROID_NDK_HOME" >> "$GITHUB_ENV"
+          sha256sum "$(readlink -f "$(command -v swift)")" "$work/cargo-ndk/bin/cargo-ndk" | tee evidence/host-toolchain.sha256
+          uname -a | tee evidence/uname.log;df -h | tee evidence/disk-before.log;free -h | tee evidence/memory-before.log
+      - name: Stage actual engine and verify host graph and shell controls
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset TELEGRAM_API_ID TELEGRAM_API_HASH SAMPLE_ACCOUNT LOOM_ANDROID LOOM_ANDROID_HOST LOOM_HOST_LIBRARY LOOM_PLATFORM_SERVICES CLIENT_CALLS_LIBRARY CLIENT_NATIVE_LIBRARY VOICE_OPUS_LIBRARY
+          python3 -B app/tools/engine/stage.py "$GITHUB_WORKSPACE/engine" 2>&1 | tee evidence/engine-stage.log
+          test -f engine/Package.swift;test -f engine/native/Cargo.toml
+          sha256sum engine/Package.swift engine/native/Cargo.toml > evidence/staged-engine.sha256
+          export TELEGRAM_ENGINE="$GITHUB_WORKSPACE/engine" LOOM_PORTABLE=1
+          export LOOM_ANDROID_HOST="$GITHUB_WORKSPACE/app/packages/Loom/Devkit/android/target/aarch64-linux-android/release"
+          function manifests() {
+            phase="$1"
+            for mode in android linux; do
+              for repo in app loom; do
+                package="$GITHUB_WORKSPACE/app/packages/TelegramHost"
+                if [[ "$repo" == loom ]]; then package="$GITHUB_WORKSPACE/app/packages/Loom/Devkit/desktop"; fi
+                if [[ "$mode" == android ]]; then
+                  swift package --package-path "$package" dump-package > "evidence/$phase-$mode-$repo.json" 2> "evidence/$phase-$mode-$repo.stderr"
+                else
+                  env -u LOOM_ANDROID_HOST swift package --package-path "$package" dump-package > "evidence/$phase-$mode-$repo.json" 2> "evidence/$phase-$mode-$repo.stderr"
+                fi
+              done
+            done
+          }
+          manifests stock
+          # Exact reviewed app base + separate Loom target-condition dependency. No
+          # sample release opt-in or another contributor's patch in this build.
+          git -C app apply --check "$GITHUB_WORKSPACE/qa/app.patch"
+          git -C app/packages/Loom apply --check "$GITHUB_WORKSPACE/qa/loom.patch"
+          git -C app apply --index "$GITHUB_WORKSPACE/qa/app.patch";touch evidence/app-applied
+          git -C app/packages/Loom apply --index "$GITHUB_WORKSPACE/qa/loom.patch";touch evidence/loom-applied
+          python3 -B qa/verify.py source app post
+          manifests candidate
+          python3 -B qa/verify.py graph evidence
+          set +e
+          ANDROID_BUILD_TEST_SCRIPT="$GITHUB_WORKSPACE/qa/stock-build.sh" python3 -B app/packages/TelegramHost/Android/test_build.py -k test_linux_defaults_actual_host_and_icon_resize > evidence/stock-host-red.log 2>&1
+          status=$?
+          set -e
+          cat evidence/stock-host-red.log
+          printf '%s
+          ' "$status" > evidence/stock-host-red.exit
+          test "$status" -eq 1
+          grep -Fq 'sysctl: cannot stat /proc/sys/hw/ncpu' evidence/stock-host-red.log
+          grep -Fq 'FAILED (failures=1)' evidence/stock-host-red.log
+          python3 -B app/packages/TelegramHost/Android/test_build.py 2>&1 | tee evidence/candidate-host-controls.log
+          grep -Fq 'Ran 6 tests' evidence/candidate-host-controls.log
+          grep -Fxq 'OK' evidence/candidate-host-controls.log
+          python3 -B qa/verify.py source app post
+      - name: Build and verify real Linux host arm64 release APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset TELEGRAM_API_ID TELEGRAM_API_HASH SAMPLE_ACCOUNT SKIP_SWIFT PRODUCTS SWIFT_RUNTIME LOOM_ANDROID LOOM_HOST_LIBRARY LOOM_PLATFORM_SERVICES CLIENT_CALLS_LIBRARY VOICE_OPUS_LIBRARY
+          sha256sum -c evidence/host-toolchain.sha256
+          export TELEGRAM_ENGINE="$GITHUB_WORKSPACE/engine"
+          export LOOM_PORTABLE=1 LOOM_ANDROID_HOST="$GITHUB_WORKSPACE/app/packages/Loom/Devkit/android/target/aarch64-linux-android/release"
+          export CLIENT_NATIVE_LIBRARY="$TELEGRAM_ENGINE/native/target/aarch64-linux-android/release"
+          export RUSTUP_TOOLCHAIN=1.100.0
+          scratch="$RUNNER_TEMP/telegram-android-release"
+          test ! -e "$scratch"
+          test ! -e "$LOOM_ANDROID_HOST/libloomhost.so"
+          # Real compiler/cargo/aapt2/apksigner, never the controlled host-test seams.
+          printf '%s
+          ' 'CONFIGURATION=release; JOBS=3; APP+LOOM exact patches; no user API credentials; no SAMPLE_ACCOUNT overlay' > evidence/release-build-command.txt
+          CONFIGURATION=release JOBS=3 ENGINE="$TELEGRAM_ENGINE" SCRATCH="$scratch" bash app/packages/TelegramHost/Android/build.sh 2>&1 | tee evidence/release-build.log
+          apk="$scratch/TelegramAndroid.apk";test -s "$apk"
+          # Find actual native cross-compiled product location through SwiftBuild.
+          swift build --package-path "$GITHUB_WORKSPACE/app/packages/TelegramHost" --scratch-path "$scratch/swift" --swift-sdk swift-6.4.4-RELEASE_android --triple aarch64-unknown-linux-android28 --toolset "$GITHUB_WORKSPACE/app/packages/TelegramHost/Android/toolset.json" -c release --product Telegram --show-bin-path > evidence/actual-release-products-path.log
+          products="$(cat evidence/actual-release-products-path.log)";test -d "$products";test -f "$products/libTelegram.so"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$apk" | tee evidence/apksigner.log
+          "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -p 4 "$apk" | tee evidence/zipalign.log
+          "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging "$apk" | tee evidence/apk-badging.log
+          python3 -B qa/badging-gate.py evidence/apk-badging.log | tee evidence/apk-badging-gate.log
+          python3 -B qa/verify.py apk "$apk" "$scratch" "$products" "$GITHUB_WORKSPACE/evidence"
+          python3 -B qa/verify.py source app post
+          # Only the verified APK + receipts. Never upload debug.jks, SDK directories,
+          # user credentials, or account data.
+          mkdir -p evidence/apk;cp "$apk" evidence/apk/TelegramAndroid.apk
+          sha256sum evidence/apk/TelegramAndroid.apk | tee evidence/apk.sha256
+          printf '%s
+          ' 'BUILD ONLY: actual device sample NOT RUN; #3887 release sample repair is separate.' | tee evidence/qualification-scope.txt
+          df -h | tee evidence/disk-after.log
+      - name: Restore exact app and Loom checkout sources
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -f evidence/loom-applied ]]; then git -C app/packages/Loom restore --source=HEAD --staged --worktree -- Devkit/desktop/Package.swift; fi
+          if [[ -f evidence/app-applied ]]; then git -C app restore --source=HEAD --staged --worktree -- packages/TelegramHost/Android/build.sh packages/TelegramHost/Package.swift packages/TelegramHost/Android/test_build.py packages/TelegramHost/Android/README.md; fi
+          if [[ -f evidence/app-applied || -f evidence/loom-applied ]]; then python3 -B qa/verify.py source app pre;printf '%s
+          ' 'EXACT SOURCE RESTORED; APK still candidate artifact' > evidence/restored.txt; fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: android-linux-release-build-r2-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 7
