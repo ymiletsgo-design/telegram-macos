@@ -1,0 +1,142 @@
+name: QA only - full Telegram sample app
+on:
+  push:
+    branches: [qa/full-client-crop-r1]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    if: github.repository == 'ymiletsgo-design/telegram-macos' && github.event.repository.private == false && github.event.repository.fork == true && github.ref == 'refs/heads/qa/full-client-crop-r1' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    env:
+      GIT_TERMINAL_PROMPT: '0'
+    steps:
+      - name: Materialize hash-pinned QA payload
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence qa
+          python3 - <<'PYCODE'
+          from pathlib import Path
+          import hashlib,base64,zlib
+          payload = {'manifest.json': ('fb0db8b20fa4d11e00272d53c5314838857b64994c3e34093a74fac8a5b710a9', 'eNqVkztvFEEQhHP/itHFPjzvB0TkhORWT3fPsfK+uJ3Dtiz/d3oPkAhOQkib7Gr6q9rqmrc7pQ6wroeP6lBzKZENapsyFxcis4bIBTgEH7yPGVPwCIf7fWg9Dz+g8+OwbI+noY/D/LRDnMWYmvauUMwJajat2pwZvUZI1EIrFDjXXxDilWfiGQfeZPpNvu1owCc48fbwZVmmHdqq1zroVD0nbaM3WpOOzevkdIaUXTTy4uMVKoD+bTjTcYVzf314HujE/bjBTHV52WlUiyko/4m+Gay2WK7goJmUvAadvc9AYMMf2nap00KXUQz1cel94J1SLLWSCa0uFV2phkNMjMlDxhxBQwtWQuBblNPj8tx3iKgb653MB3TCytFbNKXVxJlyo9i0AYTbEIRx3FM7mEC5ivcg66mi6U0MLScmZ8BpV5rhlDSkG5RxqLLIbYKdw1BrtiUixgDZFVsoOQmGoxWgcQShxerNLTfD/Arb+Rqvy86T4WYZpEE5BWsrU3HVgjZSLJTcgsm3KDzy6QzTUUp1RZVkQ8FC2u0rt9mDAdPYEDhvcyohJ4sN/4F6+LsPU1/PS1+OPJ+G+bpJayoAIRls1ophSV7kUFOOSVbaaoDaWkr/o9JJnmumufjgYrXNRxSZ4lopSSpGlqC14p2pphAdhP1+vRMbLuvV12fsFxhVu4yj+vpbSBHXy0ltMK0jK7m492peusJlWpeZ567a8NIvZ/6kUAo/kNzQ47YyDm1AdebtMvZNTZetq8pqYzErJ8ZX9V2U5AzTh8Pd+91PjEU4/g=='), 'sample_window.py': ('14a01b37d88ee593e97515f1c742210d5c9d4d773a2435da529a8e509cab0048', 'eNqtWW1T4zgS/s6v0HFXZXsmmMDOMDO5zW1lSIDUQkglYYc94FzClhMdju2VbBKO4r9ftyQ7dhJmmaujioottVr98nSrW97d3e3HPOM0ImEeRXt+xFmckdOrPpHz5IGRPA6YIJQEXKaJpPcRI9dEMvHIhEsGSQZTIaNZLhj5I6cRD7lPM57E7u7u7g6fp4kAEjFNqZCseJ9ROYv4ffH6b5nExXMii6eUZlUiUa6WszzjUfnGpzFdvWUi97PyLb9PReIzWTLN+Jzt7OwELCQij20QTDbIu3cPC6e1Q+BPMNAkrix0kewG2NpLh4SJIEvCY1RI3jWIP2P+Q3sictYgGVtm5tGnKdrDS/IszYtB3BkG2j81zYauzAIYgB/BU9sxUgV8ymRmo/JGpAXPZsoYbpKy2LbEveUQKkmopytSG7O6IY+YZxiFDWLJGT38eGQ57owtzXCx3Zzy2DYbKRcJ0i7d5XbENJ8DHIZqxg6Y9EFW9G7b84LE9zynstKlQeBRs8S2aJpaoPZTytrGle4QtXp9BVjjB1fs7d3nPAr2BPMZCLZtdQOs80fOBQuUIzQz9B8oaniqH+QqbT19z2MqnrQlpAuKuILJJHpkNjrLzyqcQOaCDp1Z0Bk+KBxMI8DdKKGBVIhz1bhnhIY1NPAQPrajl/nJfM6RraJzpww0lUkufObpKdDTsjQtD0mcYHS4GL5zmvkzW1g3zb0vdC+8e/7QfAFivcohAN8KS7YETg75S5s0caZqNLtCpo2ht3RWCuI6Y6c6Wz3oFaBDOgM6PeNUcEu5ZGT8JDM274E0tnXBpeTxdH/OpdKFBYT6GeQVY8vC0ca+DCKSeYh7sr6LIgiNXg2yoJDVIHIrgqIqaFQJuj2/OC4HKaRdEY/XwrG0jYpNpRcyXZFv1+grbIj+0XuRQrEWsch7JVvNj4l0WfzIBeBFydjtj4fnnd8t5butBF+vxt64Nx73LwcePne63RG8vr7iunM1Obsc9SeG6/r8aX9ydvXV6xxPgOVYO9CCtMqsbdSjq8GgN/IuC8JzHudL63suHulwlCSbMbDLI2cLFjSq50sMB8gjI8d9cv0Y3u93v+aSLASEIRPfRX3rNnhv/9K6dZvOL+DTlag3pR3vvou+3jJlfgaY4wByig9R4gP2rpV0EX2qb19DRXW3ionvAFfSw4xsvwX4JGABHqCw9TWheTZLBM+KbWGLfE7lg91Mmp8+rRCeJUmE2LatZZDgCwbrEg6wVD0seMzjMMFnfQpadYyjKvpMdRczDpZEFs6f4DosJX5G8hcjojqsdAS+flzNIOFBvIYq89mHzdKoOHHTOrpTucW6XX4Ke+cnt8vmIfwfKPjxOHNDkcy9+6eMSVstOPjcOmzCaWxFPMsipoF4dFjBP/XxKDeZQQHj2rv89W1QYEvm51kVlwriZHn0QScTqzwI3PlDwAXkBwGHkzTnPmRZmXnJQ/uERtIcGjIDD4MF8PDYJ1Yq+CMM7Ek6TyP4wVlrRWjY6qWzZI4rNQdYi++GVq2uzukRq5YJFU5wUcMsqFhBFRnVzQDQwO/5gT21qtEE73eKITxo3A07kzPEVxFm8FiJAZx4LU3B3HlncKp+j73O+bl5Op78Puzh8+Sf4FDAhtlrJcZLISLEW/e0ZK7W3YHY1vLgwFrRnF1e6HGs5dAAq/gp1UA+x5eDk/6pp8hRDRzqHJ/1aiPdzqRTGxhPOpM6CSTGSf+i53X7o2q8oSzKfitBwFUwAvXBAmosUwIU7ijTS7HOqTkom6dVh8OrVYzX6GpaTi6GyrAXQ5QNn3ow8rqMwMxZ2XFy6l2enJz3Bz0wea/rXYDdO6e9sba5sbg/xwC/KQIO6jSRJFi2lKKad5gxKC3wqMf4f3DEOjhsNpefm01NGUACviviQmBwtlVZ7c4TCPQk5r5dyUK2iS4s33SpDRWwzkkLk5P0cGOdlAmxjRSGK7GCxll1CUNFvdEngB2wTVgEbZMTdW5ooCnb8N8wIrQLSfQ2bf3T0Hp6MVt4EnbBuntVeSo/i6d6noZcHyQLkG2QxKw2E0CqjHhsEoSy3nvypVlfPYNzasOk5OdycX0zk7VTN02iCOi4VAkXt94kXKXZUR7jFj0hEgHnyIRFbCroHDMlSqWLOqNJizxj8Y3tjZ8ErDhmqn9hAi1q3RuqZ6sehpJR4c80ipI4enrkkt8r0MFAygOFTMjcLjw7d691cKsOr2jmPm4TR8DyOOABIh0woOQrm70UDim0ZK3QrP5lMI9O2tAByi1tk5jOUfJykztnKyPwjOEFcVkY2dq+aQ06JeNXSe/h4H7YBgXjtJ23L1JgkxFjqd1018xpapPXmG5BkzVIoCiEis04mJTgMtqhd0xDYcCyhqiKPIcb0rwN6d9HucwSKGSDPwE2Fm9yhYKilttTUNW6wKs36E28bxfesN/FWXgadPCUW+PFMTygVtZRAIXyvyoLb+3jzqjbH3TObx0gs6GGdm7lu78BQyUE9s/uxVbHIGNdk9nw6E5Fkqf2gW6NVCi9zWfftGtAFhIkTFtWlfQErxC27gxVgCpW4MhgqrYOrX305/6z2vdlH6o2UMC0gijktkZu2yItfaWxfJsOnRqmqkVjwMOQCah/oWrd2sQWf1MGtUCmrh2M1yuFe9Xxd1tNUvXvBU3JGE/a1q1835e/QYtFdborNnF+yDUG7o8Fn7oAi3V0AXy+8SCbwe7vqngqNt8GqdkWJmeMT2fZj3ApMkZR+7/Re0UrYzLDdZEtAiCJ8dhdzxJFwaDpXAwUJjLOpJstscxYQNfG9J2OjuT3xLqNseMvvaxH6mzlLMlWbYG6j4UQ2ItoHvszN42nVr0pUzAxPR2CRItTyRB4qCFTZw0zqkDCidebtDJ7gF1WvdqHzZwYT29an8uW7fOX4eD0VtzGt8sDiipj3wEkB4etg6Kx6591R9Yb87luuYw/pC8YOAStNDcuU/nnkUY8WEclIrABLSViSFeyuZ+5eZxS/8G2/tHvY4ZDyY5ahx82Y8rWDPR6lRRsTHSLVZpr4Pts9a7yjFoFFdNPn9Wlmtn+Z/Lxo3pXNsci2Mb7Xw/rXJj80Pxy9DZ7XMWsaEwrxihAta/q5jcdW5WcWGTJ/yXvlceaSkF5HKswyooCSl0N6ktCf0bjKVv3UgiTkff/PO1A3ypTPIrw4cfyXQBFOs9KoUmQC1TMaLWmg0nn2Clb6NpcWi0Qrz/oXn6D3nE4uRpBnzS4nHgnvQ6+eL/1Rv2Tfk+pYW50W+aSFkZqt8PFPWqr8NbmBbKDa/QlbUtFvHFoObzBY0WAm0K5B1Ov9C4WVsctfZw3ioQHA6VXFORgeS3ecOEKnxv7q5QEJCyiqWQBNDd+Egdoto3eY6/oVoA8jx+Z4CFnSl6rqPHMxQewyPDeBTFH7yWLfYBfqJfnKQkpj8B3rWrc8FhiMEGCLz8S6G4BbJJxv+Q8Q0Qb9khA46dKjW8+fylMKqsomjn1L6Epftl6buiMXny2cPH7QP3UUF8MgnyeStsQNUBahGX70Nl6dqQC09HmusqFgoqLaK1jXMsP20taqLceeBSlU9sAQX91c8f900lvdLHZgGw0pqWY7oLyzC4aqIPm5lq29Fla/XjnTjR1b5mii7Yz/o6Iv/bPz523SLPWf2xV4of2MaoMtR7nSfKQpyrVbDlnqZRq8K9krGGn70owZzPAPWERnyq8Y4TmKX5Owq8jUHaEULfIvwMiowjpln6UB1BH88zd2dkB/3oetoyepzpBz8Nvfp5nDmD9AXDnvyQIFIw='), 'crop_replay.py': ('c0d23046bfb7e2552addb25b902eb2a174bf761872a1be53bb94271dd015b213', 'eNq9O2lz2ziW3/MrOJkPENuUTMmyrCPsKk+iJK5JYpet7HSvomKBJChxTJFskrrG5f++7z2Ah4446d6tTXVLFAg8vPsC/Pr16/erMGzyJNEyvkxCoWWuiHgaxFochbuW9p4HYaa5YZwJTwt8jUc7LRU81L7eaGm8yoUWZFoU51rsZCJdC6/1+vXrV8EyidNcW/BsEQaO8e8sjowlzxdGnBmpMLJgHvHQyFZOksauyDIj22VGHizFKz+Nl1oCU2GdpsDcwc9XH8f3YwufGrbtB6Gwbb2ViiwO16KhtxKeiih/9dnCrVphzL2s0cAl52zJo8AXWd7CVwwXcc/OxTZv6Pqrh9uv92/HFku4+8jnIju/WcLXWx6tefb15vwhXqXu0einOF6eL4UX8NY68ERsu2mcwKbxkr2ajB8m/yfgckRZwrwDyp8kpkMm3LbvdNsO77r9dke4Tnvg+J325dXFxdWF6Qpx0fHMjuswA1EZMq93KdoCPgYXwjRFv33R813X42Lg9U2Xu23e7/uD9gV7fnV3C7iXG/XN9mV/wDuXvc7l5aXvOleeB3Bd3ncufN/s9jrw4fByI8frXA36XfPS97gz8Aai7/MLs+ddtdsDX3imuLriA0+0caPryduP4wfriSGpzYzYAjLM3QUbsl7Hcfpex/f8ruh6bbN32fG5yfmg47cHZu/K7/cGpgsAvQugdNDtDvqu04NdrgZdx+0KZkiwyMGshHrZdXkH8XPMvn/VBbQGvQu3ezkwL/u+73pd17wyr7h/0Rv0vPal0zd9zxU97vtXA7fbRbRfecIH5f9jFaSisTaW2VwfvtLgH9gFmsB6mPIgE9r9KkJdHqdpnDZwllzpBaAReSNRizZBviDVhpFWnIiowVKH6RrPNH+YinyVRoUBtUjh1XrfYNkCxQK6vBBbNar2cMLYKXdwrAI86byzA4409NEBbADWbvgMV2pPIaDh6M/fTNYSkRt7YFtnzol9Mg5mlxhbfVhssUmDXEi7Ihv0Vsska2yNIPLAMq2Ofsa+gfnJ5fMgb4DPMX7h6TzTC2orf9ByF8J9tMG/JKu8MWUwH6TafMuMLE9xpS6Xzgzc0JqkK6G34FWQFAi6PGnAjLURxnPD3XjkXQCeIaK19SWOhOIRzrGmBFXX/DjVuBZENDobZTlPcwsXtpYxCDiOAhf4l6RBlDfYw+T6fsIQfiviS2H44SpbSFQq+eJbKdtNKVt6i/8Sq0bxHU0jlAFdC1FGVOF/oNkDzC0fH0Sa1lc9TN7dfp0YhKkdiY2dwWgQRzU88F+e7oapayWtDQfOK1ZY6ruaJrauSPK6HCZyynibgM57FeoF0DhrPQZhmMwbSSsJPOXZWw83Hybj+8/63nwF/U6CBq/3uErIRoYJz7Ij0AfIts2T0H4S1x/j+8+bT5/0ozV/AmeSqMR5Hw4wvt3plkN+ADuGuz/Dy2PcfgIvMlHUP1REO1v5frBtMHAFrgiSIhoaTwxVjg1J8RhoHRuiMcCDbjCxBbsDxQGPI9w48jI2PLSGJqmewWAjW7mloXIVMKQ/n7SFys/5rUyIx8aSbxsmmRKAA/7Bl50F/xHNtgn/9MLmfHJk8NoT5JsEUpxZLBVJyF0B5BwaYeGtQQaWafjs2s1XkLwoldGQQMhrnlL3eQjOT5nyc+GmxJa70lEl4C0Ll1HALJwYbL9uQgKSYeT5OL5+x3TL+jxl8I7NDLZJ42iurRJgq+BLTQY7zY2XS2CuxBLde2ZBmMdIQltZFsvy2H1kmgghomBkljPBQ2F2ZGx4lKOnoqUtoGIJrn1YoEZhAPY/x7mADc4uMFEIkL9nZzRhj6xM5BVpXuD76HmbkCkshEePyKImZof0C5Q0TkUT7HAZeyukA7QbQlOWhEEeBhGGHMCAwOrfow9fIo06KN0qEttEuCgXUIY5fBGNbB9LjLfHWP4UantbrCK1ibvg0fzlbcKsKVFB4HG+EKl8BGMMV55AU4g8nnoHW2ByDRlBCjkh0kTsLwQP4gT0jAQkCf+B0ngCLAQiphvAPrNSsKXxHyjfOa4+qYAAspA4wARJw0z9CEyNPgkK7W8lyYLc2xUhD6KXmekFab7TSrx3xVYyW4o3WYN0TJKwrSfoOL6Xjo+4tUUVCbIAxRK5AhKIMMhyXarJtjUHRWEiFEvIKUBWR5O9wIXJIIZibvwI+Sm6A6xT8EFCwgxgT9A1KFxtiVDMN5gRcf3NBToiGgKy67PXtT3ZEljEKBcEaa5JvGvKJ4BPAaT7YeCd5+kqcjkphnRGAAo1BeaChxClAlJKxCUb/RQUuwHMVGz0LXiWBNIrhlndESF+jRAkwwe16JY05LsEsNcRvYYPAskhVVOTsVRrBRlEKtA/nFMS4qsJAUCbdoYz/VfTYMsAcg7QsyTOgjxYi4KwCjWixVe0QEYIPA48SsOMBGK1FfKl43EtHZKoJI0ZiBntx5qmtH9KjESJNwIPpYnLNXwhGRF4qPaBJzFUg2tghxMKVokfX+KejVSf7WkAcqjYEwC1IVqUJow7KaIURE0pofYUeM+GNgeRP+1BgCAykmIrhqbmrORFbUzlqwBLpDURb42dsTEWViX6ko/sCSpvYOL2bHPe0Z8N9XN3tsCfTAIMoDRGLbMhg2ygVZd8xefW8hHstiHL5owCpgHBEMJu/Gi952AiUg0xBX16xNQEngLwJtPHGUnjkfSGQSX3EdzDu5uHu0/Xv8PTb9dfJx9v728m+OPdP74+2A/jh4eb2y82Pl+/e3cPP+HVp+svH/DrrX396ZN8eDv5/W4Mj5P/loZNW1Q7PxcITdlv7z6UYGnRzGLbdpuVPlVh9/H2MwLE6W9vv7y/+WDXR66hBq0PvLueXNd/Q4I/2Ztw//XL5Obz2H53c49ofr7Dh5pvXlvE2/NH8G8bEKY+Wis+g8sUlhlfQS4zQgoeZxZmWWv9EGMAiqDH8KUP1UwiWe02q5gw+WDfvn//6ebLGHgxfmd/BoZcfxg/IDParFAWmKoqtogn2SLOGw7kn+nOwFrIhUgMtYNIsrpuWPDqnEHGtYYfTdkWatIbdo4rkALrhHqN5FTFBCZ/MTWqGCEJRjxolwbCO2OtJJqDuaD72xuWOSotcZfgCBTqEI3SOM6xGKSd5A8YVVsa8puiNEQl7AcseN7KXIAvg1kiRAoPV1cgEbNDQx6XSQOmnfDQN81tr2/SEOb08HDJjF+IWTRtQQjAJ/4ix23gpxQQVp+AsVEnBrJLCJeSBNWvMtp9E6u8gwQMgIL3pS5XQ3ozGtpPjX/tmoNe9bJe4U+H/ZllOezbtj+4+/LhW/ot+rZt829Ie+GrlTejxh/xhQiSiHCLwjaSg0KFMqJOB9AGmiWqAkKSdJj9y1GIeyDbw3e4F7zBDQ5f0aaYhgCfsRSBr+eTETHYIhaImfEIEQV9pVLiROoQjgK6y6RbqBAIZcp8f5mIOcp1EXjCdngUkS40QT6hWIsQnqmuwDHMKkO+9gP8AR8+o6ZS6nYslIH1tHnePi2ehymaTfsSZ6GmXOADJ1Vzh2uEETjbTq+LA0mwtf0lztqt1t2OmeDgMl77IZ9j3nXmc9gBiypmJDOjTopEXSkSEt7uqKI45Rvr+90T34cXDmp1c12nDsSwsWVZQhlfjOSSWKnNkuj19spITawncLCtPmUFhBPhVL7BaEqaWgxA1JuyTeDlCyiQ6mMLEcwX+cEglnqujak9m2ElAZI22ALZqRcZ7lyAECmnCmOXgrQnYlZX3kIbqM1aqu6B8iWkebgzVcEKg+cy8iZFCxDKzV3dkdJ+Ug/rlSLkGZbcuAl+EHXZms4gyT3li2HuGfkppjzyHjd5tGu8mNI02HUYQFn3NgaXlzKMJihDtQbFCLJluo4J04tTQ+6QDcDcWuYokxCdEsgqGUN2yVMDCRHR3zsMUJa3n8uoBJBJv9PaQDKacMREl7P/rk0WZbpFIL00TrR4LVJgO8s0J87zeKmRLDWwFMAbeQF5L4hBg7pMK2G2FMRbiRC9TEW2CnNygnkOZS2lccD+dSA2I8gwVdGEewJUrvkcHLEnTzskvCSGVNl6IQ/7pXV1iZmYjKkgzTNrijEGYIJV4+ozNHXKAVB19FqY6bIXVaTCeU9RgBeAkeTsfkpdKwhqmTJamMqUpzgwgzTLy7BP06DuOdtLo3HF3yz5QsacSmHSGEMu6kuR9kBx76xARJGcyxC3F9SsWKYfsivnwC1cLDHcC8Uv8oh42sSV6Ogkl0aF2knqTu4l3/38PnK6gu/E2wMFp1MIGAYay91B+UTOqt+caj+2jx4sSj00iOJ0AZ0IcBVcpmBVkyfeTjuzX/HrYvZLW1an8tebLpRlyoJA11PexKUQNHNqqyzwVI2MBY0VBBFvtK55tF2OFf7edhdyu87edp0T2+HSn9vuSAaSQzUhtF8WgpqvpEC/TstBsvQ7uyo5/Py2YIGrPQvM/lhBUnfaBn9kLggMWz1HxlU3E3W+UVsmt5SLfmTmDWXntWXox0XLX4XhEg/JGinh8a31DQKWoabrxwxzwdc/MkNVrBKY/vOMU7sXApM/SWA/FpuzNZyd4WwMZ2GB6o2kI8ZGwGgBRIbCVm2Fsq7CVgEUVg3mpM0FIAdfa1Ve1pRcNoUa8q0h5+q1yu6P4ybEQdfhxabDrAQECzGe/gHetD104wjC0EqUbxdbY7EzFhAqi1j5BzUNQuHnFvbIgf7FFgqlOJE/YfIOdB6TJgt7Ms72DJiz2J4tNuiQMEzK8d2Zs4C5Z4uFXseFVjYR/Js2qoNc0gT4b06gl2wt6gz5YRynjQYuOyMIOoS/UbLbewswziQ4fFvf1Nm+sZLtG8JVOpEdDOzeEJLDMrYmW4ioye6Z1UQbeCMH0rLHwlHR5LIXRK2d/e4yDqGgZXVN/tOQIt/rqVJ2B5UM+OohfBROaEhfRqGyw5qugsfwQf1tOWRTcmA7kH0+QtYzZFFcNoqCCJQY8oIib2kSyzRJ1KjIcwjfWimWIVY8iIQ30vAIVXZXc02mKUVeiA35eqlkMEAnDPzA5XkA8XfIIEWaR3GWB66msDPIC99dPzyw570cs2QmvqfeHJJx0PaqqEHzVFSwolnkVUkRifeXVs+sEiMSsBw6So2W8SoTTS/eRCpBMqrBlEO9BsCroVVSDvyc05EwlMvBH38hRHjAknqAuPjBljT9f5F8dH8U92Rzowx8+BOCzkuEVXhgoAi/i4l8e8De76dBavpe3fJXTIqkNMRPoyBvWNBlsKKosDFi2TxJpNUxahpDRVh4CTYsH39kHRGnfjUoN9UasrOR0dWnUWFqDjgUPMc6BzK9wIMqE1IYiAVQ7oQ8WGId4YgFXwdxCjDwKEqkAhhSXBhZghU3sEWFDFNeJ85aqyXPHhtmbF5d6SMgxsIp53RoOBLRHDZUI/IHGyWPcwuPaarLRRMRijlw7iPYN9SXbopR3IJ556zlrILQYyPY8mdbvRjefGOBnlLdzzk6VlRlMt2rwsOEhdQvje7YaA8fr7VlkFEuUXiE8gBVOeTqnOL/4WTNr9EyLPeCD3U+SG0S2etQJMm1VFjKLqhqM2VsJDsHqos5ogojw9Z40Yii98Yj9aFkRxcfEYNpEXjag45p9E3daMgQBM80hgNRnC45DPUglb4ADzl7rnpW2S5ria1wVzl3qK35D2aQJuRxHGbnUkHO6RyzlezQM+KA7B0xGm7KIWod4VKj0zWL1hFVw9bT88iNlwlWujbVwuBnq0wKrydUFxjwDBrDrAyqUrDkNKR51ENrEadVVK7mHF/P+BmJYSTcnpBYdS1i/8B+RF94fQR5QT/Kob2OdPHv79oYQeAFAW/lopfQSEtgvnZWnEdjj1JT9yhGWuUWIHS6qxTNrDrup5sPycoJg2wBS8lSZATmWraLQNUpNKMGR17r4E6IEFbJBLpfJRvNkNqhdVsnFYPMn96TLqARSQei1IKa19JVACPlAxlDHPnBfJVK1wi+WDgrapM2/w2OV4a7nxAr7SxjCXrRJl2C2FuHKk2zjEISBb6ldrY7PdP83l2B7qV5cBVIxiOroag5V7ifs8JBsuqqKBZRbn5wPaq8oqK684e3VBaCQ/y01PWTzsH2hUeTs6bDnmq+X/njT++/bc0O/N9WRVqUt/CGq+rUqxXt/rBjzrBLnOeYTFlWr0PTIUxwFzu6ZcjNWr/Zt//UMTPLi9RMBbFtr6thZNQqjWCnEUXzUe15MuFTcqjfkz26ZoOlAgJ5geF/DXDZRaD5muxgK6mQ0fiYSCJsZX4HFLpxEojMwmPvxt5JSyud45UYdvrWrl6FJazOJBT91+q8X12rtKzGDy7p6FN5fVYekiaIqYJmEA9KoVHcRKWkyzjFqQzxlR8JrvDMf5Ywp05ZAaTkscojvBK8RMqL3RW1RBVS38HFxvujwOunsndeJ1nOeT5g695KOmNnQQSOJwOycMd9RNBGsPevOHiAx2n3c0is2utv1lFwg4C1t1vCd3ioAfmEvAnkaZ7IEvC55Y0tGv4eN8qYebDzgQFKWMA1ecAyPMk8pPasgHM23ZP3ObuJ/LiVoCYwlSRU4MkmrCcmt7HVJbNhdRlNvaAwMsRPgxEX2ZC+DHWYJy8Blkd4PzjhK8mi7F4+FpcHTan3nn3iguBJ94ALQUFthSlaHsD9gdkZ+/emhkcXqYBM9FQlBirHOK1FEu7T8z535ZXnfZSbe7cpDfVLP4p3U7Zd+04zXdGZIKfDN/qgel8ztTYEvC1edtx2ulozikOyCC13qfB0VhmubarLvRSVmXEq+ss/eZCHMvYG0qV4Q2mAih8V+vIdQdqjhBkvkjg7AlGL2n3zMJkq/7hEHphrULtnhQf8cPf1RhNrtHsvyEg8I/Dx2rJqhJyHgZOi7h9aEWSsU0JkBik4oDHcP5IrcDw+l5OZOf6mV3RNi1L5otZ5rs4MwTflIg2WpXBx2x/kmweVkjIRy1JMnB6Y0qywLa10Oqu0djwvySpviR5cHK5dQAWDSGVzQtqNRdcA6TflrLKWj9NHeVOB9EdGKvrrjfoV8KOKrWKI2sdTHCn9TDFelOLS4nmaBz5Ay+wl39kOuKPKT+M8da5fgYcP8Fiigi7vIg7Z2+u7ydf78YN9D1T9br+/vbdvvrwb343h48sERv/rZvwv+8vtxL5++3Z8Nxkj6ZKFVbOAGCFdFMgR68g1SNcPEO0p/pWQanNJvmPpXwLRZHUW/KcIFnTxBJ2HGwZJIigjqV2jMNi/yDbQxpfcvX0AT62/egXzbTrHtm3wN7aNnQHbZkPqEPzSoL+k2Nb+qomUdUuwwdTxhva0PZxByfM/J/GLTw=='), 'crop-source.patch': ('62bb8d2fdf4e4d10652fa0aa92f19067f8690cd0ed3d0294498cb6119794bc4e', 'eNqtU01vm0AQvfMrRj5EED7dkDaJ6jpSL0Tqrak4VFW1XsCs+FhrjWOnSf97ZxbW2LEqtZI5wOzw3ps3uzuZKArw/aXogIUrxiu2zNfhQ4Ofz6x9YutvD+FXuVH8JPtFyiZs8kyw4ElkufzJlVwFNWZhcS4lS7RZvoOcT4tFPA2Cm2h6fXPLYBpF7+PY8n3/fK4t13XP6Pz+HvzrW+8DuPieXgGui03LQbFOSJt5kHqQODADBrMZTKQSS9GyegJzSCCEFO7A1mqasP7OfsB8DpFj9TIrKdpubfNRh5NOK2oUUDnv7MiDyPy961M82MElpXjwjEFCwdZkSsoY+VaqhtXiV57ZaiyRwscZRPD6ihZNZCsUndHi4gIU6o7xluK0j0uKUWSuLQ5+iBqSOvFC8kOkIVNSxvhpRCuaTZOKrCvtirxU8AnrzKFhOzvGRuMI8RW1GkeWr0m8Zs2q76Aam9CVUc8mJhIpRCNUcgcuOXAcRANercXaHpYn+OfeNOFLAiR7vF4SloBGAgV7lcMuTnAlCTnUi+NY7l97eLFcwKfOOyhElx5uBkoRxmxFeoRM3iATavOyRyYjEo/NCJG9sQW9CccteNqBQ3YNvRzoySG9HOh0UuRkz1B5t1HtfxzK9l9Pg0puPfxY7u/hFtWSV3n2KGk3+fDXTM6kw9nD+zws1MQie2aYBi9Ugro5ktc4mlbN1BO8v90avh1sv+HjIb0zGn8AQqWUHQ=='), 'crop-tests.patch': ('54ca29840b08f74d71963c459058ffcd4c0707af3696d15b80fdce6aff79c441', 'eNrVV0tv20gMvvtXEDoUDmTLelm2g3ZRIHvYAj0sECx6KIJiItHSIHp4R+PYabH/fTmS/JAs2WoQo6gPNoacIT+Sw4/jgC+XMB6HXAKbrJj/xELMJ58S+rlj6TPL//k0uc/Wwj+Rfs6yZJJgwJnxzAPMvvkiWxkSc2nEpILHNzU34GmAWwi8KVroGcZjYM8Wcxcs0/RcdzAej98Y/0DX9beO4eNHGFvWyAGdvr050FopQSMLPsYgUK5FmkOagToJ+IwpsKVEAX7E0pCnIcgIIRMcU8kkz1INfgxAfUgfxDjU/MKUdlNKcbtCX96xOB5qa24EWYraCJgI81v4mvL4YQR+tk7lLVh04r+BPtBLRCyFdSwF21AcUARD6HKUOciswLCJshhhKViCQK7hCXGVAwOfkKHAAPJ/10ygwqcrJHR2mEsex194ICPyt7DNERSSv5CHEUGYk2BTamdKGVVyzzRvSiNlOMMll/f8Ow5vjGI7fPgA3syGd+/goCkPK5U9r07vUlQEotVNPmZbQxhRbX9NtVUqU/ko1y+N9eYIRY4xHaTqKBllueGf5cru39x/wuBQDa1K2EOnd8e2L/i35wdBayx7ZAeLkxPUR7YPsp39lu2FJ6sRpLrAfwoWHgIcW1TT4mvJ4hxH4LjzEdhuI+CADhlJRteOrGqPQrtKPvrAlGJ9FmW9urUMY3BHhukadqV5v6GZ672iI+F7fWvWiwavAero/a9agKFAzLVboFC1hAuRUdvSsqpOkRpa1t0+1BhDb2EMSQ6vwhjzJl+UFPJaxrAWXYThzqzejLEpTb2GMaLK1xUZo+ndtr1Gh5RZOALUjKXBGGYLUyirk5NIKvttVLEot19sRdWER3xhjZSrs3QhY61/Mpz+ybiMsSSLToi9ucLs4ggFt5HlOldYnSTRnu9fyRX0xBEJ2/FEyQScqCLhKU/WSYURcmrNgit6vyq8BkcsrvKkcGb93xQ/83A4unrk4orEYLmzC4gq/3VEl4en481oejredN+1U9ulITqbvnrMX8bqnrCq+VNIy949A7R39yqsr5v0FMPZSV/oT0vwC5u43qs59R17AZ7m6h+DmvfUOGRlN/Bl0d9xtqE/M6LoIwzCt2zkXUZWMfOP4haqVJ7nldlVBbbLRFLBd7JpldrufvGc5lPTcea9b2HLKP2jZZSeyrag1wbq+5OB+lLbERU7Ll9TFc7Za6qim9Q56De9rv8DmWbuyw==')}
+          for name,(expected,encoded) in payload.items():
+              data=zlib.decompress(base64.b64decode(encoded));assert hashlib.sha256(data).hexdigest()==expected
+              path=Path('qa')/name;assert not path.exists();path.write_bytes(data)
+              print(name,expected)
+          PYCODE
+      - name: Disable checkout line ending conversion
+        shell: bash
+        run: |
+          git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: TelegramMessenger/telegram-macos
+          ref: b8996e1c0278e9356ee0a6e9ae55454468c754ca
+          path: app
+          persist-credentials: false
+          submodules: false
+          fetch-depth: 1
+      - name: Check out exact documented public native dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          exec > >(tee evidence/source-setup.log) 2>&1
+          test "$(git -C app rev-parse HEAD)" = 'b8996e1c0278e9356ee0a6e9ae55454468c754ca'
+          test "$(git -C app rev-parse HEAD:submodules/telegram-ios)" = '32c67f0439d687ab81fb288ec40ca7df5f9d5e8b'
+          # The private gitlink is inaccessible. Use only the exact public alternate
+          # documented in this pin's tools/engine/README.md and TelegramHost README.
+          git -C app -c url.https://github.com/.insteadOf=git@github.com: submodule update --init -- packages/Loom third-party/widget-sandbox submodules/tlottie submodules/tg_owt submodules/tgcalls submodules/libprisma submodules/tinyasr
+          git clone --filter=blob:none --single-branch --branch loom-macos-pin https://github.com/TelegramMessenger/Telegram-iOS.git app/submodules/telegram-ios
+          git -C app/submodules/telegram-ios checkout --detach 'd97259c9d03100d284a1a1fe1da3428795872cfc'
+          git -C app/submodules/telegram-ios -c url.https://github.com/.insteadOf=git@github.com: submodule update --init -- third-party/mtproto-engine third-party/td/td
+          python3 - <<'PYCODE'
+          from pathlib import Path
+          import subprocess,json
+          m=json.loads(Path('qa/manifest.json').read_text())
+          for path,pin in m['dependencies'].items():
+              def git(*args):return subprocess.check_output(['git','-C',str(Path('app')/path),*args],text=True).strip()
+              assert git('rev-parse','HEAD')==pin,(path,pin)
+              assert not git('status','--porcelain','--ignore-submodules=all'),path
+              print(path,pin)
+              if path not in ('submodules/telegram-ios','submodules/telegram-ios/third-party/mtproto-engine','submodules/telegram-ios/third-party/td/td'):
+                  assert subprocess.check_output(['git','-C','app','rev-parse','HEAD:'+path],text=True).strip()==pin
+              elif path!='submodules/telegram-ios':
+                  assert subprocess.check_output(['git','-C','app/submodules/telegram-ios','rev-parse','HEAD:'+path.removeprefix('submodules/telegram-ios/')],text=True).strip()==pin
+          PYCODE
+      - name: Provision official signed Swift and native TelegramHost prerequisites
+        shell: bash
+        run: |
+          set -euo pipefail
+          exec > >(tee evidence/toolchain-install.log) 2>&1
+          test "$(uname -sm)" = "Linux x86_64"
+          test "$(id -u)" != 0
+          # Exact requirements from app README plus Swift's own 24.04 distribution
+          # dependencies. This is native runner provisioning, not a container/sandbox bypass.
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb xauth xdotool x11-utils imagemagick dbus dbus-x11 mesa-vulkan-drivers fonts-dejavu-core ffmpeg ca-certificates curl git python3 clang-18 lld-18 llvm-18 cmake ninja-build meson nasm gperf make perl pkg-config gcc g++ build-essential unzip xz-utils zstd gnupg2 binutils libc6-dev libcurl4-openssl-dev libedit2 libgcc-13-dev libpython3-dev libsqlite3-0 libstdc++-13-dev libxml2-dev libncurses-dev libz3-dev tzdata libasound2-dev libpulse-dev libpipewire-0.3-dev libglib2.0-dev libgbm-dev libdrm-dev libegl-dev libgl-dev zlib1g-dev libx11-dev libxcomposite-dev libxdamage-dev libxext-dev libxfixes-dev libxrandr-dev libxtst-dev libfontconfig-dev libfreetype-dev libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libssl-dev libzstd-dev tesseract-ocr tesseract-ocr-eng
+          # Official swiftlang/swift-docker 6.4/ubuntu/24.04/Dockerfile blob381b32720e850fee61cf55630757dcc503c8d81c uses the same URL and signing key.
+          base='https://download.swift.org/swift-6.4.4-release/ubuntu2404/swift-6.4.4-RELEASE/swift-6.4.4-RELEASE-ubuntu24.04.tar.gz'
+          key='52BB7E3DE28A71BE22EC05FFEF80A866B47A981F'
+          work="$RUNNER_TEMP/real-app-toolchain"
+          mkdir -p "$work/installed" "$work/gnupg";chmod 700 "$work/gnupg"
+          export GNUPGHOME="$work/gnupg"
+          curl --proto '=https' --tlsv1.2 -fsSL --retry 2 "$base" -o "$work/swift.tar.gz"
+          curl --proto '=https' --tlsv1.2 -fsSL --retry 2 "$base.sig" -o "$work/swift.tar.gz.sig"
+          gpg --batch --keyserver keyserver.ubuntu.com --recv-keys "$key"
+          gpg --batch --with-colons --fingerprint "$key" | tee evidence/swift-signing-fingerprint.log
+          gpg --batch --status-fd 1 --verify "$work/swift.tar.gz.sig" "$work/swift.tar.gz" | tee evidence/swift-signature.log
+          python3 - <<'PYCODE'
+          from pathlib import Path
+          key='52BB7E3DE28A71BE22EC05FFEF80A866B47A981F'
+          lines=[line.split() for line in Path('evidence/swift-signature.log').read_text().splitlines() if line.startswith('[GNUPG:] VALIDSIG ')]
+          assert len(lines)==1 and (lines[0][2]==key or lines[0][-1]==key),'not signed by exact Swift release key'
+          PYCODE
+          sha256sum "$work/swift.tar.gz" "$work/swift.tar.gz.sig" | tee evidence/swift-download.sha256
+          tar -xzf "$work/swift.tar.gz" --strip-components=1 -C "$work/installed"
+          rm "$work/swift.tar.gz" "$work/swift.tar.gz.sig"
+          export PATH="$work/installed/usr/bin:$HOME/.cargo/bin:$PATH"
+          command -v swift;swift --version | tee evidence/swift.log
+          grep -q '^Swift version 6[.]4[.]4' evidence/swift.log
+          test "$(readlink -f "$(command -v plutil)")" = "$(readlink -f "$work/installed/usr/bin/plutil")"
+          sha256sum "$(readlink -f "$(command -v swift)")" "$(readlink -f "$(command -v plutil)")" | tee evidence/toolchain.sha256
+          python3 - <<'PYCODE'
+          from pathlib import Path
+          import tempfile,subprocess,plistlib
+          with tempfile.TemporaryDirectory() as d:
+              src=Path(d)/'Localizable.strings';dst=Path(d)/'binary.strings';src.write_text('original');assert not dst.exists()
+              subprocess.run(['plutil','-convert','binary1','-o',str(dst),str(src)],check=True)
+              assert dst.read_bytes().startswith(b'bplist00') and plistlib.loads(dst.read_bytes())=='original' and src.read_text()=='original'
+              Path('evidence/native-plutil-proof.bin').write_bytes(dst.read_bytes())
+          PYCODE
+          command -v rustup
+          rustup toolchain install 1.96.1 --profile minimal --no-self-update
+          rustup default 1.96.1
+          rustc --version | tee evidence/rustc.log
+          cargo --version | tee evidence/cargo.log
+          grep -q '^rustc 1[.]96[.]1 ' evidence/rustc.log
+          printf '%s
+          ' "$work/installed/usr/bin" "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          uname -a | tee evidence/uname.log
+          cat /etc/os-release | tee evidence/os-release.log
+          df -h | tee evidence/disk-before-native.log
+          free -h | tee evidence/memory-before-native.log
+      - name: Run exact full sample scenario, not component tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          sha256sum -c evidence/toolchain.sha256
+          xvfb-run -a -s '-screen 0 1600x1000x24 -nolisten tcp' dbus-run-session -- python3 -B qa/crop_replay.py "$GITHUB_WORKSPACE" "$GITHUB_WORKSPACE/evidence/full-app" 2>&1 | tee evidence/full-app.log
+          sha256sum -c evidence/toolchain.sha256
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: full-app-sample-evidence
+          path: |
+            evidence/
+            !evidence/**/private-sample-state/**
+            !evidence/**/private-sample-state
+          if-no-files-found: error
+          retention-days: 7
