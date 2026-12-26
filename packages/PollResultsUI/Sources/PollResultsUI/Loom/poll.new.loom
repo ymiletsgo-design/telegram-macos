@@ -429,23 +429,14 @@ on sent() {
 }
 
 on fieldKey(name, id) {
-    if name == "delete" && !isAddOption() && count(options) > 1 {
-        let emptyIds = map(filter(options, o => o.text == ""), "id")
-        let target = contains(emptyIds, id) ? id : ""
-        if target != "" {
-            let idx = findIndex(options, o => o.id == target)
-            if idx >= 0 && count(options) > 1 {
-                options = slice(options, 0, idx) + slice(options, idx + 1, count(options))
-                messages.removePollMedia(session, target)
-                let focusIdx = idx == 0 ? 0 : idx - 1
-                button = buttonFor()
-                ui.focus(options[focusIdx].id)
-            } else {
-                ui.pass()
-            }
-        } else {
-            ui.pass()
-        }
+    let target = name == "delete" && !isAddOption() && count(options) > 1 && id != "" && any(options, o => o.id == id && o.text == "") ? id : ""
+    let idx = target != "" ? findIndex(options, o => o.id == target) : -1
+    if idx >= 0 {
+        options = slice(options, 0, idx) + slice(options, idx + 1, count(options))
+        messages.removePollMedia(session, target)
+        let focusIdx = idx == 0 ? 0 : idx - 1
+        button = buttonFor()
+        ui.focus(options[focusIdx].id)
     } else {
         ui.pass()
     }
