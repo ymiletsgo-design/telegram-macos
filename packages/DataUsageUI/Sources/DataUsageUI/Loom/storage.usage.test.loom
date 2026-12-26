@@ -95,3 +95,72 @@ test "chat exceptions do not count towards story retention" {
     expect(count(where(keepMenu("privateChats", exceptionCount("privateChats")), "id", -1)) == 1)
     expect(exceptionCount("stories") == 0)
 }
+
+test "vanished exclusions no longer turn a full cache clear into a partial one" {
+    set(data: [...data, "ready": true, "hasStats": true, "total": 300, "categories": [
+        ["id": "photos", "bytes": 200], ["id": "videos", "bytes": 100]
+    ]])
+    handle("toggleCategory", args: ["videos"])
+    set(data: [...data, "total": 200, "categories": [["id": "photos", "bytes": 200]]])
+    handle("change", args: ["data"])
+    handle("clearAll")
+    expectCall("storageUsageScreen.clearAll", count: 0)
+    handle("clearAllConfirmed")
+    expectCall("storageUsageScreen.clearAll", args: [["photos"], true], count: 1)
+    expectCall("storageUsageScreen.clearAll", count: 1)
+
+    set(data: [...data, "total": 1120, "categories": [
+        ["id": "photos", "bytes": 500], ["id": "videos", "bytes": 300], ["id": "files", "bytes": 200],
+        ["id": "stickers", "bytes": 50], ["id": "avatars", "bytes": 40], ["id": "misc", "bytes": 30]
+    ]])
+    handle("toggleCategory", args: ["stickers"])
+    handle("toggleCategory", args: ["avatars"])
+    expect(unselected == ["stickers", "other", "avatars"])
+    set(data: [...data, "total": 1080, "categories": [
+        ["id": "photos", "bytes": 500], ["id": "videos", "bytes": 300], ["id": "files", "bytes": 200],
+        ["id": "stickers", "bytes": 50], ["id": "misc", "bytes": 30]
+    ]])
+    handle("change", args: ["data"])
+    expect(unselected == ["stickers"])
+    expect(selectedBytes() == 1030)
+    handle("clearAll")
+    expect(pending.ids == ["photos", "videos", "files", "misc"] && pending.all == false)
+    expectCall("storageUsageScreen.clearAll", count: 1)
+}
+
+test "loading snapshots preserve the exclusions of categories that return" {
+    set(data: [...data, "ready": true, "hasStats": true, "total": 300, "categories": [
+        ["id": "photos", "bytes": 200], ["id": "videos", "bytes": 100]
+    ]])
+    handle("toggleCategory", args: ["videos"])
+    set(data: [...data, "ready": false, "hasStats": false, "total": 0, "categories": []])
+    handle("change", args: ["data"])
+    expect(unselected == ["videos"])
+    set(data: [...data, "ready": true, "hasStats": false])
+    handle("change", args: ["data"])
+    expect(unselected == ["videos"])
+    set(data: [...data, "hasStats": true, "total": 300, "categories": [
+        ["id": "photos", "bytes": 200], ["id": "videos", "bytes": 100]
+    ]])
+    handle("change", args: ["data"])
+    expect(unselected == ["videos"] && selectedBytes() == 200)
+    handle("clearAll")
+    expect(pending.ids == ["photos"] && pending.all == false)
+    expectCall("storageUsageScreen.clearAll", count: 0)
+}
+
+test "a pending confirmation freezes the old clear request across refresh" {
+    set(data: [...data, "ready": true, "hasStats": true, "total": 300, "categories": [
+        ["id": "photos", "bytes": 200], ["id": "videos", "bytes": 100]
+    ]])
+    handle("toggleCategory", args: ["videos"])
+    handle("clearAll")
+    expect(pending.ids == ["photos"] && pending.all == false && pending.size == 200)
+    set(data: [...data, "total": 200, "categories": [["id": "photos", "bytes": 200]]])
+    handle("change", args: ["data"])
+    expect(pending.ids == ["photos"] && pending.all == false && pending.size == 200)
+    expectCall("storageUsageScreen.clearAll", count: 0)
+    handle("clearAllConfirmed")
+    expectCall("storageUsageScreen.clearAll", args: [["photos"], false], count: 1)
+    expectCall("storageUsageScreen.clearAll", count: 1)
+}
