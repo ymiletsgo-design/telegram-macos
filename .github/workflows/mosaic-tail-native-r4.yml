@@ -1,0 +1,513 @@
+name: NeuralMosaic native Release alternate runners R4
+# Standard Intel labels: https://docs.github.com/en/actions/reference/runners/github-hosted-runners
+# Intel Xcode inventory: https://github.com/actions/runner-images/blob/main/images/macos/macos-26-Readme.md
+# Xcode 26.2 includes Swift 6.2.3; Xcode 26.6 includes Swift 6.3, not 6.4.
+# Xcode 27/Swift 6.4 is Apple Silicon only. Try the official signed Swift.org 6.4.4
+# toolchain on macOS 26 Intel, verify actual x86_64 compiler/runtime and Span API.
+# If native Intel Span preflight is unavailable, the fail-closed supplemental Linux
+# Span job uses the original audited gates; it does not count as macOS validation.
+# Prior exact Linux suite already passed 32/32: actions/runs/51909999222.
+on:
+  push:
+    branches: [qa/mosaic-tail-3885-native-r4]
+    paths: [.github/workflows/mosaic-tail-native-r4.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  SWIFT_IMAGE: swift:6.4.4-noble@sha256:bebbd782deedca01bba833c13bc9c59fdedfe021d6ef297d257e2ea316998a64
+  APP_PIN: 4cb46e76e682d9e09cb4f6c8645c66595c7f7daa
+  SWIFT_PKG: https://download.swift.org/swift-6.4.4-release/xcode/swift-6.4.4-RELEASE/swift-6.4.4-RELEASE-osx.pkg
+  QA_PAYLOAD: |
+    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
+    3zszX3AFvYaM+oQ+NtE5cbm1wAMrd7TRELE7DvJCXMLP3P3k4fHv2TryfGNfbWycmd1ymk4rlZknHIeWBOtFBzY7PaLz/kAnB2Grtw6wz6DyP535
+    RpaBMKZG3RjS+yOj2pg61eaE7oLkvT3r6MlqL+16R+Jju0VJlNxIxyhrvZm0H8JXvAiD/HhSdtxwlVSSN3uNLIVclAwL9bVIy01LO361DAoqrv/B
+    v9eD0B3u2/bGsEZO1RzZl+HIEfqLGXbRoY14n0hTLsqMkg9k1Tv1WXzZz7hCvMGp3arr4KOOYG7y6y7GsmMZx37edBZk34uqFKviQ28qbUv/Q6Hz
+    GJ7N/3+T1i2qZctxbyuk/3p/+Wqscu2ym9BN/KEF37YqqRMtw9U/fkxmpLeKjlmuqAgaEDyosoCFOFTEb5olo4R0cVGCJJA2tVpihS/wV/3RK3Qm
+    Sss83ORCWlxW0Fs97JAW0jkRndmEaVVx0i3YFheJSqyuFhgTglebYwbwjShrBx8VzgeV19GFTcZ55uDA+lAyI7oz2Wyn5pjRLqqcc9mS697PyuRF
+    dN+jSNnN6MxlFfJCBVdUQAdcXVXV2lw3p4PoFs22/LTbtug6rcNmtp9ddyu1jrvOeFlF3GZaWsA5pvPIDgZEc2s/s07UAXdIS/0HnC5uHvkZNSf8
+    Vm0nnoEWIg5K+uYHWYVYOlOzN7RHoFF1kgcNxwAM17bdZNnLSllU0nJa7Ls3FK6oz4eia9Nkh05TX+mimCtLVIneII+6ouyiI0vu9FRX7wclKhB3
+    fVMO6hs6LP1zSgbBb3Du0Zb4DBqr/cYjfMiV/Ml33jqg3IJP5/+adiWfcbcGoudZNepCR1+UVImQZzZG1xr4LkeEB4uyucN76LSh5kSpVJRy8hqr
+    P3DO3Kmt7G9+2Fx+8cClJdf6K2huWvY06xZ2JTxBWQTwT3QHI93J+ukSHPtEa/xGgFJM3HHaLw2rGFeWhamiVEefy1cG2g+HfT17+IkJ7s6ggen6
+    oF+iPBXstGnZVeBkS9LB0Q72JJKr3qW/YZcrfyo7saU28xMqyQ/GQWyK8p+rtxLzrA26hvVcfTlomCeUfIHc1hN5ueI7dIBzA5JHfZS84m6hDYIN
+    ooFpKR1RMhF+Ox37RMkLcX7h5ltWPlHYv2ntqiSGfI9xi0sCpaU6OuiozWVS2T7ej6tnj+Yxt0uCbbaHq/Ke325KR13RaZljdMtOiNLAyMVH1Xus
+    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
+  QA_MANIFEST: '{"benchmark.swift":"e76e2dfe423e92a3c0a041c1d13da08baff7811992bfe433247c94fa3d7f66a7","linux-span-release.py":"19a6bfca1275aa7decab58586d5f3a0e0d212d3e9570eb087e886630f1f5b654","mosaic-tail.patch":"adfa37964c9582b5062c2020e661891ba7b3526b0da9c3a1f4483ae080d14caf","qualify.py":"88291e5934294f3a61f21073db13236461e7a1a2ffb19bbf324b3a346e403093"}'
+jobs:
+  mac-array:
+    if: github.repository == 'ymiletsgo-design/telegram-macos'
+    runs-on: macos-26-intel
+    timeout-minutes: 90
+    steps:
+      - name: Materialize exact R3 QA artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p qa evidence
+          python3 - <<'PYCODE'
+          import base64, hashlib, json, os, pathlib, zlib
+          expected = json.loads(os.environ["QA_MANIFEST"])
+          payload = json.loads(zlib.decompress(base64.b64decode("".join(os.environ["QA_PAYLOAD"].split()), validate=True)))
+          assert set(payload) == set(expected)
+          for name, encoded in sorted(payload.items()):
+              path = pathlib.Path("qa") / name
+              assert not pathlib.Path(name).is_absolute() and ".." not in pathlib.Path(name).parts
+              data = base64.b64decode(encoded, validate=True)
+              assert hashlib.sha256(data).hexdigest() == expected[name], name
+              path.write_bytes(data)
+          pathlib.Path("evidence/qa-payload.json").write_text(json.dumps(expected, indent=2, sort_keys=True) + "\n")
+          PYCODE
+      - name: Checkout exact pinned app (not a different source branch)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: TelegramMessenger/telegram-macos
+          ref: 4cb46e76e682d9e09cb4f6c8645c66595c7f7daa
+          path: app
+          persist-credentials: false
+          submodules: false
+          fetch-depth: 1
+      - name: Select native Swift 6.2 from the Intel Xcode inventory
+        shell: bash
+        run: |
+          set -euo pipefail
+          exec > >(tee evidence/toolchain-selection.log) 2>&1
+          sw_vers; uname -a
+          test "$(uname -m)" = x86_64
+          test "$(sw_vers -productVersion | cut -d. -f1)" -ge 26
+          unset TOOLCHAINS SDKROOT
+          for xcode in /Applications/Xcode_26.2.app /Applications/Xcode_26.3.app /Applications/Xcode_26.1.1.app /Applications/Xcode_26.0.1.app; do
+            dev="$xcode/Contents/Developer"
+            test -d "$dev" || continue
+            version="$(DEVELOPER_DIR="$dev" /usr/bin/xcrun swift --version)"
+            printf '%s: %s\n' "$xcode" "$version"
+            if grep -Eq 'Swift version 6[.]2([.[:space:]]|$)' <<<"$version" && grep -q 'Target: x86_64-apple-macosx' <<<"$version"; then
+              echo "DEVELOPER_DIR=$dev" >> "$GITHUB_ENV"
+              exit 0
+            fi
+          done
+          echo "::error::Actual native Swift 6.2 compiler unavailable. No Array qualification."
+          exit 1
+      - name: Unchanged R3 native Array tests, exact pixels and paired Release
+        shell: bash
+        run: |
+          set -euo pipefail
+          swift --version | tee evidence/swift.log
+          xcrun --find swift | tee evidence/swift-path.log
+          xcodebuild -version | tee evidence/xcode.log
+          grep -Eq 'Swift version 6[.]2([.[:space:]]|$)' evidence/swift.log
+          grep -q 'Target: x86_64-apple-macosx' evidence/swift.log
+          python3 -B qa/qualify.py app evidence/native array
+      - name: Upload qualification evidence (including failures)
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: mosaic-tail-r4-macos-intel-array
+          path: |
+            evidence/*.json
+            evidence/*.log
+            evidence/*.txt
+            evidence/native/*.log
+            evidence/native/*.xml
+            evidence/native/*.json
+            evidence/native/*.txt
+            evidence/native/*.patch
+          if-no-files-found: warn
+  mac-span:
+    if: github.repository == 'ymiletsgo-design/telegram-macos'
+    runs-on: macos-26-intel
+    timeout-minutes: 120
+    outputs:
+      toolchain: ${{ steps.toolchain.outputs.available }}
+    steps:
+      - name: Materialize exact R3 QA artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p qa evidence
+          python3 - <<'PYCODE'
+          import base64, hashlib, json, os, pathlib, zlib
+          expected = json.loads(os.environ["QA_MANIFEST"])
+          payload = json.loads(zlib.decompress(base64.b64decode("".join(os.environ["QA_PAYLOAD"].split()), validate=True)))
+          assert set(payload) == set(expected)
+          for name, encoded in sorted(payload.items()):
+              path = pathlib.Path("qa") / name
+              assert not pathlib.Path(name).is_absolute() and ".." not in pathlib.Path(name).parts
+              data = base64.b64decode(encoded, validate=True)
+              assert hashlib.sha256(data).hexdigest() == expected[name], name
+              path.write_bytes(data)
+          pathlib.Path("evidence/qa-payload.json").write_text(json.dumps(expected, indent=2, sort_keys=True) + "\n")
+          PYCODE
+      - name: Checkout exact pinned app (not a different source branch)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: TelegramMessenger/telegram-macos
+          ref: 4cb46e76e682d9e09cb4f6c8645c66595c7f7daa
+          path: app
+          persist-credentials: false
+          submodules: false
+          fetch-depth: 1
+      - name: Verify genuine Intel Swift 6.4.4 and native MutableSpan
+        id: toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          exec > >(tee evidence/toolchain-selection.log) 2>&1
+          # Never make a payload/checkout failure eligible for fallback. The prior
+          # steps verified all payload hashes and checked out the pinned revision.
+          test "$(git -C app rev-parse HEAD)" = 4cb46e76e682d9e09cb4f6c8645c66595c7f7daa
+          # Only an actual failed compiler preflight can authorize the supplement.
+          echo "available=unavailable" >> "$GITHUB_OUTPUT"
+          sw_vers; uname -a
+          test "$(uname -m)" = x86_64
+          test "$(sw_vers -productVersion | cut -d. -f1)" -ge 26
+          # Official Swift.org signed toolchain: https://www.swift.org/install/macos/package_installer/
+          # Apple's Xcode 27 cannot be installed on Intel. The official open source
+          # toolchain is a separate package; actual x86_64 support and SDK compatibility
+          # must be proven here, never inferred from its version label.
+          export DEVELOPER_DIR=/Applications/Xcode_26.6.app/Contents/Developer
+          test -d "$DEVELOPER_DIR"
+          unset TOOLCHAINS SDKROOT
+          xcodebuild -version
+          pkg="$RUNNER_TEMP/swift-6.4.4-RELEASE-osx.pkg"
+          curl --proto '=https' --tlsv1.2 -fSL --retry 3 "$SWIFT_PKG" -o "$pkg"
+          shasum -a 256 "$pkg" | tee evidence/swift-pkg-sha256.log
+          pkgutil --check-signature "$pkg" | tee evidence/swift-pkg-signature.log
+          grep -Fq 'Developer ID Installer: Swift Open Source (V9AUD2URP3)' evidence/swift-pkg-signature.log
+          grep -Eq 'Status: signed by a certificate trusted' evidence/swift-pkg-signature.log
+          installer -target CurrentUserHomeDirectory -pkg "$pkg" | tee evidence/swift-install.log
+          tc="$HOME/Library/Developer/Toolchains/swift-6.4.4-RELEASE.xctoolchain"
+          test -x "$tc/usr/bin/swift"
+          lipo -archs "$tc/usr/bin/swift-frontend" | tee evidence/swift-frontend-architectures.log
+          lipo -verify_arch x86_64 "$tc/usr/bin/swift-frontend"
+          export TOOLCHAINS="$(plutil -extract CFBundleIdentifier raw "$tc/Info.plist")"
+          export PATH="$tc/usr/bin:$PATH"
+          export SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
+          swift --version | tee evidence/swift.log
+          grep -Eq 'Swift version 6[.]4[.]4([.[:space:]-]|$)' evidence/swift.log
+          grep -q 'Target: x86_64-apple-macosx' evidence/swift.log
+          test "$(command -v swift)" = "$tc/usr/bin/swift"
+          swift -print-target-info > evidence/swift-target.json
+          cat > "$RUNNER_TEMP/span-probe.swift" <<'SWIFT'
+          import Foundation
+          #if compiler(>=6.4) && _endian(little)
+          var values: [Float] = [1, 2, 3, 4]
+          if #available(macOS 26.0, *) {
+              do {
+                  var span = values.mutableSpan
+                  span[2] = 9
+              }
+              precondition(values == [1, 2, 9, 4])
+              print("NATIVE_SPAN_PROBE_PASS")
+          } else {
+              fatalError("macOS 26 required")
+          }
+          #else
+          #error("Exact Swift 6.4 little-endian Span compiler unavailable")
+          #endif
+          SWIFT
+          "$tc/usr/bin/swiftc" -O -sdk "$SDKROOT" "$RUNNER_TEMP/span-probe.swift" -o "$RUNNER_TEMP/span-probe"
+          lipo -verify_arch x86_64 "$RUNNER_TEMP/span-probe"
+          "$RUNNER_TEMP/span-probe" | tee evidence/native-span-probe.log
+          grep -Fxq NATIVE_SPAN_PROBE_PASS evidence/native-span-probe.log
+          printf 'DEVELOPER_DIR=%s\nTOOLCHAINS=%s\nSDKROOT=%s\n' "$DEVELOPER_DIR" "$TOOLCHAINS" "$SDKROOT" >> "$GITHUB_ENV"
+          printf '%s\n' "$tc/usr/bin" >> "$GITHUB_PATH"
+          echo "available=available" >> "$GITHUB_OUTPUT"
+      - name: Unchanged R3 native macOS Span tests, exact pixels and paired Release
+        shell: bash
+        run: |
+          set -euo pipefail
+          swift --version | tee evidence/swift-used.log
+          grep -Eq 'Swift version 6[.]4[.]4([.[:space:]-]|$)' evidence/swift-used.log
+          grep -q 'Target: x86_64-apple-macosx' evidence/swift-used.log
+          python3 -B qa/qualify.py app evidence/native span
+      - name: Upload qualification evidence (including failures)
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: mosaic-tail-r4-macos-intel-span
+          path: |
+            evidence/*.json
+            evidence/*.log
+            evidence/*.txt
+            evidence/native/*.log
+            evidence/native/*.xml
+            evidence/native/*.json
+            evidence/native/*.txt
+            evidence/native/*.patch
+          if-no-files-found: warn
+  linux-span-supplement:
+    needs: mac-span
+    # Fallback only after an explicitly started but failed compiler preflight.
+    # No fallback for missing/cancelled allocation, earlier failures, or any failure
+    # after availability was proven (including native tests, parity and performance).
+    if: always() && github.repository == 'ymiletsgo-design/telegram-macos' && needs.mac-span.outputs.toolchain == 'unavailable' && needs.mac-span.result == 'failure'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Materialize exact R3 QA artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p qa evidence
+          python3 - <<'PYCODE'
+          import base64, hashlib, json, os, pathlib, zlib
+          expected = json.loads(os.environ["QA_MANIFEST"])
+          payload = json.loads(zlib.decompress(base64.b64decode("".join(os.environ["QA_PAYLOAD"].split()), validate=True)))
+          assert set(payload) == set(expected)
+          for name, encoded in sorted(payload.items()):
+              path = pathlib.Path("qa") / name
+              assert not pathlib.Path(name).is_absolute() and ".." not in pathlib.Path(name).parts
+              data = base64.b64decode(encoded, validate=True)
+              assert hashlib.sha256(data).hexdigest() == expected[name], name
+              path.write_bytes(data)
+          pathlib.Path("evidence/qa-payload.json").write_text(json.dumps(expected, indent=2, sort_keys=True) + "\n")
+          PYCODE
+      - name: Checkout exact pinned app (not a different source branch)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: TelegramMessenger/telegram-macos
+          ref: 4cb46e76e682d9e09cb4f6c8645c66595c7f7daa
+          path: app
+          persist-credentials: false
+          submodules: false
+          fetch-depth: 1
+      - name: Pull exact upstream Swift6.4.4 image
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker pull "$SWIFT_IMAGE" 2>&1 | tee evidence/image.log
+          docker image inspect "$SWIFT_IMAGE" > evidence/swift-image.json
+      - name: Native Linux Span parity and paired Release only (not another suite run)
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B qa/linux-span-release.py app evidence/native
+      - name: Upload qualification evidence (including failures)
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: mosaic-tail-r4-linux-span-supplement
+          path: |
+            evidence/*.json
+            evidence/*.log
+            evidence/*.txt
+            evidence/native/*.log
+            evidence/native/*.xml
+            evidence/native/*.json
+            evidence/native/*.txt
+            evidence/native/*.patch
+          if-no-files-found: warn
