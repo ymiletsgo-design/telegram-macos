@@ -1,0 +1,774 @@
+--- a/packages/PlatformServices/Sources/PlatformServices/PortableMediaClock.swift
++++ b/packages/PlatformServices/Sources/PlatformServices/PortableMediaClock.swift
+@@ -48,11 +48,12 @@
+         }
+     }
+ 
+-    func follow(until end: Double, position: (Double) -> Double) -> Bool {
++    func follow(until end: Double, position: (Double) -> Double?) -> Bool {
+         lock.withLock {
+             let estimate = running()
+             let resumed = end > limit && max(reached, estimate) >= limit
+-            anchor(position(estimate))
++            guard let position = position(estimate) else { return false }
++            anchor(position)
+             limit = end
+             return resumed
+         }
+--- a/packages/PlatformServices/Sources/PlatformServices/PortableMoviePlayback.swift
++++ b/packages/PlatformServices/Sources/PlatformServices/PortableMoviePlayback.swift
+@@ -135,6 +135,7 @@
+         showFirst()
+         guard !hasFailed, isOpen else { return }
+         addTrack()
++        guard !hasFailed, isOpen else { return }
+         let playing = lock.withLock {
+             duration = length
+             return isPlaying
+@@ -264,12 +265,13 @@
+ 
+     private func addTrack() {
+         guard let format, lock.withLock({ track == nil && !isClosed }) else { return }
+-        let added = sound.addSound(format, muted: false, volume: lock.withLock { level }) { [weak self] _ in self?.wake() }
++        guard let added = sound.addSound(format, muted: false, volume: lock.withLock({ level }),
++                                         onRoom: { [weak self] _ in self?.wake() }) else { return fail() }
+         let volume = lock.withLock {
+             track = added
+             return level
+         }
+-        added?.volume = volume
++        added.volume = volume
+     }
+ 
+     private func removeTrack() {
+@@ -282,6 +284,7 @@
+ 
+     private func feed() {
+         guard let voice, let format, let track = lock.withLock({ track }) else { return }
++        if track.hasFailed { removeTrack(); return fail() }
+         while soundEnd == nil, track.hasRoom, isOpen {
+             switch voice.read() {
+             case let .next(part):
+--- a/packages/PlatformServices/Sources/PlatformServices/PortableSoundClock.swift
++++ b/packages/PlatformServices/Sources/PlatformServices/PortableSoundClock.swift
+@@ -4,6 +4,7 @@
+     public let clock: PortableMediaClock
+     private let now: () -> Double
+     private let output: PortableSoundOutput
++    private let queue: DispatchQueue
+     private let lock = NSLock()
+     private var sound: PortableSoundQueue?
+     private var observation: PlatformObservation?
+@@ -12,7 +13,7 @@
+     public init(audio: PlatformAudio, queue: DispatchQueue = DispatchQueue(label: "media.sound-clock", qos: .userInteractive),
+                 interval: Double? = 0.02, now: @escaping () -> Double = { PlatformClock.now }) {
+         let clock = PortableMediaClock(now: now)
+-        (self.clock, self.now) = (clock, now)
++        (self.clock, self.now, self.queue) = (clock, now, queue)
+         output = PortableSoundOutput(audio: audio, clock: clock, queue: queue, interval: interval, now: now)
+         observation = audio.observeDefaultOutput { [weak output] in output?.reopen() }
+     }
+@@ -47,32 +48,41 @@
+ 
+     public func addSound(_ format: PlatformPCMFormat, muted: Bool, volume: Float,
+                          onRoom: ((PortableSoundQueue) -> Void)? = nil) -> PortableSoundQueue? {
+-        let sound = PortableSoundQueue(format, clock: clock, muted: muted, volume: volume, now: now, onRoom: onRoom)
+-        sound.onGain = { [weak output] in output?.update() }
+-        sound.onFlush = { [weak output] in output?.reset() }
+-        let (closed, previous) = lock.withLock {
+-            let previous = self.sound
+-            if !isClosed { self.sound = sound }
+-            return (isClosed, previous)
+-        }
+-        guard !closed else { return nil }
+-        previous?.close()
+-        if clock.requestedRate > 0 { sound.hold() }
+-        output.play(sound)
+-        return sound
++        guard let next = PortableSoundQueue(format, clock: clock, muted: muted, volume: volume, now: now, onRoom: onRoom) else { return nil }
++        next.onGain = { [weak output] in output?.update() }
++        next.onFlush = { [weak output] in output?.reset() }
++        next.onFailure = { [weak self, weak next, queue] in
++            queue.async { [weak self, weak next] in
++                if let next { self?.removeSound(next) }
++            }
++        }
++        let (added, failed): (PortableSoundQueue?, Bool) = lock.withLock {
++            guard !isClosed else { return (nil, false) }
++            sound?.close()
++            sound = nil
++            if clock.requestedRate > 0, !next.hold() {
++                clock.setHeld(false)
++                output.play(nil)
++                return (nil, true)
++            }
++            sound = next
++            output.play(next)
++            return (next, false)
++        }
++        if failed { clock.notifyObservers() }
++        return added
+     }
+ 
+     public func removeSound(_ removed: PortableSoundQueue) {
+         let found = lock.withLock {
+             guard sound === removed else { return false }
+             sound = nil
++            removed.close()
++            clock.setHeld(false)
++            output.play(nil)
+             return true
+         }
+-        guard found else { return }
+-        removed.close()
+-        clock.setHeld(false)
+-        output.play(nil)
+-        clock.notifyObservers()
++        if found { clock.notifyObservers() }
+     }
+ 
+     public func tick() {
+@@ -143,7 +153,7 @@
+             if output?.isRunning == true { retryAt = 0 }
+             discard()
+             sound?.forget()
+-            if clock.requestedRate > 0 { sound?.hold() }
++            if clock.requestedRate > 0, sound?.hold() == false { return }
+             apply()
+         }
+     }
+--- a/packages/PlatformServices/Sources/PlatformServices/PortableSoundQueue.swift
++++ b/packages/PlatformServices/Sources/PlatformServices/PortableSoundQueue.swift
+@@ -1,249 +1,231 @@
+ import Foundation
++import TelegramRust
+ 
+ public final class PortableSoundQueue: PlatformPCMSource {
+-    private struct Chunk {
+-        var start: Int64
+-        var data: Data
+-        let size: Int
+-        var frames: Int64 { Int64(data.count / size) }
+-    }
+-
+-    private static let longestDeviceBuffer = 0.5
+-    private static let patience = 0.3
+-    private static let longestPause = 0.25
+-    private static let farApart = 0.1
+-    private static let settling = 0.2
++    private enum Command: UInt64 { case append, render, follow, tick, drop, flush, hold, pause, forget, measure, silent, close, open }
++    private enum Flag {
++        static let open: UInt64 = 1, room: UInt64 = 2, align: UInt64 = 4, driving: UInt64 = 8, accepted: UInt64 = 16
++        static let follow: UInt64 = 32, notify: UInt64 = 64, release: UInt64 = 128, hold: UInt64 = 256, drop: UInt64 = 512
++    }
++    private typealias Answer = (flags: UInt64, value: UInt64, retired: Int, filled: Int, spans: Int)
+ 
+     public let format: PlatformPCMFormat
+     private let onRoom: ((PortableSoundQueue) -> Void)?
+     var onGain: (() -> Void)?
+     var onFlush: (() -> Void)?
+-
++    var onFailure: (() -> Void)?
+     private let clock: PortableMediaClock
+     private let now: () -> Double
+     private let lock = NSLock()
+-    private var chunks: [Chunk] = []
+-    private var queued: Int64 = 0
+-    private var position: Int64 = 0
+-    private var handed: Int64?
+-    private var isDriving = false
+-    private var isMeasuring = false
+-    private var waitingSince: Double?
+-    private var deviceLead = 0.0
+-    private var settlesUntil = 0.0
+-    private var lastRender = 0.0
+-    private var lastLength = 0.0
+-    private var isClosed = false
++    private var queue: UInt64
++    private var failed: (Command, UInt32)?
++    private var flags: UInt64
++    private var wire = [UInt8](repeating: 0, count: 32)
++    private var input = [UInt8](repeating: 0, count: 40)
++    private var chunks: [Data?] = []
++    private var head = 0
++    private var first: UInt64 = 0
+     private var muted: Bool
+     private var level: Float
+ 
+-    init(_ format: PlatformPCMFormat, clock: PortableMediaClock, muted: Bool, volume: Float, now: @escaping () -> Double,
++    init?(_ format: PlatformPCMFormat, clock: PortableMediaClock, muted: Bool, volume: Float, now: @escaping () -> Double,
+          onRoom: ((PortableSoundQueue) -> Void)?) {
+         (self.format, self.clock, self.muted, level, self.now, self.onRoom) = (format, clock, muted, volume, now, onRoom)
+-    }
+-
+-    public var hasRoom: Bool { lock.withLock { !isClosed && queued < Int64(format.sampleRate) } }
++        guard format.sampleRate > 0, format.channels > 0, format.channels <= Int.max / 2 else {
++            NSLog("PortableSoundQueue: invalid PCM format; no audio source was created.")
++            return nil
++        }
++        let sampleRate = Self.words([UInt64(format.sampleRate)])
++        let made = Self.request(.open, status: \.state) {
++            telegram_sound_queue_open(0, sampleRate, sampleRate.count)
++        }
++        guard made.state == TELEGRAM_RUST_DONE, made.id != 0 else {
++            NSLog("PortableSoundQueue: Rust open failed (status %u); no audio source was created.", made.state)
++            return nil
++        }
++        queue = made.id
++        flags = Flag.open | Flag.room | Flag.align
++    }
++
++    deinit { if queue != 0 { _ = loom_bridge_free(queue) } }
++
++    public var hasRoom: Bool { lock.withLock { flags & Flag.room != 0 } }
+     var gain: Float { lock.withLock { muted ? 0 : level } }
+-
++    var hasFailed: Bool { lock.withLock { queue == 0 } }
+     public var isMuted: Bool {
+         get { lock.withLock { muted } }
+-        set {
+-            lock.withLock { muted = newValue }
+-            onGain?()
+-        }
+-    }
+-
++        set { lock.withLock { muted = newValue }; onGain?() }
++    }
+     public var volume: Float {
+         get { lock.withLock { level } }
+-        set {
+-            lock.withLock { level = newValue }
+-            onGain?()
+-        }
++        set { lock.withLock { level = newValue }; onGain?() }
+     }
+ 
+     public func append(_ data: Data, at seconds: Double) {
+-        guard let start = frame(seconds), data.count >= format.bytesPerFrame else { return }
+-        lock.withLock {
+-            guard !isClosed else { return }
+-            let chunk = Chunk(start: start, data: data.prefix(data.count / format.bytesPerFrame * format.bytesPerFrame), size: format.bytesPerFrame)
+-            chunks.append(chunk)
+-            queued += chunk.frames
++        let size = format.bytesPerFrame
++        guard size > 0, data.count >= size else { return }
++        transact {
++            if let result = step(.append, UInt64(data.count / size), seconds.bitPattern), result.flags & Flag.accepted != 0 {
++                chunks.append(data)
++            }
+         }
+     }
+ 
+     public func flush() {
+-        lock.withLock {
+-            (chunks, queued, handed) = ([], 0, nil)
+-            if isDriving, clock.requestedRate > 0 { setHeld(true) }
+-            isDriving = false
++        transact {
++            let rate = clock.requestedRate
++            let time = flags & Flag.driving != 0 && rate > 0 ? now() : 0
++            if let result = step(.flush, rate.bitPattern, time.bitPattern) {
++                resetStorage(retiring: result.retired)
++                if result.flags & Flag.hold != 0 { clock.setHeld(true) }
++            }
+         }
+         onFlush?()
+         onRoom?(self)
+     }
+ 
+     public func render(into bytes: inout [UInt8], count: Int) -> Int {
+-        let space = max(0, min(count, bytes.count))
+-        bytes.replaceSubrange(0 ..< space, with: repeatElement(0, count: space))
+-        var clockMoved = false
+-        let filled: Int = lock.withLock {
++        let space = max(0, min(count, bytes.count)), size = format.bytesPerFrame
++        var covered = 0
++        let (filled, changed): (Int, Bool) = transact {
+             let rate = clock.requestedRate
+-            guard !isClosed, rate > 0 else { return 0 }
+-            let time = now(), wanted = Int64(space / format.bytesPerFrame)
+-            (lastRender, lastLength) = (time, seconds(wanted) / rate)
+-            if waitingSince != nil { isDriving = false }
+-            if !isDriving { align() }
+-            drop(before: position)
+-            guard !chunks.isEmpty, wanted > 0 else {
+-                clockMoved = starve(at: time)
+-                return 0
++            guard flags & Flag.open != 0, rate > 0, size > 0 else { return (0, false) }
++            let time = now(), wanted = space / size
++            let played = flags & Flag.align != 0 ? clock.seconds : 0
++            guard let result = step(.render, UInt64(wanted), time.bitPattern, rate.bitPattern, played.bitPattern,
++                                    spans: min(wanted, chunks.count - head)) else { return (0, false) }
++            for span in 0 ..< result.spans {
++                let at = 32 + span * 32
++                let slot = head + Int(Self.word(wire, at) - first)
++                let source = Int(Self.word(wire, at + 8)) * size
++                let target = Int(Self.word(wire, at + 16)) * size
++                let length = Int(Self.word(wire, at + 24)) * size
++                if let sample = chunks[slot] {
++                    if covered < target { bytes.replaceSubrange(covered ..< target, with: repeatElement(0, count: target - covered)) }
++                    bytes.replaceSubrange(target ..< target + length, with: sample.dropFirst(source).prefix(length))
++                    covered = target + length
++                }
+             }
+-            let from = position
+-            let written = copy(into: &bytes, frames: wanted)
+-            guard written > 0 else { return 0 }
+-            let starting = !isDriving
+-            let resumed = clock.follow(until: seconds(position)) { estimate in
+-                anchor(from: from, estimate: estimate, at: time, rate: rate)
+-            }
+-            clockMoved = starting || resumed
+-            waitingSince = written < wanted ? time : nil
+-            return Int(written) * format.bytesPerFrame
+-        }
+-        if clockMoved { clock.notifyObservers() }
++            retire(result.retired)
++            let notify = result.flags & Flag.notify != 0
++            if result.flags & Flag.follow != 0 {
++                let resumed = clock.follow(until: Double(bitPattern: result.value)) { estimate in
++                    step(.follow, estimate.bitPattern).map { Double(bitPattern: $0.value) }
++                }
++                if queue == 0 {
++                    covered = 0
++                    return (0, false)
++                }
++                return (result.filled * size, notify || resumed)
++            } else if result.flags & Flag.release != 0 { clock.setHeld(false) }
++            return (result.filled * size, notify)
++        }
++        if covered < space { bytes.replaceSubrange(covered ..< space, with: repeatElement(0, count: space - covered)) }
++        if changed { clock.notifyObservers() }
+         onRoom?(self)
+         return filled
+     }
+ 
+-    func hold() {
+-        lock.withLock { setHeld(true) }
+-    }
+-
+-    func pause() {
+-        lock.withLock { (isDriving, waitingSince) = (false, nil) }
+-    }
+-
+-    func forget() {
+-        lock.withLock { handed = nil }
+-    }
+-
+-    func measureAgain() {
+-        lock.withLock { isMeasuring = true }
+-    }
++    @discardableResult
++    func hold() -> Bool {
++        transact {
++            guard step(.hold, now().bitPattern) != nil else { return false }
++            clock.setHeld(true)
++            return true
++        }
++    }
++    func pause() { transact { _ = step(.pause) } }
++    func forget() { transact { _ = step(.forget) } }
++    func measureAgain() { transact { _ = step(.measure) } }
++    func close() { transact { if let result = step(.close) { resetStorage(retiring: result.retired) } } }
+ 
+     func playSilently() {
+-        let released = lock.withLock {
+-            guard isDriving || waitingSince != nil else { return false }
+-            setHeld(false)
++        let changed = transact {
++            guard let result = step(.silent), result.flags & Flag.release != 0 else { return false }
++            clock.setHeld(false)
+             return true
+         }
+-        if released { clock.notifyObservers() }
+-    }
+-
+-    func close() {
+-        lock.withLock { (isClosed, isDriving, waitingSince, chunks, queued) = (true, false, nil, [], 0) }
++        if changed { clock.notifyObservers() }
+     }
+ 
+     func tick() {
+-        let released: Bool = lock.withLock {
+-            guard !isClosed, clock.requestedRate > 0 else { return false }
+-            let time = now()
+-            let expired = waitingSince.map { time - $0 >= Self.patience } ?? false
+-            let released = expired || (isDriving && time - lastRender >= max(Self.longestPause, 3 * lastLength))
+-            if released { setHeld(false) }
+-            if !isDriving, waitingSince == nil, let played = frame(clock.seconds) { drop(before: played) }
+-            return released
+-        }
+-        if released { clock.notifyObservers() }
++        let changed: Bool = transact {
++            let rate = clock.requestedRate
++            guard flags & Flag.open != 0, rate > 0, let result = step(.tick, now().bitPattern, rate.bitPattern) else { return false }
++            if result.flags & Flag.release != 0 { clock.setHeld(false) }
++            if result.flags & Flag.drop != 0, let dropped = step(.drop, clock.seconds.bitPattern) { retire(dropped.retired) }
++            return queue != 0 && result.flags & Flag.notify != 0
++        }
++        if changed { clock.notifyObservers() }
+         onRoom?(self)
+     }
+ 
+-    private func align() {
+-        guard let played = frame(clock.seconds) else { return }
+-        if let handed, let head = chunks.first, abs(head.start - handed) <= contiguous, handed >= played,
+-           seconds(handed - played) <= Self.longestDeviceBuffer {
+-            (position, deviceLead) = (handed, seconds(handed - played))
+-        } else {
+-            (position, deviceLead) = (played, 0)
+-        }
+-    }
+-
+-    private func copy(into bytes: inout [UInt8], frames wanted: Int64) -> Int64 {
+-        let size = format.bytesPerFrame
+-        var written: Int64 = 0
+-        while written < wanted, let head = chunks.first {
+-            var gap = head.start - position
+-            if abs(gap) <= contiguous { gap = 0 }
+-            if gap > 0 {
+-                let quiet = min(gap, wanted - written)
+-                written += quiet
+-                position += quiet
+-                continue
+-            }
+-            let late = -gap
+-            let take = max(0, min(head.frames - late, wanted - written))
+-            let used = min(head.frames, late + take)
+-            if take > 0 {
+-                let source = head.data.dropFirst(Int(late) * size).prefix(Int(take) * size)
+-                bytes.replaceSubrange(Int(written) * size ..< Int(written + take) * size, with: source)
+-                written += take
+-                position += take
+-            }
+-            queued -= used
+-            if used == head.frames {
+-                chunks.removeFirst()
+-            } else {
+-                chunks[0] = Chunk(start: position, data: head.data.dropFirst(Int(used) * size), size: size)
+-            }
+-        }
+-        handed = position
+-        return written
+-    }
+-
+-    private func anchor(from: Int64, estimate: Double, at time: Double, rate: Double) -> Double {
+-        let start = seconds(from)
+-        guard isDriving else {
+-            (isDriving, isMeasuring, settlesUntil) = (true, false, time + Self.longestDeviceBuffer)
+-            return start - deviceLead
+-        }
+-        let lead = start - estimate
+-        if isMeasuring {
+-            (isMeasuring, deviceLead, settlesUntil) = (false, min(max(lead, 0), Self.longestDeviceBuffer), time + Self.longestDeviceBuffer)
+-        } else if time < settlesUntil, lead > deviceLead {
+-            deviceLead = min(lead, Self.longestDeviceBuffer)
+-        }
+-        let error = lead - deviceLead
+-        if abs(error) > Self.farApart * max(1, rate) { return start - deviceLead }
+-        return estimate + error * min(1, lastLength / Self.settling)
+-    }
+-
+-    private func starve(at time: Double) -> Bool {
+-        if isDriving {
+-            waitingSince = time
+-        } else if let waitingSince, time - waitingSince >= Self.patience {
+-            setHeld(false)
+-        } else { return false }
+-        return true
+-    }
+-
+-    private func setHeld(_ held: Bool) {
+-        (isDriving, waitingSince) = (false, held ? now() : nil)
+-        clock.setHeld(held)
+-    }
+-
+-    private func drop(before played: Int64) {
+-        while let head = chunks.first, head.start + head.frames <= played {
+-            queued -= head.frames
+-            chunks.removeFirst()
+-        }
+-    }
+-
+-    private var contiguous: Int64 { Int64(format.sampleRate / 500) }
+-
+-    private func seconds(_ frames: Int64) -> Double {
+-        Double(frames) / Double(format.sampleRate)
+-    }
+-
+-    private func frame(_ seconds: Double) -> Int64? {
+-        let value = (seconds * Double(format.sampleRate)).rounded()
+-        return abs(value) < 1e15 ? Int64(value) : nil
++    private func transact<T>(_ action: () -> T) -> T {
++        let (result, failure) = lock.withLock {
++            let result = action()
++            defer { failed = nil }
++            return (result, failed)
++        }
++        if let (action, state) = failure {
++            NSLog("PortableSoundQueue: Rust %@ failed (status %u); audio source closed.", String(describing: action), state)
++            if let onFailure { onFailure() }
++            else { clock.setHeld(false); clock.notifyObservers() }
++            onRoom?(self)
++        }
++        return result
++    }
++
++    private func resetStorage(retiring count: Int) {
++        (head, first, chunks, wire) = (0, first + UInt64(count), [], [UInt8](repeating: 0, count: 32))
++    }
++
++    private func retire(_ count: Int) {
++        guard count > 0 else { return }
++        for slot in head ..< head + count { chunks[slot] = nil }
++        (head, first) = (head + count, first + UInt64(count))
++        if head >= 256, head > chunks.count / 2 {
++            chunks.removeFirst(head)
++            head = 0
++        }
++    }
++
++    private static func request<T>(_ command: Command, status: (T) -> UInt32, send: () -> T) -> T {
++        let result = send()
++        guard status(result) == TELEGRAM_RUST_REFUSED else { return result }
++        NSLog("PortableSoundQueue: Rust %@ refused; retrying once.", String(describing: command))
++        return send()
++    }
++
++    private static func words(_ input: [UInt64]) -> [UInt8] {
++        input.flatMap { value in stride(from: 0, to: 64, by: 8).map { UInt8(truncatingIfNeeded: value >> $0) } }
++    }
++    private static func word(_ input: [UInt8], _ at: Int) -> UInt64 {
++        (0 ..< 8).reduce(0) { $0 | UInt64(input[at + $1]) << ($1 * 8) }
++    }
++
++    private func step(_ command: Command, _ a: UInt64 = 0, _ b: UInt64 = 0, _ c: UInt64 = 0, _ d: UInt64 = 0,
++                      spans: Int = 0) -> Answer? {
++        guard queue != 0, spans <= (Int.max - 32) / 32 else { return nil }
++        let count = 32 + spans * 32
++        if command == .render, wire.count > 16_384, wire.count / 4 > count {
++            wire = [UInt8](repeating: 0, count: count)
++        }
++        if wire.count < count { wire.append(contentsOf: repeatElement(0, count: count - wire.count)) }
++        for (index, value) in [command.rawValue, a, b, c, d].enumerated() {
++            for i in 0 ..< 8 { input[index * 8 + i] = UInt8(truncatingIfNeeded: value >> (i * 8)) }
++        }
++        let state = Self.request(command, status: { $0 }) {
++            telegram_sound_queue_step(queue, input, input.count, &wire, count)
++        }
++        guard state == TELEGRAM_RUST_DONE else {
++            failed = (command, state)
++            _ = loom_bridge_free(queue)
++            (queue, flags) = (0, 0)
++            resetStorage(retiring: 0)
++            return nil
++        }
++        flags = Self.word(wire, 0)
++        let counts = Self.word(wire, 24)
++        return (flags, Self.word(wire, 8), Int(Self.word(wire, 16)), Int(UInt32(truncatingIfNeeded: counts)), Int(counts >> 32))
+     }
+ }
+--- a/packages/TelegramRust/Sources/CTelegramRust/telegram_rust.h
++++ b/packages/TelegramRust/Sources/CTelegramRust/telegram_rust.h
+@@ -6,6 +6,7 @@
+ #include <stdint.h>
+ 
+ #define TELEGRAM_RUST_DONE 0u
++#define TELEGRAM_RUST_REFUSED 1u
+ 
+ typedef struct { uint64_t id; size_t length; uint32_t state; } TelegramRustAnswer;
+ 
+@@ -14,6 +15,9 @@
+ 
+ bool loom_bridge_read(uint64_t id, uint8_t *_Nonnull buffer, size_t length);
+ bool loom_bridge_free(uint64_t id);
++
++TELEGRAM_RUST_ANSWER(telegram_sound_queue_open);
++TELEGRAM_RUST_FILL(telegram_sound_queue_step);
+ 
+ TELEGRAM_RUST_ANSWER(telegram_mime_load);
+ TELEGRAM_RUST_ANSWER(telegram_mime_of_name);
+--- a/rust/Cargo.lock
++++ b/rust/Cargo.lock
+@@ -976,6 +976,7 @@
+  "loom-wire-bytes",
+  "movie-file",
+  "open-type",
++ "portable-sound-queue",
+  "telegram-agent-markup",
+  "telegram-album-grid",
+  "telegram-assistant-motion",
+--- a/rust/app/Cargo.toml
++++ b/rust/app/Cargo.toml
+@@ -23,6 +23,7 @@
+ telegram-plain-pictures = { path = "../plain-pictures" }
+ code-highlight = { path = "../code-highlight" }
+ telegram-sound = { path = "../sound" }
++portable-sound-queue = { path = "../portable-sound-queue" }
+ telegram-sound-speed = { path = "../sound-speed" }
+ telegram-images = { path = "../images" }
+ telegram-models = { path = "../models" }
+--- a/rust/app/src/lib.rs
++++ b/rust/app/src/lib.rs
+@@ -33,6 +33,7 @@
+ mod plain_pictures;
+ mod qr;
+ mod sound;
++mod portable_sound_queue;
+ mod sound_speed;
+ mod speech_features;
+ mod sticker;
+--- /dev/null
++++ b/rust/app/src/portable_sound_queue.rs
+@@ -0,0 +1,151 @@
++use loom_bridge::{LoomBridgeAnswer, find, keep};
++use portable_sound_queue::{CopySpan, Follow, Output, Queue, Render};
++use std::sync::Mutex;
++
++const WORD: usize = 8;
++const HEADER: usize = 4 * WORD;
++const SPAN: usize = 4 * WORD;
++const OPEN: u64 = 1 << 0;
++const ROOM: u64 = 1 << 1;
++const ALIGNS: u64 = 1 << 2;
++const DRIVING: u64 = 1 << 3;
++const ACCEPTED: u64 = 1 << 4;
++const FOLLOW: u64 = 1 << 5;
++const NOTIFY: u64 = 1 << 6;
++const RELEASE_CLOCK: u64 = 1 << 7;
++const HOLD_CLOCK: u64 = 1 << 8;
++const DROP_AT_CLOCK: u64 = 1 << 9;
++
++enum Pending {
++    Follow(Follow),
++    Tick,
++}
++
++struct Port {
++    queue: Queue<u64>,
++    next: u64,
++    pending: Option<Pending>,
++}
++
++fn open(id: u64, input: &[u8]) -> LoomBridgeAnswer {
++    keep(|_| 0, || {
++        if id != 0 { return None; }
++        let sample_rate = i64::from_le_bytes(input.try_into().ok()?);
++        Some(Mutex::new(Port {
++            queue: Queue::new(sample_rate)?,
++            next: 0,
++            pending: None,
++        }))
++    })
++}
++
++struct Effects<'a> {
++    tail: &'a mut [[u8; SPAN]],
++    spans: usize,
++    retired: usize,
++}
++
++impl Output for Effects<'_> {
++    type Token = u64;
++
++    fn copy(&mut self, span: CopySpan<u64>) {
++        let target = &mut self.tail[self.spans];
++        target[0..8].copy_from_slice(&span.token.to_le_bytes());
++        target[8..16].copy_from_slice(&(span.source_frame as u64).to_le_bytes());
++        target[16..24].copy_from_slice(&(span.destination_frame as u64).to_le_bytes());
++        target[24..32].copy_from_slice(&(span.frames as u64).to_le_bytes());
++        self.spans += 1;
++    }
++
++    fn retire(&mut self, _: u64) {
++        self.retired += 1;
++    }
++}
++
++fn step(id: u64, input: &[u8], output: &mut [u8]) -> bool {
++    let (request, []) = input.as_chunks::<WORD>() else { return false };
++    let Ok([op, a, b, c, d]) = <&[[u8; WORD]; 5]>::try_from(request).map(|p| p.map(u64::from_le_bytes)) else {
++        return false;
++    };
++    let Some((header, tail)) = output.split_first_chunk_mut::<HEADER>() else { return false };
++    let (tail, []) = tail.as_chunks_mut::<SPAN>() else { return false };
++    let Some(kept) = find::<Mutex<Port>>(id) else { return false };
++    let Ok(mut port) = kept.lock() else { return false };
++    let Port { queue, next, pending } = &mut *port;
++    let mut effects = Effects { tail, spans: 0, retired: 0 };
++    let mut flags = 0;
++    let mut result = 0;
++    match (op, &*pending, a, b, c, d) {
++        (0, None, frames, at, 0, 0) => {
++            let (Ok(frames), Some(after)) = (usize::try_from(frames), next.checked_add(1)) else { return false };
++            if queue.append(*next, frames, f64::from_bits(at)) {
++                *next = after;
++                flags |= ACCEPTED;
++            }
++        }
++        (1, None, frames, time, rate, played) => {
++            let Ok(frames) = u32::try_from(frames).map(|x| x as usize) else { return false };
++            if frames.min(queue.chunk_count()) > effects.tail.len() { return false; }
++            match queue.render(frames, f64::from_bits(time), f64::from_bits(rate), || f64::from_bits(played), &mut effects) {
++                Render::Empty => {}
++                Render::Starved { notify, release_clock } => {
++                    if notify { flags |= NOTIFY; }
++                    if release_clock { flags |= RELEASE_CLOCK; }
++                }
++                Render::Filled { frames, follow } => {
++                    result = follow.until.to_bits();
++                    flags |= FOLLOW;
++                    if follow.starting { flags |= NOTIFY; }
++                    header[24..28].copy_from_slice(&(frames as u32).to_le_bytes());
++                    *pending = Some(Pending::Follow(follow));
++                }
++            }
++        }
++        (2, Some(Pending::Follow(follow)), estimate, 0, 0, 0) => {
++            result = queue.finish_follow(*follow, f64::from_bits(estimate)).to_bits();
++            *pending = None;
++        }
++        (3, None, time, rate, 0, 0) => {
++            let (released, drop) = queue.begin_tick(f64::from_bits(time), f64::from_bits(rate));
++            if released { flags |= RELEASE_CLOCK | NOTIFY; }
++            if drop {
++                flags |= DROP_AT_CLOCK;
++                *pending = Some(Pending::Tick);
++            }
++        }
++        (4, Some(Pending::Tick), played, 0, 0, 0) => {
++            queue.finish_tick(f64::from_bits(played), &mut effects);
++            *pending = None;
++        }
++        (5, None, rate, time, 0, 0) => {
++            if queue.flush(f64::from_bits(rate), || f64::from_bits(time), &mut effects) {
++                flags |= HOLD_CLOCK;
++            }
++        }
++        (6, None, time, 0, 0, 0) => queue.hold(Some(f64::from_bits(time))),
++        (7, None, 0, 0, 0, 0) => queue.pause(),
++        (8, None, 0, 0, 0, 0) => queue.forget(),
++        (9, None, 0, 0, 0, 0) => queue.measure_again(),
++        (10, None, 0, 0, 0, 0) => {
++            if queue.play_silently() { flags |= RELEASE_CLOCK | NOTIFY; }
++        }
++        (11, None, 0, 0, 0, 0) => queue.close(&mut effects),
++        _ => return false,
++    }
++    if queue.is_open() { flags |= OPEN; }
++    if queue.has_room() { flags |= ROOM; }
++    if queue.aligns_on_render() { flags |= ALIGNS; }
++    if queue.is_driving() { flags |= DRIVING; }
++    header[0..8].copy_from_slice(&flags.to_le_bytes());
++    header[8..16].copy_from_slice(&result.to_le_bytes());
++    header[16..24].copy_from_slice(&(effects.retired as u64).to_le_bytes());
++    header[28..32].copy_from_slice(&(effects.spans as u32).to_le_bytes());
++    true
++}
++
++loom_bridge::border! {
++    answer telegram_sound_queue_open = open;
++}
++loom_bridge::border! {
++    fill telegram_sound_queue_step = step;
++}
