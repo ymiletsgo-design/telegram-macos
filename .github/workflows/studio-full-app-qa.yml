@@ -1,0 +1,132 @@
+name: StudioSnapshot isolated full Telegram app and UI QA
+on:
+  push:
+    branches: [qa/studio-snapshot-full-app-r1]
+    paths: ['.github/workflows/studio-full-app-qa.yml']
+permissions:
+  contents: read
+jobs:
+  app:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 210
+    steps:
+      - run: |
+          git config --global core.autocrlf false
+          git config --global core.symlinks true
+          git config --global url."https://github.com/".insteadOf "git@github.com:"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ymiletsgo-design/telegram-macos
+          ref: 4de82809580a8cd1c3a6c9fdccb89276c40ade5e
+          fetch-depth: 4
+          persist-credentials: false
+      - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
+        with:
+          swift-version: swift-6.4.4-release
+          swift-build: 6.4.4-RELEASE
+      - name: Toolchain and binary plist
+        run: |
+          set -euxo pipefail
+          swift_bin="$HOME/swift-6.4.4-RELEASE-ubuntu24.04/usr/bin"
+          test -x "$swift_bin/swift"
+          test -x "$swift_bin/plutil"
+          export PATH="$swift_bin:$PATH"
+          echo "$swift_bin" >> "$GITHUB_PATH"
+          swift --version | tee swift-version.log
+          grep -E '^Swift version 6[.]4[.]4([[:space:]]|$)' swift-version.log
+          printf '"LoomProbe" = "portable plist";\n' > "$RUNNER_TEMP/plutil-probe.strings"
+          plutil -convert binary1 -o "$RUNNER_TEMP/plutil-probe.bplist" "$RUNNER_TEMP/plutil-probe.strings"
+          python -c 'import pathlib, plistlib, sys; data = pathlib.Path(sys.argv[1]).read_bytes(); assert data.startswith(b"bplist00"); assert plistlib.loads(data) == {"LoomProbe": "portable plist"}' "$RUNNER_TEMP/plutil-probe.bplist"
+      - name: Build and virtual-display prerequisites
+        run: |
+          set -euxo pipefail
+          df -h .
+          sudo apt-get update -q
+          sudo apt-get install -y -q clang-18 lld-18 llvm-18 cmake ninja-build meson nasm gperf make perl pkg-config libasound2-dev libpulse-dev libpipewire-0.3-dev libglib2.0-dev libgbm-dev libdrm-dev libegl-dev libgl-dev zlib1g-dev libx11-dev libxcomposite-dev libxdamage-dev libxext-dev libxfixes-dev libxrandr-dev libxtst-dev libfontconfig-dev libfreetype-dev libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libwebkit2gtk-4.1-dev mesa-vulkan-drivers weston xvfb xdotool wayland-utils ffmpeg pulseaudio pulseaudio-utils dbus-x11 imagemagick
+      - name: Exact current product source and public engine dependencies
+        run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD)" = 4de82809580a8cd1c3a6c9fdccb89276c40ade5e
+          test "$(git rev-parse HEAD~1)" = 674a37f7066876af11b3f6255c280469419115b9
+          test "$(git rev-parse HEAD~2:packages/WebAppUI/Sources/MiniAppSecurity/MiniAppBridgeRules.swift)" = 1296e1aaaf1ab8a7dd41623a5a0c339d5194046e
+          git submodule update --init --depth 1 -- packages/Loom third-party/widget-sandbox third-party/twidget submodules/libprisma submodules/tlottie submodules/tinyasr submodules/tg_owt submodules/tgcalls
+          test "$(git -C packages/Loom rev-parse HEAD)" = 352b934c7837bc68d828ea7ca05b403dfac044e1
+          git clone -q --filter=blob:none --single-branch --branch loom-macos-pin https://github.com/TelegramMessenger/Telegram-iOS.git submodules/telegram-ios
+          git -C submodules/telegram-ios checkout --detach d97259c9d03100d284a1a1fe1da3428795872cfc
+          git -C submodules/telegram-ios submodule update --init --depth 1 -- third-party/mtproto-engine third-party/td/td submodules/ffmpeg third-party/opus
+      - name: Prepare QA-only synthetic Studio history and actual app observer
+        run: |
+          set -euxo pipefail
+          python -B qa-studio-full/prepare.py --repo . --fixture "$RUNNER_TEMP/studio-synthetic-history"
+          git diff --check
+          git diff --stat
+          git diff --name-only -- Telegram-Mac/packages-integration/hooks/LoomPluginsInstall.swift
+      - name: Build full actual Telegram on current source
+        run: |
+          set -euxo pipefail
+          test "$(command -v swift)" = "$HOME/swift-6.4.4-RELEASE-ubuntu24.04/usr/bin/swift"
+          python -B tools/engine/stage.py "$RUNNER_TEMP/engine"
+          python -B packages/TelegramHost/build.py --engine "$RUNNER_TEMP/engine" --jobs 3 > full-app-build.log 2>&1 || { tail -180 full-app-build.log; df -h .; exit 1; }
+          test -x packages/TelegramHost/.build/debug/Telegram
+          ls -lh packages/TelegramHost/.build/debug/Telegram
+          df -h .
+      - name: Isolated app sample account, read saved history and render day and night previews
+        run: |
+          set -euxo pipefail
+          export DISPLAY=:77
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP/studio-wayland"
+          export WAYLAND_DISPLAY=studio-test
+          export XDG_SESSION_TYPE=wayland
+          export TG_OFFLINE_SEED_MESSAGES=1
+          export TG_ISOLATED_PROFILE=studio-snapshot-qa
+          export LIBGL_ALWAYS_SOFTWARE=1
+          export TG_QA_STUDIO_FIXTURE="$RUNNER_TEMP/studio-synthetic-history"
+          export TG_QA_STUDIO_ROOT="$RUNNER_TEMP/studio-sample-root"
+          mkdir -m 700 "$XDG_RUNTIME_DIR"
+          mkdir -p "$RUNNER_TEMP/sample-fixtures" "$TG_QA_STUDIO_ROOT/data"
+          Xvfb :77 -screen 0 1280x800x24 > xvfb.log 2>&1 &
+          xv=$!
+          trap 'kill "$xv" 2>/dev/null || true' EXIT
+          for i in {1..30}; do xdpyinfo >/dev/null 2>&1 && break; sleep 0.2; done
+          weston --backend=x11-backend.so --socket=studio-test --width=1280 --height=800 --use-pixman --idle-time=0 > weston.log 2>&1 &
+          wp=$!
+          trap 'kill "$wp" "$xv" 2>/dev/null || true' EXIT
+          for i in {1..50}; do test -S "$XDG_RUNTIME_DIR/studio-test" && break; sleep 0.2; done
+          test -S "$XDG_RUNTIME_DIR/studio-test"
+          pulseaudio --start --exit-idle-time=-1
+          env -u DISPLAY stdbuf -oL packages/TelegramHost/.build/debug/Telegram --sample "$RUNNER_TEMP/sample-fixtures" --root "$TG_QA_STUDIO_ROOT/data" --size 1200x760 > full-app-runtime.log 2>&1 &
+          app=$!
+          trap 'kill "$app" "$wp" "$xv" 2>/dev/null || true' EXIT
+          initialized=false
+          for i in {1..150}; do
+            kill -0 "$app" 2>/dev/null || { tail -150 full-app-runtime.log; exit 1; }
+            if grep -F 'STUDIO_QA_RESULT=' full-app-runtime.log; then initialized=true; break; fi
+            sleep 2
+          done
+          grep -F 'OfflineAccountSeed: switched to the offline account' full-app-runtime.log
+          test "$initialized" = true || { tail -150 full-app-runtime.log; exit 1; }
+          grep -F 'STUDIO_QA_SEEDED' full-app-runtime.log
+          grep -F 'STUDIO_QA_READ=PASS' full-app-runtime.log
+          grep -F 'STUDIO_QA_CORRUPT=PASS' full-app-runtime.log
+          grep -F 'STUDIO_QA_DAY=PASS' full-app-runtime.log
+          grep -F 'STUDIO_QA_NIGHT=PASS' full-app-runtime.log
+          grep -F 'STUDIO_QA_RESULT=PASS' full-app-runtime.log
+          mkdir -p studio-preview-pngs
+          find "$TG_QA_STUDIO_ROOT" -type f -path '*/renders/*.png' -name 'assistant-qa-snapshot-*.png' -exec cp -- {} studio-preview-pngs/ \;
+          python -c 'import pathlib; p=list(pathlib.Path("studio-preview-pngs").glob("*.png")); assert len(p)>=2, p; assert all(x.read_bytes().startswith(b"\x89PNG\r\n\x1a\n") for x in p)'
+          import -window root -format png actual-telegram-window.png
+          test -s actual-telegram-window.png
+          kill -TERM "$app"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: isolated-studio-full-app
+          path: |
+            swift-version.log
+            full-app-build.log
+            full-app-runtime.log
+            xvfb.log
+            weston.log
+            studio-preview-pngs/*.png
+            actual-telegram-window.png
+          retention-days: 7
