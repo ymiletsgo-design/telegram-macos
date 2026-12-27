@@ -1,0 +1,130 @@
+name: SwiftTL cache native qualification R8
+on:
+  workflow_dispatch:
+  push:
+    branches: ['qa/swifttl-generator-revision-r8']
+permissions:
+  contents: read
+jobs:
+  native:
+    if: github.repository == 'ymiletsgo-design/telegram-macos'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    env:
+      PYTHONUTF8: '1'
+      PYTHONDONTWRITEBYTECODE: '1'
+      GIT_CONFIG_COUNT: '1'
+      GIT_CONFIG_KEY_0: core.autocrlf
+      GIT_CONFIG_VALUE_0: 'false'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: TelegramMessenger/telegram-macos
+          ref: 6462c7a9fc000039e498e76b2d2f1921db58325a
+          fetch-depth: 1
+          persist-credentials: false
+          path: stock
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ymiletsgo-design/telegram-macos
+          ref: 06a2ea04d4b2b306c33bb76ea261174291bc1be6
+          fetch-depth: 1
+          persist-credentials: false
+          path: candidate
+      - name: Verify exact source and write native gates
+        shell: bash
+        run: |
+          mkdir -p evidence
+          cat > evidence/qualify.py <<'PY'
+          import hashlib, json, os, pathlib, shutil, subprocess, sys
+          from pathlib import Path
+          root = Path.cwd()
+          evidence = root / "evidence"
+          expected = {
+              "stock": {"stage.py": "330fa56e749af4e2e114a5617c12cdaeaa43c48e", "test_stage.py": "dddb934bbe7d9dc64ac39f4bc330fc693230d480"},
+              "candidate": {"stage.py": "28f1c495bfe5146a58f73b6b3373a8d7e24d0f94", "test_stage.py": "514ce9677b4e75967663f4abb2bb6d229a1562f5", "test_generator_revision.py": "206684f5b696f17ba9fc15e25fd4c4d7a419bc03"}
+          }
+          for side in expected:
+              expected[side].update({"files.py": "3f78579949a93f4c2f64c73d19d213c46a94b711", "generated.py": "3b94c7d2b107ad9cbcaa7694715b9a98d3d2db3e"})
+          def require(condition, message):
+              if not condition:
+                  raise RuntimeError(message)
+          require(shutil.which("swift") and shutil.which("git"), "native tools missing")
+          version = subprocess.check_output(["swift", "--version"], text=True)
+          require("6.4.4" in version, version)
+          (evidence / "swift.txt").write_text(version, encoding="utf8")
+          for side, files in expected.items():
+              for name, sha in files.items():
+                  data = (root / side / "tools/engine" / name).read_bytes()
+                  actual = hashlib.sha1(b"blob " + str(len(data)).encode() + b"\0" + data).hexdigest()
+                  require(actual == sha, f"{side}/{name}: {actual} != {sha}")
+          stock = root / "stock/tools/engine"
+          candidate = root / "candidate/tools/engine"
+          require(not (stock / "test_generator_revision.py").exists(), "unexpected baseline fixture")
+          shutil.copyfile(candidate / "test_generator_revision.py", stock / "test_generator_revision.py")
+          runner = """import json, pathlib, sys, unittest
+          class Results(unittest.TextTestResult):
+              def startTest(self, test):
+                  super().startTest(test)
+                  self.names.append(test.id())
+              def __init__(self, *args, **kwargs):
+                  super().__init__(*args, **kwargs)
+                  self.names=[]
+          suite=unittest.defaultTestLoader.loadTestsFromName(sys.argv[1])
+          result=unittest.TextTestRunner(verbosity=2,resultclass=Results).run(suite)
+          data={'names':result.names,'failures':{t.id():text for t,text in result.failures},'errors':{t.id():text for t,text in result.errors},'skips':{t.id():reason for t,reason in result.skipped},'run':result.testsRun}
+          pathlib.Path(sys.argv[2]).write_text(json.dumps(data,indent=2),encoding='utf8')
+          """
+          def run(side, module):
+              session = evidence / (side + "-" + module)
+              code = subprocess.run([sys.executable, "-c", runner, module, str(session.with_suffix(".json"))], cwd=root / side / "tools/engine", stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf8", errors="replace", timeout=900)
+              session.with_suffix(".log").write_text(code.stdout, encoding="utf8")
+              print(code.stdout, flush=True)
+              require(code.returncode == 0, f"runner crash {side}/{module}")
+              return json.loads(session.with_suffix(".json").read_text(encoding="utf8"))
+          baseline = run("stock", "test_stage")
+          after = run("candidate", "test_stage")
+          require(baseline["run"] > 40 and baseline["names"] == after["names"], "old test inventory differs")
+          require(not baseline["failures"] and not baseline["errors"] and not after["failures"] and not after["errors"], "stock suite failed")
+          require(baseline["skips"] == after["skips"], "new skips")
+          expected_fail = {"test_changed_pin_rebuilds_generator_and_api", "test_legacy_unstamped_cache_is_not_trusted", "test_failed_archive_never_returns_stale_api", "test_failed_build_never_stamps_or_returns_stale_api"}
+          before = run("stock", "test_generator_revision")
+          fixed = run("candidate", "test_generator_revision")
+          require(before["run"] == fixed["run"] == 5 and before["names"] == fixed["names"], "target inventory differs")
+          require(not before["skips"] and not fixed["skips"], "native fixtures skipped")
+          require(not before["errors"] and {x.split(".")[-1] for x in before["failures"]} == expected_fail, "baseline did not exhibit intended defects")
+          require(not fixed["errors"] and not fixed["failures"], "candidate fixture failed")
+          print("NATIVE_R8_PASS: baseline 4 expected failures / 1 pass; candidate 5/5; old suite unchanged")
+          PY
+      - name: Provision pinned Linux Swift
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          docker pull --quiet swift:6.4.4-noble@sha256:bebbd782deedca01bba833c13bc9c59fdedfe021d6ef297d257e2ea316998a64
+          docker build --pull=false -t tg-swifttl-r8:swift644 - <<'DOCKER'
+          FROM swift:6.4.4-noble@sha256:bebbd782deedca01bba833c13bc9c59fdedfe021d6ef297d257e2ea316998a64
+          RUN apt-get update && apt-get install -y --no-install-recommends python3 git && rm -rf /var/lib/apt/lists/*
+          DOCKER
+      - name: Linux native verification without network
+        if: runner.os == 'Linux'
+        shell: bash
+        run: docker run --rm --network none --user "$(id -u):$(id -g)" --env HOME=/tmp --env PYTHONDONTWRITEBYTECODE=1 --env GIT_CONFIG_COUNT=1 --env GIT_CONFIG_KEY_0=core.autocrlf --env GIT_CONFIG_VALUE_0=false --volume "$PWD:$PWD" --workdir "$PWD" tg-swifttl-r8:swift644 python3 -B evidence/qualify.py
+      - name: Install Windows Swift 6.4.4
+        if: runner.os == 'Windows'
+        uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
+        with:
+          swift-version: swift-6.4.4-release
+          swift-build: 6.4.4-RELEASE
+      - name: Windows native verification
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: python -B evidence/qualify.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: swifttl-r8-native-${{ matrix.os }}
+          path: evidence/
