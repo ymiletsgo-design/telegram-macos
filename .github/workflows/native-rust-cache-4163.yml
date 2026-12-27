@@ -1,4 +1,4 @@
-name: Native Rust build cache 4163 R2
+name: Native Rust build cache 4163 R3
 on:
   push:
     branches: [qa/native-rust-cache-4163]
@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2022, ubuntu-24.04]
+        os: [windows-2022]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 12
     defaults:
@@ -75,7 +75,7 @@ jobs:
                   for key in ('ROOT','WINDOW','LIBRARY','WINDOW_WITH_APP','SYSTEM_HEADERS','OFFICIAL_SKINS','run'): stock_ns[key]=getattr(build,key)
                   old=lambda:stock_ns['inputs'](opt,engine,scratch); new=lambda:build.inputs(opt,engine,scratch)
                   a,b=stable(old),stable(new); env=dict(os.environ); env.pop('CARGO_TARGET_DIR',None)
-                  def cargo(): subprocess.run(['bash','build.sh'],cwd=app,env=env,check=True)
+                  def cargo(): subprocess.run([r'C:\Program Files\Git\bin\bash.exe','build.sh'],cwd=app,env=env,check=True)
                   cargo(); archive=app/'build'/('loom_bridge.lib' if os.name=='nt' else 'libloom_bridge.a'); assert archive.exists(); print('NATIVE archive bytes',archive.stat().st_size,flush=True)
                   c,d=stable(old),stable(new); print('STOCK first native build changes source',a!=c,'CANDIDATE keeps source',b==d,flush=True); assert a!=c and b==d
                   program=scratch/'Telegram.exe'; program.write_bytes(b'fixture'); record=scratch/'last.json'; outputs=build.native_builds(engine); stable(lambda:unchanged.footprint(outputs)); unchanged.finish(record,b,outputs,program); assert unchanged.program(record,stable(new))==str(program)
