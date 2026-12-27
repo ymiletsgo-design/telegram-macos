@@ -1,0 +1,66 @@
+name: StudioSnapshot Windows materialization diagnosis (fork QA only)
+on:
+  push:
+    branches: [qa/studio-snapshot-diagnose-win-r4]
+    paths: ['.github/workflows/studio-copy-diagnose-r4.yml']
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Git byte settings
+        run: |
+          git config --global core.autocrlf false
+          git config --global url."https://github.com/".insteadOf "git@github.com:"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 6
+          persist-credentials: false
+      - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
+        with:
+          swift-version: swift-6.4.4-release
+          swift-build: 6.4.4-RELEASE
+      - name: Exact toolchains and source
+        run: |
+          set -euxo pipefail
+          swiftc --version | tee swift-version.log
+          grep -E '^Swift version 6[.]4[.]4([[:space:]]|$)' swift-version.log
+          rustup toolchain install 1.96.1 --profile minimal
+          export RUSTUP_TOOLCHAIN=1.96.1
+          echo RUSTUP_TOOLCHAIN=1.96.1 >> "$GITHUB_ENV"
+          rustc --version | tee rust-version.log
+          test "$(git rev-parse HEAD:packages/AssistantStudio/Sources/StudioCore/StudioSnapshot.swift)" = 57afce0db47439f4da9a66533bcde65f48a7302c
+          test "$(git rev-parse HEAD:rust/studio-snapshot/src/lib.rs)" = 4fdf60a1336d8eef35fb04dcb112dc9aba7c2e17
+          git submodule update --init --depth 1 -- packages/Loom
+          test "$(git -C packages/Loom rev-parse HEAD)" = 352b934c7837bc68d828ea7ca05b403dfac044e1
+          git diff --check 9e99a92d1afd811eb14f96bd8ada8f5bd31ba718 HEAD
+      - name: Actual Rust app library
+        run: |
+          set -euxo pipefail
+          cargo fetch --manifest-path rust/Cargo.toml --locked
+          bash rust/app/build.sh
+      - name: Separate exact Swift and Rust metadata from Data allocation and copy
+        run: |
+          set -euxo pipefail
+          export PYTHONUTF8=1
+          python_bin=python3
+          command -v "$python_bin" || python_bin=python
+          "$python_bin" qa-studio-native/diagnose.py --repo . --out native-diagnose | tee diagnosis.log
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: studio-copy-diagnosis-windows
+          path: |
+            swift-version.log
+            rust-version.log
+            diagnosis.log
+            native-diagnose/diagnostic.json
+            native-diagnose/environment.txt
+            native-diagnose/reference.swift
+            native-diagnose/candidate.swift
+          retention-days: 7
