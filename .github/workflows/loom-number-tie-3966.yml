@@ -1,0 +1,84 @@
+name: Loom double formatting Swift oracle 3966
+on:
+  push:
+    branches: [qa/loom-number-tie-3966]
+permissions:
+  contents: read
+jobs:
+  oracle:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: TelegramMessenger/Loom
+          ref: 714c2693ab413f7660223bd6f58d579674f5f002
+          persist-credentials: false
+      - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
+        with:
+          swift-version: swift-6.4.4-release
+          swift-build: 6.4.4-RELEASE
+      - name: Compare exact public formatters against Swift Double.description
+        run: |
+          set -euxo pipefail
+          test "$(git hash-object rust/runtime/src/number.rs)" = 44fb895854f6cc363609c120a512cf1eb5e5bb73
+          test "$(git hash-object rust/compiler/src/number.rs)" = 534ec8965a02ecb7372972ea24652105f9b86440
+          swift --version
+          rustc --version
+          mkdir -p oracle
+          cp rust/runtime/src/number.rs oracle/runtime.rs
+          cp rust/compiler/src/number.rs oracle/compiler.rs
+          cd oracle
+          cat > probe.rs <<'RUST'
+          #![allow(dead_code)]
+          use std::io::{self, BufRead};
+          // Unused parse helper only; the two description functions are exact upstream source.
+          mod builtins { pub mod numeric { pub fn parse_double(text: &str)->Option<f64> {text.parse().ok()} } }
+          mod runtime; mod compiler;
+          fn main(){ for line in io::stdin().lock().lines(){ let bits=u64::from_str_radix(&line.unwrap(),16).unwrap(); let d=f64::from_bits(bits); println!("{:016x}\t{}\t{}",bits,runtime::description(d),compiler::description(d)); } }
+          RUST
+          cat > probe.swift <<'SWIFT'
+          while let line = readLine(), let bits = UInt64(line, radix: 16) {
+              print(line + "\t" + Double(bitPattern: bits).description)
+          }
+          SWIFT
+          python - <<'PY'
+          import random
+          r=random.Random(3966); bits={0,1,2,0x8000000000000000,0x7fefffffffffffff,0x7ff0000000000000,0xfff0000000000000,0x7ff8000000000000}
+          origin=0x4315555555555555
+          bits.update(origin+i for i in range(-4096,4097)); bits.update((origin+i)|(1<<63) for i in range(-4096,4097))
+          for _ in range(50000): bits.add(r.getrandbits(64))
+          for e in range(1040,1081):
+              for _ in range(300): bits.add((e<<52)|r.getrandbits(52)| (r.getrandbits(1)<<63))
+          with open('inputs.txt','w') as f:
+              for b in sorted(bits): f.write(f'{b:016x}\n')
+          PY
+          rustc --edition=2024 -O probe.rs -o rust-probe
+          swiftc -O probe.swift -o swift-probe
+          ./rust-probe < inputs.txt > rust-output.tsv
+          ./swift-probe < inputs.txt > swift-output.tsv
+          python - <<'PY'
+          import pathlib
+          rust=[x.split('\t') for x in pathlib.Path('rust-output.tsv').read_text().splitlines()]
+          swift=[x.split('\t') for x in pathlib.Path('swift-output.tsv').read_text().splitlines()]
+          assert len(rust)==len(swift) and len(rust)>70000
+          mismatches=[]
+          for (a,x,y),(b,z) in zip(rust,swift):
+              assert a==b
+              if x!=z or y!=z: mismatches.append((a,x,y,z))
+          exact=[x for x in mismatches if x[0] in ('4315555555555555','c315555555555555')]
+          print('COMPARED',len(rust),'MISMATCHES',len(mismatches),'REPORTED TIES',exact)
+          assert len(exact)==2 and exact[0][1].endswith('.3') and exact[0][3].endswith('.2')
+          pathlib.Path('mismatches.tsv').write_text('\n'.join('\t'.join(x) for x in mismatches)+'\n')
+          print('First mismatches',mismatches[:20])
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: swift-double-oracle
+          path: |
+            oracle/inputs.txt
+            oracle/rust-output.tsv
+            oracle/swift-output.tsv
+            oracle/mismatches.tsv
+          retention-days: 7
