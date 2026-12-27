@@ -1,0 +1,36 @@
+name: StudioSnapshot Windows Data copy diagnosis (fork QA only)
+on:
+  push:
+    branches: [qa/studio-snapshot-copy-win-r2]
+    paths: ['.github/workflows/studio-copy-win-qa.yml']
+permissions:
+  contents: read
+jobs:
+  copy:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 6439e5c5f75866b8b420b1bd2517f63726fe32bf
+          persist-credentials: false
+      - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
+        with:
+          swift-version: swift-6.4.4-release
+          swift-build: 6.4.4-RELEASE
+      - name: Compare exact old Data constructor, subdata and reserved append in Release
+        shell: bash
+        run: |
+          set -euxo pipefail
+          swiftc --version | tee swift-version.log
+          grep -E '^Swift version 6[.]4[.]4([[:space:]]|$)' swift-version.log
+          swiftc -Osize -whole-module-optimization qa-studio-copy/main.swift -o studio-copy.exe
+          ./studio-copy.exe | tee copy-bench.log
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: studio-windows-copy-diagnostic
+          path: |
+            swift-version.log
+            copy-bench.log
+          retention-days: 7
