@@ -18,7 +18,7 @@ jobs:
         with:
           repository: ymiletsgo-design/telegram-macos
           ref: ${{ github.sha }}
-          fetch-depth: 4
+          fetch-depth: 6
           persist-credentials: false
       - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
         with:
@@ -44,13 +44,17 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -y -q clang-18 lld-18 llvm-18 cmake ninja-build meson nasm gperf make perl pkg-config libasound2-dev libpulse-dev libpipewire-0.3-dev libglib2.0-dev libgbm-dev libdrm-dev libegl-dev libgl-dev zlib1g-dev libx11-dev libxcomposite-dev libxdamage-dev libxext-dev libxfixes-dev libxrandr-dev libxtst-dev libfontconfig-dev libfreetype-dev libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libwebkit2gtk-4.1-dev mesa-vulkan-drivers weston xvfb xdotool wayland-utils ffmpeg pulseaudio pulseaudio-utils dbus-x11 imagemagick iproute2 util-linux x11-utils
       - name: Confirm runner can isolate app network before expensive build
-        run: unshare -rn true
+        run: |
+          PYTHONPATH=qa-update-feed/qa python3 -c 'import os,runpy,subprocess; q=runpy.run_path("qa-update-feed/qa/run-full-app.py"); p=subprocess.check_output(q["isolated"](os.environ)+["/bin/sh","-c",q["QA_CHECK"]],text=True); q["verify_sandbox"](p,os.readlink("/proc/self/ns/net")); print(p)'
       - name: Exact current product source and public engine dependencies
         run: |
           set -euxo pipefail
-          test "$(git rev-parse HEAD~1)" = b909ec838723a32ea9096ab17768603b616edd3e
-          test "$(git rev-parse HEAD~2)" = 32a02442c1a235c7b8d3114bac49664f083503ea
-          test "$(git rev-parse HEAD~3)" = e1f8504f12836bcf34af1a6f8b1afd3240231a1d
+          test "$(git rev-parse HEAD~1)" = 7914a2a0ebb4d32cf7f47a9f947a7cba6b05afb6
+          test "$(git rev-parse HEAD~2)" = c078ff36a67d72b2e09624f6739bbecb51e8487f
+          test "$(git rev-parse HEAD~3)" = b909ec838723a32ea9096ab17768603b616edd3e
+          test "$(git rev-parse HEAD~4)" = 32a02442c1a235c7b8d3114bac49664f083503ea
+          test "$(git rev-parse HEAD~5)" = e1f8504f12836bcf34af1a6f8b1afd3240231a1d
+          echo "29fd62e2a161b8926453f4485b0892ba7ad2a81d0d962241253e32c8c11375ed  qa-update-feed/qa/run-full-app.py" | sha256sum --check
           echo "220632e157d2dfcd1b47b4853b7c594d37a99319b635e53ae4f9725ba3b65d37  qa-update-feed/stage2.patch" | sha256sum --check
           test "$(git rev-parse HEAD:packages/FoundationUtils/Sources/AppUpdates/UpdateFeedReader.swift)" = 18e9399648438c28f2ceb9bb51f209308673bb6a
           test "$(git rev-parse HEAD:packages/FoundationUtils/Sources/AppUpdates/UpdateItem.swift)" = 34e0f17911214eb97e0924e1306f71a058fcae78
@@ -105,7 +109,6 @@ jobs:
           for i in {1..50}; do test -S "$XDG_RUNTIME_DIR/update-test" && break; sleep 0.2; done
           test -S "$XDG_RUNTIME_DIR/update-test"
           pulseaudio --start --exit-idle-time=-1
-          unshare -rn true
           python -B qa-update-feed/qa/run-full-app.py --program packages/TelegramHost/.build/debug/Telegram --work "$RUNNER_TEMP/update-feed-scratch" --evidence update-feed-evidence --base e1f8504f12836bcf34af1a6f8b1afd3240231a1d --source candidate --swift "$(swift --version)" --rust "$(rustc --version)" | tee full-app-qa.log
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
