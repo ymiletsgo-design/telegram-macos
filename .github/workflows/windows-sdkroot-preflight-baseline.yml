@@ -1,0 +1,65 @@
+name: Windows Swift SDKROOT preflight baseline
+on:
+  push:
+    branches: [qa/windows-sdkroot-preflight-3286]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
+        with:
+          swift-version: swift-6.4.4-release
+          swift-build: 6.4.4-RELEASE
+          installer-args: OptionsInstallAssertsToolchain=0 OptionsInstallNoAssertsToolchain=1
+      - name: Native paired SwiftPM manifest probes
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:PYTHONUTF8='1'
+          $root=Join-Path $env:RUNNER_TEMP 'sdkroot-probe'
+          New-Item -ItemType Directory -Force -Path $root | Out-Null
+          @'
+          // swift-tools-version:5.9
+          import PackageDescription
+          let package = Package(name: "Probe", targets: [.target(name: "Probe")])
+          '@ | Set-Content -LiteralPath (Join-Path $root 'Package.swift') -Encoding utf8
+          New-Item -ItemType Directory -Force -Path (Join-Path $root 'Sources/Probe') | Out-Null
+          'public let value = 42' | Set-Content -LiteralPath (Join-Path $root 'Sources/Probe/Probe.swift') -Encoding utf8
+          $saved=$env:SDKROOT
+          $tool=(Get-Command swift).Source
+          Write-Host "SWIFT_PATH=$tool SDKROOT_PRESENT=$([bool]$saved)"
+          swift --version
+          function Probe([string]$name) {
+            $log=Join-Path $root "$name.log"
+            $prev=$ErrorActionPreference
+            $ErrorActionPreference='Continue'
+            & swift package --package-path $root --manifest-cache none dump-package *> $log
+            $code=$LASTEXITCODE
+            $ErrorActionPreference=$prev
+            Write-Host "$name=$code"
+            Get-Content -LiteralPath $log | Select-Object -Last 12 | ForEach-Object { Write-Host $_ }
+            return $code
+          }
+          $first=Probe 'stock-environment'
+          try {
+            Remove-Item Env:SDKROOT -ErrorAction SilentlyContinue
+            $without=Probe 'without-sdkroot'
+            if ($saved) { $env:SDKROOT=$saved }
+            $restored=Probe 'restored'
+          } finally {
+            if ($saved) { $env:SDKROOT=$saved } else { Remove-Item Env:SDKROOT -ErrorAction SilentlyContinue }
+          }
+          Write-Host "STOCK_ORIGINAL=$first STOCK_WITHOUT=$without STOCK_RESTORED=$restored"
+          if ($first -ne 0) { throw 'baseline environment not usable; do not infer missing SDKROOT' }
+          if ($without -eq 0) { Write-Host 'No missing-SDKROOT failure reproduced on this native runner' }
+          elseif ($restored -eq 0) { Write-Host 'Missing-SDKROOT failure reproduced and repaired by restoring SDKROOT' }
+          else { throw 'restoration did not recover manifest build' }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: sdkroot-probe
+          path: ${{ runner.temp }}/sdkroot-probe/*.log
+          retention-days: 7
