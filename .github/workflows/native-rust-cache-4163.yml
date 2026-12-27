@@ -1,0 +1,83 @@
+name: Native Rust build cache 4163
+on:
+  push:
+    branches: [qa/native-rust-cache-4163]
+permissions:
+  contents: read
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: d2f38de0a615f032003b24dc6ea77d930b8745ff
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Gate exact inputs
+        run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD^)" = bb717bd0637d7105074f1f2373c41fdcd0116564
+          test "$(git rev-parse HEAD^:packages/TelegramHost/build.py)" = 202e1248089d381d536de60634cbee74afff38bb
+          test "$(git hash-object packages/TelegramHost/build.py)" = c0a4b891ff59d93d860f9fa52dadc72fddab7242
+          test "$(git hash-object packages/TelegramHost/unchanged.py)" = 95e7d5cb02c7eeb874abd9643ca822e91aa02db3
+          test "$(git hash-object packages/TelegramHost/test_native_outputs.py)" = f243e14fe7df2682ed59c198ae0fb84a7e71a880
+          test "$(git hash-object rust/app/build.sh)" = 96c3d2add7df3e2c365b2867a828784d2049ad5c
+          git diff --name-only HEAD^ HEAD
+          python --version
+          rustc --version
+      - name: Paired native filesystem regressions and actual Rust build
+        run: |
+          set -euo pipefail
+          git show HEAD^:packages/TelegramHost/build.py > stock-build.py
+          python - <<'PY'
+          import os, pathlib, shutil, subprocess, sys, tempfile, time
+          from types import SimpleNamespace
+          from unittest.mock import patch
+          top=pathlib.Path.cwd(); host=top/'packages/TelegramHost'; sys.path.insert(0,str(host))
+          import build, unchanged
+          candidate=(host/'build.py').read_bytes(); stock=(top/'stock-build.py').read_bytes()
+          def tests():
+              return subprocess.run([sys.executable,'-B','-m','unittest','-v','test_native_outputs'],cwd=host,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True)
+          try:
+              (host/'build.py').write_bytes(stock); r=tests(); print('STOCK UNIT',r.returncode,r.stdout,flush=True)
+              assert r.returncode and 'FAILED (failures=2)' in r.stdout
+          finally:
+              (host/'build.py').write_bytes(candidate)
+          r=tests(); print('CANDIDATE UNIT',r.returncode,r.stdout,flush=True); assert r.returncode==0
+          stock_ns=dict(vars(build)); s=stock.decode(); exec(compile(s[s.index('def native_builds('):s.index('\ndef main():')],'<stock exact two functions>','exec'),stock_ns)
+          with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp:
+              base=pathlib.Path(temp).resolve(); root=base/'checkout'; app=root/'rust/app'; engine=base/'engine'; scratch=base/'scratch'; window=root/'packages/Loom/Devkit/gpui'; skins=root/'skins/OfficialSkins'
+              for d in (app/'src',engine,scratch,window,skins): d.mkdir(parents=True,exist_ok=True)
+              shutil.copyfile(top/'rust/app/build.sh',app/'build.sh')
+              (app/'Cargo.toml').write_text('[package]\nname="telegram-rust"\nversion="0.1.0"\nedition="2024"\n[lib]\npath="src/lib.rs"\n',encoding='utf-8')
+              (app/'src/lib.rs').write_text('pub fn answer() -> u32 { 42 }\n',encoding='utf-8')
+              subprocess.run(['cargo','generate-lockfile','--offline'],cwd=app,check=True)
+              opt=SimpleNamespace(services=None,configuration='release',sample_account=False)
+              def stable(call):
+                  old=call()
+                  for _ in range(10):
+                      time.sleep(0.02); new=call()
+                      if old==new:return new
+                      old=new
+                  raise RuntimeError('unstable fixture')
+              with patch.multiple(build,ROOT=root,WINDOW=window,LIBRARY=window/'target/release',WINDOW_WITH_APP=root/'rust/window/Cargo.toml',SYSTEM_HEADERS=base/'none',OFFICIAL_SKINS=skins,run=lambda *a,**k:'fixture compiler version'):
+                  for key in ('ROOT','WINDOW','LIBRARY','WINDOW_WITH_APP','SYSTEM_HEADERS','OFFICIAL_SKINS','run'): stock_ns[key]=getattr(build,key)
+                  old=lambda:stock_ns['inputs'](opt,engine,scratch); new=lambda:build.inputs(opt,engine,scratch)
+                  a,b=stable(old),stable(new); env=dict(os.environ); env.pop('CARGO_TARGET_DIR',None)
+                  def cargo(): subprocess.run(['bash','build.sh'],cwd=app,env=env,check=True)
+                  cargo(); archive=app/'build'/('loom_bridge.lib' if os.name=='nt' else 'libloom_bridge.a'); assert archive.exists(); print('NATIVE archive bytes',archive.stat().st_size,flush=True)
+                  c,d=stable(old),stable(new); print('STOCK first native build changes source',a!=c,'CANDIDATE keeps source',b==d,flush=True); assert a!=c and b==d
+                  program=scratch/'Telegram.exe'; program.write_bytes(b'fixture'); record=scratch/'last.json'; outputs=build.native_builds(engine); stable(lambda:unchanged.footprint(outputs)); unchanged.finish(record,b,outputs,program); assert unchanged.program(record,stable(new))==str(program)
+                  print('CANDIDATE cache record reused; actual output registered',archive.parent in outputs,flush=True); assert archive.parent in outputs
+                  archive.write_bytes(archive.read_bytes()+b'X'); assert stable(new)==b; assert unchanged.program(record,b) is None; print('CANDIDATE archive corruption invalidates output only',flush=True)
+                  cargo(); assert stable(new)==b; stable(lambda:unchanged.footprint(outputs)); unchanged.finish(record,b,outputs,program); assert unchanged.program(record,b)==str(program); print('CANDIDATE real rebuild restores valid output',flush=True)
+          PY
