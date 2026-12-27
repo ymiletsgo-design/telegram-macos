@@ -1007,6 +1007,7 @@ dependencies = [
  "telegram-text-paste",
  "telegram-text-runs",
  "telegram-theme-filter",
+ "telegram-update-feed",
  "telegram-video-thumbnail",
  "telegram-video-trim",
  "telegram-webp-writer",
@@ -1161,6 +1162,13 @@ name = "telegram-tiff-pictures"
 version = "0.1.0"
 dependencies = [
  "telegram-picture-compression",
+]
+
+[[package]]
+name = "telegram-update-feed"
+version = "0.1.0"
+dependencies = [
+ "telegram-characters",
 ]
 
 [[package]]

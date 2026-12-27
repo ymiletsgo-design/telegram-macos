@@ -8,6 +8,7 @@ mod neural;
 mod picture;
 mod qr;
 mod encodings;
+mod update_feed;
 mod plain_pictures;
 mod code_highlight;
 mod sound;
