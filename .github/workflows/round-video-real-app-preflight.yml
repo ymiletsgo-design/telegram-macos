@@ -1,0 +1,75 @@
+name: Round-video real app environment preflight
+on:
+  push:
+    branches: [qa/round-video-real-app-preflight]
+permissions:
+  contents: read
+jobs:
+  preflight:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - name: Install virtual desktop and test media tools on disposable runner
+        run: |
+          set -euxo pipefail
+          uname -a
+          sudo apt-get update -q
+          sudo apt-get install -y -q weston xvfb xdotool wayland-utils ffmpeg v4l-utils pulseaudio pulseaudio-utils
+      - name: Verify native Wayland compositor and X11 input bridge
+        run: |
+          set -euxo pipefail
+          export DISPLAY=:77
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP/round-wayland"
+          mkdir -m 700 "$XDG_RUNTIME_DIR"
+          Xvfb :77 -screen 0 1280x800x24 > "$RUNNER_TEMP/xvfb.log" 2>&1 &
+          xv=$!
+          trap 'kill "$xv" 2>/dev/null || true' EXIT
+          for i in {1..30}; do xdpyinfo >/dev/null 2>&1 && break; sleep 0.2; done
+          weston --backend=x11-backend.so --socket=round-test --width=1280 --height=800 --use-pixman --idle-time=0 > "$RUNNER_TEMP/weston.log" 2>&1 &
+          wp=$!
+          trap 'kill "$wp" "$xv" 2>/dev/null || true' EXIT
+          for i in {1..50}; do test -S "$XDG_RUNTIME_DIR/round-test" && break; sleep 0.2; done
+          test -S "$XDG_RUNTIME_DIR/round-test" || { cat "$RUNNER_TEMP/weston.log"; exit 1; }
+          WAYLAND_DISPLAY=round-test wayland-info > "$RUNNER_TEMP/wayland-info.txt"
+          grep -E 'wl_compositor|wl_seat|xdg_wm_base' "$RUNNER_TEMP/wayland-info.txt"
+          xdotool mousemove 640 400 getmouselocation
+      - name: Verify synthetic V4L2 source (no physical camera)
+        if: always()
+        run: |
+          set -euxo pipefail
+          if ! sudo modprobe v4l2loopback devices=1 video_nr=42 card_label=RoundTestVirtual exclusive_caps=1; then
+            sudo apt-get install -y -q "linux-headers-$(uname -r)" v4l2loopback-dkms
+            sudo modprobe v4l2loopback devices=1 video_nr=42 card_label=RoundTestVirtual exclusive_caps=1
+          fi
+          sudo chmod a+rw /dev/video42
+          test -c /dev/video42
+          cat /sys/class/video4linux/video42/name /sys/class/video4linux/video42/index
+          ffmpeg -hide_banner -loglevel warning -re -f lavfi -i testsrc2=size=320x240:rate=30 -pix_fmt yuv420p -f v4l2 /dev/video42 > "$RUNNER_TEMP/virtual-camera.log" 2>&1 &
+          writer=$!
+          trap 'kill "$writer" 2>/dev/null || true' EXIT
+          for i in {1..30}; do v4l2-ctl -d /dev/video42 --get-fmt-video >/dev/null 2>&1 && break; sleep 0.2; done
+          v4l2-ctl -d /dev/video42 --all
+          timeout 15 ffmpeg -hide_banner -loglevel info -f v4l2 -i /dev/video42 -frames:v 8 -f framemd5 "$RUNNER_TEMP/virtual-frames.txt"
+          test "$(grep -c '^[0-9]' "$RUNNER_TEMP/virtual-frames.txt")" -eq 8
+      - name: Verify synthetic audio source alone (no physical microphone)
+        if: always()
+        run: |
+          set -euxo pipefail
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP/round-pulse"
+          mkdir -m 700 "$XDG_RUNTIME_DIR"
+          pulseaudio --start --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=round-test
+          pactl list short sources
+          pactl list short sources | grep round-test.monitor
+          pulseaudio -k
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: isolated-wayland-preflight
+          path: |
+            ${{ runner.temp }}/xvfb.log
+            ${{ runner.temp }}/weston.log
+            ${{ runner.temp }}/wayland-info.txt
+            ${{ runner.temp }}/virtual-camera.log
+            ${{ runner.temp }}/virtual-frames.txt
+          retention-days: 7
