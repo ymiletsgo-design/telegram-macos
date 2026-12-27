@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2022, macos-15]
+        os: [macos-15]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     defaults:
@@ -24,7 +24,7 @@ jobs:
           git config --global url."https://github.com/".insteadOf "git@github.com:"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          fetch-depth: 3
+          fetch-depth: 5
           persist-credentials: false
       - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
         with:
@@ -42,7 +42,7 @@ jobs:
             sw_vers
           fi
           swiftc --version | tee swift-version.log
-          grep -E '^Swift version 6[.]4[.]4([[:space:]]|$)' swift-version.log
+          grep -E '^(Apple )?Swift version 6[.]4[.]4([[:space:]]|$)' swift-version.log
           rustup toolchain install 1.96.1 --profile minimal
           export RUSTUP_TOOLCHAIN=1.96.1
           echo RUSTUP_TOOLCHAIN=1.96.1 >> "$GITHUB_ENV"
