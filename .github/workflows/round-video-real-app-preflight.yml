@@ -1,75 +1,105 @@
-name: Round-video real app environment preflight
+name: Native isolated Telegram full-app baseline
 on:
   push:
     branches: [qa/round-video-real-app-preflight]
 permissions:
   contents: read
 jobs:
-  preflight:
+  baseline:
     runs-on: ubuntu-24.04
-    timeout-minutes: 18
+    timeout-minutes: 210
     steps:
-      - name: Install virtual desktop and test media tools on disposable runner
+      - run: |
+          git config --global core.autocrlf false
+          git config --global core.symlinks true
+          git config --global url."https://github.com/".insteadOf "git@github.com:"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: TelegramMessenger/telegram-macos
+          ref: 1ee88d1038249e8e1a8d07c7df070874350f1fdf
+          persist-credentials: false
+      - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
+        with:
+          swift-version: swift-6.4.4-release
+          swift-build: 6.4.4-RELEASE
+      - name: Build and virtual-display prerequisites
         run: |
           set -euxo pipefail
-          uname -a
+          df -h .
           sudo apt-get update -q
-          sudo apt-get install -y -q weston xvfb xdotool wayland-utils ffmpeg v4l-utils pulseaudio pulseaudio-utils
-      - name: Verify native Wayland compositor and X11 input bridge
+          sudo apt-get install -y -q clang-18 lld-18 llvm-18 cmake ninja-build meson nasm gperf make perl pkg-config libasound2-dev libpulse-dev libpipewire-0.3-dev libglib2.0-dev libgbm-dev libdrm-dev libegl-dev libgl-dev zlib1g-dev libx11-dev libxcomposite-dev libxdamage-dev libxext-dev libxfixes-dev libxrandr-dev libxtst-dev libfontconfig-dev libfreetype-dev libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libwebkit2gtk-4.1-dev mesa-vulkan-drivers weston xvfb xdotool wayland-utils ffmpeg v4l-utils pulseaudio pulseaudio-utils dbus-x11 imagemagick
+      - name: Exact upstream source and public engine dependencies
+        run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD)" = 1ee88d1038249e8e1a8d07c7df070874350f1fdf
+          git submodule update --init --depth 1 -- packages/Loom third-party/widget-sandbox third-party/twidget submodules/libprisma submodules/tlottie submodules/tinyasr submodules/tg_owt submodules/tgcalls
+          test "$(git -C packages/Loom rev-parse HEAD)" = 352b934c7837bc68d828ea7ca05b403dfac044e1
+          git clone -q --filter=blob:none --single-branch --branch loom-macos-pin https://github.com/TelegramMessenger/Telegram-iOS.git submodules/telegram-ios
+          git -C submodules/telegram-ios checkout --detach d97259c9d03100d284a1a1fe1da3428795872cfc
+          git -C submodules/telegram-ios submodule update --init --depth 1 -- third-party/mtproto-engine third-party/td/td submodules/ffmpeg third-party/opus
+          swift --version
+      - name: Stage engine and build full real app
+        run: |
+          set -euxo pipefail
+          python -B tools/engine/stage.py "$RUNNER_TEMP/engine"
+          python -B packages/TelegramHost/build.py --engine "$RUNNER_TEMP/engine" --jobs 3 > full-app-build.log 2>&1 || { tail -160 full-app-build.log; df -h .; exit 1; }
+          test -x packages/TelegramHost/.build/debug/Telegram
+          ls -lh packages/TelegramHost/.build/debug/Telegram
+          df -h .
+      - name: Launch actual app on nested Wayland with sample account and synthetic media only
         run: |
           set -euxo pipefail
           export DISPLAY=:77
           export XDG_RUNTIME_DIR="$RUNNER_TEMP/round-wayland"
+          export WAYLAND_DISPLAY=round-test
+          export XDG_SESSION_TYPE=wayland
+          export TG_OFFLINE_SEED_MESSAGES=1
+          export LIBGL_ALWAYS_SOFTWARE=1
           mkdir -m 700 "$XDG_RUNTIME_DIR"
-          Xvfb :77 -screen 0 1280x800x24 > "$RUNNER_TEMP/xvfb.log" 2>&1 &
+          mkdir -p "$RUNNER_TEMP/sample-fixtures" "$RUNNER_TEMP/sample-root"
+          Xvfb :77 -screen 0 1280x800x24 > xvfb.log 2>&1 &
           xv=$!
           trap 'kill "$xv" 2>/dev/null || true' EXIT
           for i in {1..30}; do xdpyinfo >/dev/null 2>&1 && break; sleep 0.2; done
-          weston --backend=x11-backend.so --socket=round-test --width=1280 --height=800 --use-pixman --idle-time=0 > "$RUNNER_TEMP/weston.log" 2>&1 &
+          weston --backend=x11-backend.so --socket=round-test --width=1280 --height=800 --use-pixman --idle-time=0 > weston.log 2>&1 &
           wp=$!
           trap 'kill "$wp" "$xv" 2>/dev/null || true' EXIT
           for i in {1..50}; do test -S "$XDG_RUNTIME_DIR/round-test" && break; sleep 0.2; done
-          test -S "$XDG_RUNTIME_DIR/round-test" || { cat "$RUNNER_TEMP/weston.log"; exit 1; }
-          WAYLAND_DISPLAY=round-test wayland-info > "$RUNNER_TEMP/wayland-info.txt"
-          grep -E 'wl_compositor|wl_seat|xdg_wm_base' "$RUNNER_TEMP/wayland-info.txt"
-          xdotool mousemove 640 400 getmouselocation
-      - name: Verify synthetic V4L2 source (no physical camera)
-        if: always()
-        run: |
-          set -euxo pipefail
+          test -S "$XDG_RUNTIME_DIR/round-test"
           if ! sudo modprobe v4l2loopback devices=1 video_nr=42 card_label=RoundTestVirtual exclusive_caps=1; then
             sudo apt-get install -y -q "linux-headers-$(uname -r)" v4l2loopback-dkms
             sudo modprobe v4l2loopback devices=1 video_nr=42 card_label=RoundTestVirtual exclusive_caps=1
           fi
-          sudo chmod a+rw /dev/video42
-          test -c /dev/video42
-          cat /sys/class/video4linux/video42/name /sys/class/video4linux/video42/index
-          ffmpeg -hide_banner -loglevel warning -re -f lavfi -i testsrc2=size=320x240:rate=30 -pix_fmt yuv420p -f v4l2 /dev/video42 > "$RUNNER_TEMP/virtual-camera.log" 2>&1 &
-          writer=$!
-          trap 'kill "$writer" 2>/dev/null || true' EXIT
-          for i in {1..30}; do v4l2-ctl -d /dev/video42 --get-fmt-video >/dev/null 2>&1 && break; sleep 0.2; done
-          v4l2-ctl -d /dev/video42 --all
-          timeout 15 ffmpeg -hide_banner -loglevel info -f v4l2 -i /dev/video42 -frames:v 8 -f framemd5 "$RUNNER_TEMP/virtual-frames.txt"
-          test "$(grep -c '^[0-9]' "$RUNNER_TEMP/virtual-frames.txt")" -eq 8
-      - name: Verify synthetic audio source alone (no physical microphone)
-        if: always()
-        run: |
-          set -euxo pipefail
-          export XDG_RUNTIME_DIR="$RUNNER_TEMP/round-pulse"
-          mkdir -m 700 "$XDG_RUNTIME_DIR"
+          ffmpeg -hide_banner -loglevel warning -re -f lavfi -i testsrc2=size=320x240:rate=30 -pix_fmt yuv420p -f v4l2 /dev/video42 > virtual-camera.log 2>&1 &
+          camera=$!
           pulseaudio --start --exit-idle-time=-1
-          pactl load-module module-null-sink sink_name=round-test
-          pactl list short sources
-          pactl list short sources | grep round-test.monitor
-          pulseaudio -k
+          pactl load-module module-null-sink sink_name=roundtest >/dev/null
+          pactl set-default-source roundtest.monitor
+          env -u DISPLAY packages/TelegramHost/.build/debug/Telegram --sample "$RUNNER_TEMP/sample-fixtures" --root "$RUNNER_TEMP/sample-root" --size 1200x760 --night > full-app-runtime.log 2>&1 &
+          app=$!
+          trap 'kill "$app" "$camera" "$wp" "$xv" 2>/dev/null || true' EXIT
+          initialized=false
+          for i in {1..90}; do
+            kill -0 "$app" 2>/dev/null || { tail -100 full-app-runtime.log; exit 1; }
+            if grep -F 'OfflineAccountSeed: switched to the offline account' full-app-runtime.log; then initialized=true; break; fi
+            sleep 2
+          done
+          test "$initialized" = true || { tail -100 full-app-runtime.log; exit 1; }
+          sleep 5
+          kill -0 "$app"
+          import -window root -format png baseline-wayland.png
+          test -s baseline-wayland.png
+          ps -p "$app" -o pid,etimes,%cpu,rss,cmd
+          kill -TERM "$app"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: isolated-wayland-preflight
+          name: isolated-full-app-baseline
           path: |
-            ${{ runner.temp }}/xvfb.log
-            ${{ runner.temp }}/weston.log
-            ${{ runner.temp }}/wayland-info.txt
-            ${{ runner.temp }}/virtual-camera.log
-            ${{ runner.temp }}/virtual-frames.txt
+            full-app-build.log
+            full-app-runtime.log
+            xvfb.log
+            weston.log
+            virtual-camera.log
+            baseline-wayland.png
           retention-days: 7
