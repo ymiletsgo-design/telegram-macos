@@ -1,0 +1,121 @@
+name: Native modal readiness qualification
+on:
+  push:
+    branches: [qa/inputdata-readiness-3286-r1]
+permissions:
+  contents: read
+jobs:
+  readiness:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            args: ""
+          - os: windows-2022
+            args: "OptionsInstallAssertsToolchain=0 OptionsInstallNoAssertsToolchain=1"
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - run: |
+          git config --global core.autocrlf false
+          git config --global core.longpaths true
+          git config --global core.symlinks true
+          git config --global url."https://github.com/".insteadOf "git@github.com:"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 40d101be73373e3d234931d4ed0379dbea29a104
+          persist-credentials: false
+      - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
+        with:
+          swift-version: swift-6.4.4-release
+          swift-build: 6.4.4-RELEASE
+          installer-args: ${{ matrix.args }}
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -y -q libasound2-dev nasm
+      - name: Exact public source dependencies
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "40d101be73373e3d234931d4ed0379dbea29a104"
+          git submodule update --init --depth 1 -- packages/Loom
+          test "$(git -C packages/Loom rev-parse HEAD)" = "8b1e4142494e75168c4ed4ce01cc195707738e2b"
+          git clone -q --filter=blob:none --single-branch --branch loom-macos-pin https://github.com/TelegramMessenger/Telegram-iOS.git submodules/telegram-ios
+          git -C submodules/telegram-ios checkout --detach "d97259c9d03100d284a1a1fe1da3428795872cfc"
+          test "$(git -C submodules/telegram-ios rev-parse HEAD)" = "d97259c9d03100d284a1a1fe1da3428795872cfc"
+          git -C submodules/telegram-ios submodule update --init --depth 1 -- third-party/mtproto-engine
+          git submodule update --init --depth 1 -- third-party/widget-sandbox third-party/twidget submodules/libprisma submodules/tlottie
+          swift --version
+      - name: Stage native engine
+        run: |
+          set -euo pipefail
+          engine="$(python -c 'import os,pathlib;print(pathlib.Path(os.environ["RUNNER_TEMP"]).resolve().as_posix())')/e"
+          python -B tools/engine/stage.py "$engine"
+          echo "TELEGRAM_ENGINE=$engine" >> "$GITHUB_ENV"
+          cd "$engine"
+          cargo build --release --manifest-path native/Cargo.toml
+      - name: Native readiness before and after, all package tests
+        run: |
+          set -euo pipefail
+          F=()
+          if [ "$RUNNER_OS" = Windows ]; then F+=(-Xcxx -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH); fi
+          P=packages/InputDataUI
+          S=.build/readiness
+          p=$P/Tests/InputDataUITests/LoomScreenReadinessTests.swift
+          test "$(git hash-object "$p")" = "511746c6cb8a900354361dd41490d28260189c80"
+          swift build --build-tests --package-path "$P" --scratch-path "$S" "${F[@]}" > stock-build.log 2>&1 || { tail -120 stock-build.log; exit 1; }
+          set +e
+          timeout 300 swift test --skip-build --package-path "$P" --scratch-path "$S" "${F[@]}" --filter LoomScreenReadinessTests > stock-readiness.log 2>&1
+          status=$?
+          set -e
+          echo "NATIVE_STOCK_EXIT=$status"
+          cat stock-readiness.log
+          python - "$status" <<'PY'
+          import pathlib, re, sys
+          s = pathlib.Path("stock-readiness.log").read_text(encoding="utf-8", errors="replace")
+          assert re.search(r"Executed 2 tests?, with [0-9]+ failures?", s), s[-1000:]
+          if sys.argv[1] != "0":
+              assert sys.argv[1] == "1"
+              failures = [line for line in s.splitlines() if "error:" in line and "XCTAssert" in line]
+              assert failures and all("LoomScreenReadinessTests.swift:25" in line for line in failures), failures
+          p = pathlib.Path("packages/InputDataUI/Tests/InputDataUITests/LoomScreenReadinessTests.swift")
+          import base64
+          p.write_bytes(base64.b64decode("aW1wb3J0IElucHV0RGF0YVVJCmltcG9ydCBMb29tQ29yZQppbXBvcnQgTG9vbVVJCmltcG9ydCBTd2lmdFNpZ25hbEtpdAppbXBvcnQgWENUZXN0CgpmaW5hbCBjbGFzcyBMb29tU2NyZWVuUmVhZGluZXNzVGVzdHM6IFhDVGVzdENhc2UgewogICAgcHJpdmF0ZSBmdW5jIG1ha2VTY3JlZW4oKSB0aHJvd3MgLT4gTG9vbVNjcmVlbkNvbnRyb2xsZXIgewogICAgICAgIFVJVGVzdEJvb3RzdHJhcC5pbnN0YWxsKCkKICAgICAgICBsZXQgZG9jdW1lbnQgPSBEb2N1bWVudCgKICAgICAgICAgICAgc3RhdGU6IFtTdGF0ZVNsb3QobmFtZTogInByZWZzIiwgaW5pdGlhbDogLmJvb2woZmFsc2UpKV0sCiAgICAgICAgICAgIG5vZGVzOiBbTm9kZShraW5kOiAudGV4dCwgcHJvcHM6IFtQcm9wKC50ZXh0LCAuY29uc3RhbnQoLnN0cmluZygiTm90aWZpY2F0aW9ucyIpKSldKV0sCiAgICAgICAgICAgIG1ldGE6IFsicmVhZHkiOiAuc3RyaW5nKCJwcmVmcyIpLCAicmVhZHlXaXRob3V0VGltZW91dCI6IC5ib29sKHRydWUpXQogICAgICAgICkKICAgICAgICByZXR1cm4gdHJ5IExvb21TY3JlZW5Db250cm9sbGVyKC5iaW5hcnkoZG9jdW1lbnQuZW5jb2RlZCgpKSwgZW52aXJvbm1lbnQ6IExvb21VSUVudmlyb25tZW50IHsgTG9vbVVJQ29udGV4dCh0aGVtZTogLmxpZ2h0LCBsb2NhbGl6ZTogeyAkMCB9KSB9KQogICAgfQoKICAgIGZ1bmMgdGVzdE1vZGFsUHJlc2VudHNJblRoZVR1cm5BZnRlclJlYWRpbmVzc1VubGVzc0Nsb3NlZCgpIHRocm93cyB7CiAgICAgICAgVUlUZXN0Qm9vdHN0cmFwLmluc3RhbGwoKQogICAgICAgIGxldCBwcmV2aW91cyA9IFBsYXRmb3JtLmN1cnJlbnQKICAgICAgICBpZiBQbGF0Zm9ybS5pc0hlYWRsZXNzIHsgUGxhdGZvcm0uaW5zdGFsbChQbGF0Zm9ybS5oZWFkbGVzcyhpbnB1dDogRGVza3RvcElucHV0KGhvc3Q6IEhlYWRsZXNzSW5wdXRIb3N0KCkpKSkgfQogICAgICAgIGRlZmVyIHsgUGxhdGZvcm0uaW5zdGFsbChwcmV2aW91cykgfQogICAgICAgIGxldCB3aW5kb3cgPSBVSVRlc3RCb290c3RyYXAud2luZG93KDgwMCwgNjAwKQogICAgICAgIGZ1bmMgdGFrZXMoXyBwb2ludDogQ0dQb2ludCkgLT4gQm9vbCB7IFVJVGVzdEJvb3RzdHJhcC5ldmVudCgubW91c2VEb3duLCBpbjogd2luZG93LCBhdDogcG9pbnQpLmxvb21FdmVudC5tYXAgeyB3aW5kb3cucm91dGVyLnBvaW50ZXIoJDAsIGJsb2Nrc1N3aXBlOiB7IGZhbHNlIH0pIH0gPT0gdHJ1ZSB9CiAgICAgICAgZGVmZXIgeyB3aW5kb3cuY2xvc2UoKSB9CiAgICAgICAgZm9yIGNsb3NlcyBpbiBbZmFsc2UsIHRydWVdIHsKICAgICAgICAgICAgbGV0IHNjcmVlbiA9IHRyeSBtYWtlU2NyZWVuKCksIG1vZGFsID0gTG9vbVNjcmVlbk1vZGFsKHNjcmVlbiksIHBsYWNlID0gd2luZG93LnBvaW50ZXJMb2NhdGlvbgogICAgICAgICAgICBMb29tU2NyZWVucy5wcmVzZW50KG1vZGFsLCBmb3I6IHdpbmRvdywgc3R5bGU6IC5zaGVldC5hbmltYXRlZChmYWxzZSkpCiAgICAgICAgICAgIFhDVEFzc2VydFRydWUodGFrZXMocGxhY2UpICYmICF0YWtlcyhDR1BvaW50KHg6IHBsYWNlLnggKyAzMCwgeTogcGxhY2UueSkpKQogICAgICAgICAgICBzY3JlZW4uc2V0KCJwcmVmcyIsIC5ib29sKHRydWUpKQogICAgICAgICAgICBzY3JlZW4ubG9vbVZpZXc/LnVwZGF0ZU5vdygpCiAgICAgICAgICAgIFhDVEFzc2VydE5pbChzY3JlZW4udmlldy53aW5kb3cpCiAgICAgICAgICAgIGlmIGNsb3NlcyB7IG1vZGFsLm1vZGFsPy5kaXNtaXNzKC5ub25lRGVsYXllZChkdXJhdGlvbjogMCkpIH0KICAgICAgICAgICAgUnVuTG9vcC5tYWluLnJ1bih1bnRpbDogRGF0ZSgpLmFkZGluZ1RpbWVJbnRlcnZhbCgwLjEpKQogICAgICAgICAgICBYQ1RBc3NlcnRUcnVlKChzY3JlZW4udmlldy53aW5kb3cgPT0gbmlsKSA9PSBjbG9zZXMgJiYgIXRha2VzKHBsYWNlKSkKICAgICAgICAgICAgbW9kYWwubW9kYWw/LmRpc21pc3MoLm5vbmVEZWxheWVkKGR1cmF0aW9uOiAwKSkKICAgICAgICB9CiAgICAgICAgbGV0IHdhaXRpbmcgPSBMb29tU2NyZWVuTW9kYWwodHJ5IG1ha2VTY3JlZW4oKSksIHBsYWNlID0gd2luZG93LnBvaW50ZXJMb2NhdGlvbgogICAgICAgIExvb21TY3JlZW5zLnByZXNlbnQod2FpdGluZywgZm9yOiB3aW5kb3csIHN0eWxlOiAuc2hlZXQuYW5pbWF0ZWQoZmFsc2UpKQogICAgICAgIFJ1bkxvb3AubWFpbi5ydW4odW50aWw6IERhdGUoKS5hZGRpbmdUaW1lSW50ZXJ2YWwoMi4yKSkKICAgICAgICBYQ1RBc3NlcnRUcnVlKHdhaXRpbmcudmlldy53aW5kb3cgPT0gbmlsICYmICF0YWtlcyhwbGFjZSkpCiAgICAgICAgd2FpdGluZy5tb2RhbD8uZGlzbWlzcygubm9uZURlbGF5ZWQoZHVyYXRpb246IDApKQogICAgfQoKICAgIGZ1bmMgdGVzdFNjcmVlbkNhbldhaXRGb3JEYXRhQmV5b25kVGhlRGVmYXVsdFRpbWVvdXQoKSB0aHJvd3MgewogICAgICAgIGxldCBzY3JlZW4gPSB0cnkgbWFrZVNjcmVlbigpCiAgICAgICAgdmFyIHJlYWR5ID0gZmFsc2UKICAgICAgICBsZXQgZGlzcG9zYWJsZSA9IHNjcmVlbi5yZWFkeS5nZXQoKS5zdGFydChuZXh0OiB7IHJlYWR5ID0gJDAgfSkKICAgICAgICBkZWZlciB7IGRpc3Bvc2FibGUuZGlzcG9zZSgpIH0KICAgICAgICBzY3JlZW4ubG9hZFZpZXdJZk5lZWRlZChOU1JlY3QoeDogMCwgeTogMCwgd2lkdGg6IDMwMCwgaGVpZ2h0OiA0MDApKQogICAgICAgIFhDVEFzc2VydEZhbHNlKHJlYWR5KQogICAgICAgIFJ1bkxvb3AubWFpbi5ydW4odW50aWw6IERhdGUoKS5hZGRpbmdUaW1lSW50ZXJ2YWwoMS4xKSkKICAgICAgICBYQ1RBc3NlcnRGYWxzZShyZWFkeSkKICAgICAgICBzY3JlZW4uc2V0KCJwcmVmcyIsIC5ib29sKHRydWUpKQogICAgICAgIHNjcmVlbi5sb29tVmlldz8udXBkYXRlTm93KCkKICAgICAgICBYQ1RBc3NlcnRUcnVlKHJlYWR5KQogICAgfQp9Cg=="))
+          PY
+          git diff --check
+          git diff -- "$p"
+          swift build --build-tests --package-path "$P" --scratch-path "$S" "${F[@]}" > candidate-build.log 2>&1 || { tail -120 candidate-build.log; exit 1; }
+          timeout 300 swift test --skip-build --package-path "$P" --scratch-path "$S" "${F[@]}" --filter LoomScreenReadinessTests > candidate-readiness.log 2>&1 || { cat candidate-readiness.log; exit 1; }
+          cat candidate-readiness.log
+          grep -E 'Executed 2 tests?, with 0 failures?' candidate-readiness.log
+          swift test list --skip-build --package-path "$P" --scratch-path "$S" "${F[@]}" > test-list.log 2>&1
+          python - <<'PY'
+          import pathlib, re
+          text = pathlib.Path("test-list.log").read_text(encoding="utf-8",errors="replace")
+          classes = sorted(set(re.findall(r"^([A-Za-z0-9_]+\.[A-Za-z0-9_]+)/",text,re.M)))
+          assert any("LoomScreenReadinessTests" in c for c in classes) and len(classes)>=15, (classes,text[-3000:])
+          pathlib.Path("classes.txt").write_text("\n".join(classes)+"\n",newline="\n")
+          PY
+          mkdir -p suite-logs
+          bad=0
+          while IFS= read -r c; do
+            log="suite-logs/$c.log"
+            if timeout 300 swift test --skip-build --package-path "$P" --scratch-path "$S" "${F[@]}" --filter "$c/" > "$log" 2>&1; then
+              grep -E 'Executed [1-9][0-9]* tests?, with 0 failures?' "$log" || { echo "No XCTest receipt: $c"; bad=1; }
+            else
+              echo "FAIL $c"; tail -80 "$log"; bad=1
+            fi
+          done < classes.txt
+          test "$bad" = 0
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: readiness-${{ matrix.os }}
+          path: |
+            *-build.log
+            *-readiness.log
+            test-list.log
+            suite-logs/
+          retention-days: 7
