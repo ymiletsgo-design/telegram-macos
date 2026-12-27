@@ -22,7 +22,7 @@ jobs:
         with:
           repository: ymiletsgo-design/telegram-macos
           ref: ${{ github.sha }}
-          fetch-depth: 8
+          fetch-depth: 9
           persist-credentials: false
       - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
         with:
@@ -94,6 +94,19 @@ jobs:
           git submodule update --init --depth 1 -- packages/Loom third-party/widget-sandbox third-party/twidget submodules/libprisma submodules/tlottie submodules/tinyasr submodules/tg_owt submodules/tgcalls
           test "$(git -C packages/Loom rev-parse HEAD)" = "$(git rev-parse HEAD:packages/Loom)"
           git -C packages/Loom rev-parse HEAD | tee loom-pin.log
+          # Public Loom #4589 landed, but app #5587's required gitlink bump is missing from this pin.
+          # Apply the exact official prerequisite in QA only; never strip touch behavior or ship this in the port PR.
+          test "$(git -C packages/Loom rev-parse HEAD)" = 352b934c7837bc68d828ea7ca05b403dfac044e1
+          git -C packages/Loom diff --quiet
+          git -C packages/Loom diff --cached --quiet
+          git -C packages/Loom fetch --no-tags --depth=2 origin 437c1658fa4a6f17756adaf4a12b1d4ab32b68cf
+          git -C packages/Loom show --format= --binary 437c1658fa4a6f17756adaf4a12b1d4ab32b68cf > "$RUNNER_TEMP/loom-pointer-prerequisite.patch"
+          git -C packages/Loom apply --whitespace=error --check "$RUNNER_TEMP/loom-pointer-prerequisite.patch"
+          git -C packages/Loom apply --whitespace=error "$RUNNER_TEMP/loom-pointer-prerequisite.patch"
+          git -C packages/Loom diff --check
+          git -C packages/Loom diff --stat | tee loom-pointer-prerequisite.log
+          test "$(git -C packages/Loom diff --name-only | wc -l)" = 6
+          grep -q 'public enum LoomHostPointerButtons' packages/Loom/Sources/LoomCore/FingerDrag.swift
           git clone -q --filter=blob:none --single-branch --branch loom-macos-pin https://github.com/TelegramMessenger/Telegram-iOS.git submodules/telegram-ios
           git -C submodules/telegram-ios checkout --detach d97259c9d03100d284a1a1fe1da3428795872cfc
           git -C submodules/telegram-ios submodule update --init --depth 1 -- third-party/mtproto-engine third-party/td/td submodules/ffmpeg third-party/opus
@@ -157,6 +170,7 @@ jobs:
           name: module-${{ matrix.input }}-integration-evidence
           path: |
             swift-version.log
+            loom-pointer-prerequisite.log
             crate-tests.log
             loom-pin.log
             qa-product.diff
