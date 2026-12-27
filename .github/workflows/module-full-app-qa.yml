@@ -1,0 +1,171 @@
+name: H264, WAV and NewsReader independent Rust switch integration QA
+on:
+  push:
+    branches: [qa/h264-wav-news-b9]
+    paths: ['.github/workflows/module-full-app-qa.yml']
+permissions:
+  contents: read
+jobs:
+  app:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 210
+    strategy:
+      fail-fast: false
+      matrix:
+        input: [h264, wav, news]
+    steps:
+      - run: |
+          git config --global core.autocrlf false
+          git config --global core.symlinks true
+          git config --global url."https://github.com/".insteadOf "git@github.com:"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ymiletsgo-design/telegram-macos
+          ref: ${{ github.sha }}
+          fetch-depth: 8
+          persist-credentials: false
+      - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
+        with:
+          swift-version: swift-6.4.4-release
+          swift-build: 6.4.4-RELEASE
+      - name: Toolchain and native Linux dependencies
+        run: |
+          set -euxo pipefail
+          swift_bin="$HOME/swift-6.4.4-RELEASE-ubuntu24.04/usr/bin"
+          test -x "$swift_bin/swift" && test -x "$swift_bin/plutil"
+          echo "$swift_bin" >> "$GITHUB_PATH"
+          export PATH="$swift_bin:$PATH"
+          swift --version | tee swift-version.log
+          grep -E '^Swift version 6[.]4[.]4([[:space:]]|$)' swift-version.log
+          printf '"LoomProbe" = "portable plist";\n' > "$RUNNER_TEMP/plutil-probe.strings"
+          plutil -convert binary1 -o "$RUNNER_TEMP/plutil-probe.bplist" "$RUNNER_TEMP/plutil-probe.strings"
+          python -c 'import pathlib, plistlib, sys; data = pathlib.Path(sys.argv[1]).read_bytes(); assert data.startswith(b"bplist00"); assert plistlib.loads(data) == {"LoomProbe": "portable plist"}' "$RUNNER_TEMP/plutil-probe.bplist"
+          sudo apt-get update -q
+          sudo apt-get install -y -q clang-18 lld-18 llvm-18 cmake ninja-build meson nasm gperf make perl pkg-config libasound2-dev libpulse-dev libpipewire-0.3-dev libglib2.0-dev libgbm-dev libdrm-dev libegl-dev libgl-dev zlib1g-dev libx11-dev libxcomposite-dev libxdamage-dev libxext-dev libxfixes-dev libxrandr-dev libxtst-dev libfontconfig-dev libfreetype-dev libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libwebkit2gtk-4.1-dev mesa-vulkan-drivers weston xvfb wayland-utils ffmpeg pulseaudio pulseaudio-utils dbus-x11 imagemagick iproute2 util-linux x11-utils python3-gi gir1.2-atspi-2.0 at-spi2-core
+          /usr/bin/python3 -c 'import gi; gi.require_version("Atspi","2.0"); from gi.repository import Atspi,Gio,GLib'
+      - name: Exact upstream base and QA payload verification
+        env:
+          QA_MODE: ${{ matrix.input }}
+        run: |
+          set -euxo pipefail
+          python - <<'PY_CHECK'
+          import base64,gzip,hashlib,pathlib,subprocess,os
+          base='b9e57a39913c2d00044f4f68941771460fc8f1ef'
+          subprocess.run(['git','merge-base','--is-ancestor',base,'HEAD'],check=True)
+          changed=subprocess.check_output(['git','diff','--name-only',base,'HEAD'],text=True).splitlines()
+          permitted={'qa-h264/stage2.patch.gz.b64','qa-modules/wav.patch.gz.b64','qa-modules/news.patch.gz.b64','qa-modules/probe.py.gz.b64','qa-modules/observe-news.py.gz.b64','.github/workflows/module-full-app-qa.yml'}
+          assert set(changed)==permitted,changed
+          files={
+            'qa-h264/stage2.patch.gz.b64':('h264.patch','2c4f534992c4648ab9583c120fb91af5a51ea4c71e21cd52fe3709be381b268d'),
+            'qa-modules/wav.patch.gz.b64':('wav.patch','65984c339fa0859f1aed9ef72573abd3cf2d878c325fd820b043b2d6024a5309'),
+            'qa-modules/news.patch.gz.b64':('news.patch','1f4f81c3d72234764dc3e2a0e2bb20a04ae9dc70d4b9532b06cfb0584abcfc70'),
+            'qa-modules/probe.py.gz.b64':('probe.py','ae9b32eb8202e8156dd9ca01065141d459ae10c4062ed66ef3d56decaa921479'),
+            'qa-modules/observe-news.py.gz.b64':('observe-news.py','5abb6d2c84f537da63b671a26d17e3c76b251d77b7d84ea3b82de2e9368b6573'),
+          }
+          for source,(name,sha) in files.items():
+              value=gzip.decompress(base64.b64decode(pathlib.Path(source).read_bytes().strip(),validate=True))
+              assert hashlib.sha256(value).hexdigest()==sha,name
+              pathlib.Path('qa-modules',name).write_bytes(value)
+          PY_CHECK
+          test "$(git rev-parse HEAD:rust/app/src/lib.rs)" = fe1471cf1e5dd5cebe4bef0399ff84c031b6a6d2
+          test "$(git rev-parse HEAD:packages/TelegramRust/Sources/CTelegramRust/telegram_rust.h)" = e29671a5a288a2e78a3df69c2fed4caead66f481
+          test "$(git rev-parse HEAD:rust/Cargo.lock)" = 2fc73ced0593cf27b84cbc9c7d6db8b85cea8f3a
+          test "$(id -u)" != 0
+          sudo -n /usr/bin/unshare -n -- /usr/bin/setpriv --reuid "$(id -u)" --regid "$(id -g)" --init-groups --no-new-privs --inh-caps=-all --ambient-caps=-all --bounding-set=-all /bin/sh -eu -c 'test "$(id -u)" != 0; test "$(ip route | wc -l)" = 0; test "$(ip -o link show | wc -l)" = 1'
+      - name: Apply a single verified switch and test native Rust crate
+        env:
+          QA_MODE: ${{ matrix.input }}
+        run: |
+          set -euxo pipefail
+          git submodule update --init --depth 1 -- packages/Loom
+          test "$(git -C packages/Loom rev-parse HEAD)" = "$(git rev-parse HEAD:packages/Loom)"
+          git apply --whitespace=error --check "qa-modules/$QA_MODE.patch"
+          git apply --whitespace=error "qa-modules/$QA_MODE.patch"
+          git diff --check
+          case "$QA_MODE" in h264) crate=telegram-h264-units;; wav) crate=telegram-wav-pcm;; news) crate=telegram-news-reader-plan;; *) exit 98;; esac
+          (cd rust && cargo fetch --locked && cargo test --offline --locked --release -p "$crate") | tee crate-tests.log
+          if test "$QA_MODE" = news; then python qa-modules/observe-news.py; fi
+          git diff --check
+          git diff > qa-product.diff
+      - name: Public engine and full Telegram build
+        id: build
+        run: |
+          set -euxo pipefail
+          git submodule update --init --depth 1 -- packages/Loom third-party/widget-sandbox third-party/twidget submodules/libprisma submodules/tlottie submodules/tinyasr submodules/tg_owt submodules/tgcalls
+          test "$(git -C packages/Loom rev-parse HEAD)" = "$(git rev-parse HEAD:packages/Loom)"
+          git -C packages/Loom rev-parse HEAD | tee loom-pin.log
+          git clone -q --filter=blob:none --single-branch --branch loom-macos-pin https://github.com/TelegramMessenger/Telegram-iOS.git submodules/telegram-ios
+          git -C submodules/telegram-ios checkout --detach d97259c9d03100d284a1a1fe1da3428795872cfc
+          git -C submodules/telegram-ios submodule update --init --depth 1 -- third-party/mtproto-engine third-party/td/td submodules/ffmpeg third-party/opus
+          python -B tools/engine/stage.py "$RUNNER_TEMP/engine"
+          python -B packages/TelegramHost/build.py --engine "$RUNNER_TEMP/engine" --jobs 3 > full-app-build.log 2>&1 || { tail -180 full-app-build.log; df -h .; exit 1; }
+          test -x packages/TelegramHost/.build/debug/Telegram
+          sha256sum packages/TelegramHost/.build/debug/Telegram | tee app.sha256
+          ldd packages/TelegramHost/.build/debug/Telegram | tee app-ldd.log
+      - name: Actual sample client and scoped accessibility scenario discovery
+        env:
+          QA_MODE: ${{ matrix.input }}
+        run: |
+          set -euxo pipefail
+          export DISPLAY=:77
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP/module-wayland"
+          export WAYLAND_DISPLAY=module-test
+          export XDG_SESSION_TYPE=wayland
+          export LIBGL_ALWAYS_SOFTWARE=1
+          mkdir -m 700 "$XDG_RUNTIME_DIR"
+          Xvfb :77 -screen 0 1600x1000x24 > xvfb.log 2>&1 &
+          xv=$!
+          trap 'kill "$xv" 2>/dev/null || true' EXIT
+          for i in {1..30}; do xdpyinfo >/dev/null 2>&1 && break; sleep .2; done
+          weston --backend=x11-backend.so --socket=module-test --width=1600 --height=1000 --use-pixman --idle-time=0 > weston.log 2>&1 &
+          wp=$!
+          trap 'kill "$wp" "$xv" 2>/dev/null || true' EXIT
+          for i in {1..50}; do test -S "$XDG_RUNTIME_DIR/module-test" && break; sleep .2; done
+          test -S "$XDG_RUNTIME_DIR/module-test"
+          pulseaudio --start --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=moduleqa rate=48000 channels=2
+          pactl set-default-sink moduleqa
+          export PULSE_SERVER="unix:$XDG_RUNTIME_DIR/pulse/native"
+          test -S "$XDG_RUNTIME_DIR/pulse/native"
+          mkdir "$RUNNER_TEMP/sample-fixtures"
+          ffmpeg -nostdin -v error -f lavfi -i 'testsrc2=size=640x360:rate=30:duration=3' -f lavfi -i 'sine=frequency=997:sample_rate=48000:duration=3' -c:v libx264 -preset ultrafast -pix_fmt yuv420p -c:a aac -b:a 96k -movflags +faststart -shortest "$RUNNER_TEMP/sample-fixtures/video.mp4"
+          dbus-run-session -- /usr/bin/python3 -B qa-modules/probe.py "$QA_MODE" packages/TelegramHost/.build/debug/Telegram "$RUNNER_TEMP/module-profile" "$RUNNER_TEMP/sample-fixtures" module-evidence | tee module-qa.log
+      - name: Run existing native package tests through switched application and helpers
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        env:
+          QA_MODE: ${{ matrix.input }}
+        run: |
+          set -euxo pipefail
+          export TELEGRAM_ENGINE="$RUNNER_TEMP/engine"
+          export LOOM_HOST_LIBRARY="$PWD/packages/Loom/Devkit/gpui/target/release"
+          export LD_LIBRARY_PATH="$PWD/rust/app/build:$LOOM_HOST_LIBRARY:$PWD/packages/TelegramHost/.build/debug:${LD_LIBRARY_PATH:-}"
+          case "$(uname -m)" in x86_64) arch=x64;; aarch64) arch=arm64;; *) exit 97;; esac
+          export CLIENT_CALLS_LIBRARY="$PWD/core-xprojects/calls/build/$arch/lib"
+          export VOICE_OPUS_LIBRARY="$PWD/core-xprojects/calls/build/$arch"
+          common=(--configuration release --manifest-cache none --jobs 3 -Xswiftc -use-ld=lld -Xlinker -z -Xlinker nostart-stop-gc -Xlinker -lfreetype -Xlinker -lfontconfig)
+          case "$QA_MODE" in
+            h264) swift test --package-path packages/MediaDecodeXPC "${common[@]}" --filter MediaEncodeTests 2>&1 | tee media-native-tests.log ;;
+            wav)
+              TELEGRAM_RUST_STANDALONE=1 swift test --package-path packages/TelegramXPC "${common[@]}" --filter 'AudioDecode(HelperCore|XPC)' 2>&1 | tee audio-native-tests.log
+              swift test --package-path packages/LoomPlugins "${common[@]}" --filter PluginPublisherTests/testModelsAndSoundsPublishThroughTheServiceImportersAndInstall 2>&1 | tee publisher-native-tests.log ;;
+            news) swift test --package-path packages/NewsUI "${common[@]}" --filter NewsReaderPreparerTests 2>&1 | tee news-native-tests.log ;;
+          esac
+          for f in *-native-tests.log; do grep -E 'Executed [1-9][0-9]* tests?, with 0 failures' "$f"; done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: module-${{ matrix.input }}-integration-evidence
+          path: |
+            swift-version.log
+            crate-tests.log
+            loom-pin.log
+            qa-product.diff
+            full-app-build.log
+            app.sha256
+            app-ldd.log
+            '*-native-tests.log'
+            xvfb.log
+            weston.log
+            module-qa.log
+            module-evidence/**
+          retention-days: 7
