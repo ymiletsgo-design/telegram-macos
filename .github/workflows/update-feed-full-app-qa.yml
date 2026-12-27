@@ -18,7 +18,7 @@ jobs:
         with:
           repository: ymiletsgo-design/telegram-macos
           ref: ${{ github.sha }}
-          fetch-depth: 10
+          fetch-depth: 12
           persist-credentials: false
       - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
         with:
@@ -49,21 +49,15 @@ jobs:
       - name: Exact current product source and public engine dependencies
         run: |
           set -euxo pipefail
-          test "$(git rev-parse HEAD~1)" = 30a3c17ff487a47ca0fe8fc35df410685a4d680a
-          test "$(git rev-parse HEAD~2)" = 43790915cc833daf17042c0c48976fe6dcd571a0
-          test "$(git rev-parse HEAD~3)" = e0889fdbc2fa3c0e75acd189cf8615f03d8f71e5
-          test "$(git rev-parse HEAD~4)" = 7914a2a0ebb4d32cf7f47a9f947a7cba6b05afb6
-          test "$(git rev-parse HEAD~5)" = c078ff36a67d72b2e09624f6739bbecb51e8487f
-          test "$(git rev-parse HEAD~6)" = b909ec838723a32ea9096ab17768603b616edd3e
-          test "$(git rev-parse HEAD~7)" = 32a02442c1a235c7b8d3114bac49664f083503ea
-          test "$(git rev-parse HEAD~8)" = e1f8504f12836bcf34af1a6f8b1afd3240231a1d
+          test "$(git rev-parse HEAD~1)" = 83a65b27a27fc8633dd587c7d3a58dbda515388d
+          test "$(git rev-parse HEAD~9)" = e1f8504f12836bcf34af1a6f8b1afd3240231a1d
           echo "29fd62e2a161b8926453f4485b0892ba7ad2a81d0d962241253e32c8c11375ed  qa-update-feed/qa/run-full-app.py" | sha256sum --check
           echo "220632e157d2dfcd1b47b4853b7c594d37a99319b635e53ae4f9725ba3b65d37  qa-update-feed/stage2.patch" | sha256sum --check
           # Retain exact QA payload from the fork branch, then build only the pinned current upstream source.
           git archive HEAD qa-update-feed | tar -x -C "$RUNNER_TEMP"
-          git fetch --no-tags --depth=1 https://github.com/TelegramMessenger/telegram-macos.git e0b0b3b8c728ee4da015ffa7c7bbea50a69d3ad7
-          git checkout --detach e0b0b3b8c728ee4da015ffa7c7bbea50a69d3ad7
-          test "$(git rev-parse HEAD)" = e0b0b3b8c728ee4da015ffa7c7bbea50a69d3ad7
+          git fetch --no-tags --depth=1 https://github.com/TelegramMessenger/telegram-macos.git 6c21e3a5f92b78a7810a6c3037d3aac391931002
+          git checkout --detach 6c21e3a5f92b78a7810a6c3037d3aac391931002
+          test "$(git rev-parse HEAD)" = 6c21e3a5f92b78a7810a6c3037d3aac391931002
           test -z "$(git ls-files -- qa-update-feed)"
           if test -e qa-update-feed; then
             test ! -e "$RUNNER_TEMP/qa-update-feed-leftover"
@@ -76,19 +70,16 @@ jobs:
           test "$(git rev-parse HEAD:packages/FoundationUtils/Sources/FoundationUtils/UpdateDownload.swift)" = 4cd6f35aefedd653a99738c7cf7778420fec2d58
           test "$(git rev-parse HEAD:packages/FoundationUtils/Sources/AppUpdates/UpdateFeedReader.swift)" = 18e9399648438c28f2ceb9bb51f209308673bb6a
           test "$(git rev-parse HEAD:packages/FoundationUtils/Sources/AppUpdates/UpdateItem.swift)" = 34e0f17911214eb97e0924e1306f71a058fcae78
+          test "$(git rev-parse HEAD:packages/TelegramHost/Sources/TelegramStart/StartUpdates.swift)" = 38aa39371abe0b8f9b0e897a6eb1d398e1a5aa0c
+          test "$(git rev-parse HEAD:rust/Cargo.lock)" = 29b2397030dad1d011a7dc3d482434df5b8b84b6
+          test "$(git rev-parse HEAD:rust/app/src/lib.rs)" = bf9b0a8fbd7a9895a305d61d3c51eaec043e9d89
+          test "$(git rev-parse HEAD:packages/TelegramRust/Sources/CTelegramRust/telegram_rust.h)" = acba9119b12b1365abdb01cb578882398b974461
           git submodule update --init --depth 1 -- packages/Loom third-party/widget-sandbox third-party/twidget submodules/libprisma submodules/tlottie submodules/tinyasr submodules/tg_owt submodules/tgcalls
           test "$(git -C packages/Loom rev-parse HEAD)" = "$(git rev-parse HEAD:packages/Loom)"
-          # Public Loom #4589 landed, but app #5587's required gitlink bump is missing from this pin.
-          # Apply the exact official prerequisite in QA only; never strip touch behavior or ship this in the port PR.
-          test "$(git -C packages/Loom rev-parse HEAD)" = 352b934c7837bc68d828ea7ca05b403dfac044e1
+          # Official #5880 fixed the pin; use a clean upstream Loom checkout.
+          test "$(git -C packages/Loom rev-parse HEAD)" = af3bd481c37cbe598feece9143d63f98a56c7a41
           test -z "$(git -C packages/Loom status --porcelain)"
-          git -C packages/Loom fetch --no-tags --depth=2 origin 437c1658fa4a6f17756adaf4a12b1d4ab32b68cf
-          git -C packages/Loom show --format= --binary 437c1658fa4a6f17756adaf4a12b1d4ab32b68cf > "$RUNNER_TEMP/loom-pointer-prerequisite.patch"
-          git -C packages/Loom apply --whitespace=error --check "$RUNNER_TEMP/loom-pointer-prerequisite.patch"
-          git -C packages/Loom apply --whitespace=error "$RUNNER_TEMP/loom-pointer-prerequisite.patch"
-          git -C packages/Loom diff --check
-          git -C packages/Loom diff --stat | tee loom-pointer-prerequisite.log
-          test "$(git -C packages/Loom diff --name-only | wc -l)" = 6
+          git -C packages/Loom rev-parse HEAD | tee loom-pin.log
           grep -q 'public enum LoomHostPointerButtons' packages/Loom/Sources/LoomCore/FingerDrag.swift
           git clone -q --filter=blob:none --single-branch --branch loom-macos-pin https://github.com/TelegramMessenger/Telegram-iOS.git submodules/telegram-ios
           # The exact gitlink is private; the repository engine README documents the public pin branch.
@@ -98,10 +89,91 @@ jobs:
       - name: Check exact switch and isolated observer, no production updates
         run: |
           set -euxo pipefail
-          git apply --check qa-update-feed/stage2.patch
-          git apply qa-update-feed/stage2.patch
-          git apply --check qa-update-feed/qa/qa-observer-only.patch
-          git apply qa-update-feed/qa/qa-observer-only.patch
+          # Use the exact independently rebased product patch; leave old payload intact.
+          base64 -d <<'REBASED_PATCH' | gzip -d > "$RUNNER_TEMP/rebased-feed.patch"
+          H4sIAAAAAAACA+U823LbxpLv+ooxkyKBIghdLCsKdYvjyKdc68RZX5IHhYWCyKGEEgjQuEjWWnrZv9in/cX9hO3umQFmBgBJOefs
+          y6rOsci59PRt+jatjEYjFm4vw+lNeMXz7ddpmczCIkqTT0UU59u/iwk/v4vmxdZwOGSXmy7+6Sc22v3B+4EN6d+fftpi+LPM0lk5
+          LfIxu/Dj6DILs3snCRd8zHovl8tPSwDI857HijC74rRMH5+4HrO3vQ7z4ue4zMxN1WjrFhNza6c1OXEnnsB9xpc8mfFkGnHCX3JC
+          Qf0ZN/LZm2QeA7IAdBkW1zDu+9vWFKJkbf4dJuZptvjAs9toSiyotzcmWwB85DG/ysLF+zIvjM3GhDthQ+bw5CpKuB/l54tlcc/O
+          2MWEtRCkdp7T8gqo2O0CYwVbat5tjZj88cVgq2gtNrZIw5daora/SpOCJ8UvEaidII7wbPLcbe5tZaza3s7YdgB/RsksvVuz32PT
+          NJlFSMyY+XfXPHGWcg2pzJ0AMnGJfcN/DbsaqqDQNVXh/w+fWQefKyPRtqYewZ8uy7E1Wm1BP6RlBghv1yLdFr9fcz57z8MZzzTr
+          uj3jt9tJGcfCfHq7u3tsuOPtoPkcRYtlmhWsPmFrtDXKiwx4yGyY7Ku4i8ssuoUJJ+eFy27DjEUFJw6JDW/g24SdwP03ltPKDHRg
+          zD6Ul3BElFw1FwhrcPGBprugFPxLAVM9kFiSAvXy8yJKokW5+HCfAwY01twKKh+neZmR2stjACFxnDpPbANoxZkTsDkwYMx+CYvQ
+          VRzAn6syzGYs5gUtgJ0CiAMsCMc05uFp6YxO8MtifugyHuecfQU2FGWWsCSK2WMNEZkDcHDrhe/7k3rm7jqKOZ2VgyLhIlzrz6Ms
+          L97AHfripHNQpOOegaGJ5VTcQ0SUx3MfNDtKHAQDZx0T2Mka/MguI+uHJwqaOSkJIKAEEanwZ1m6fI2YOm4bbhno1q9hdlMunTXn
+          P9rMR2VRDscTLAnj+APocT6/d/6CqT+vQTdzuEh8BexHJXGlKIuyABjJFZuXyRRc0Q13ygRuHshzppTFZaPTWpHP2jUjC5MrrqRF
+          X0hQAGYNqTM+x/tmcJT2++VyyTOynMhcU30IkhKpWB6nd3L5ZCNi85toCTq/zPg8+mLQ+nOaxk0qibLrMP+dNjhin03cPMSvTU2n
+          zbV6iM3+FLAt3AZdYJP4RiQYCtWCeDQXVPbO8LpU4Cspw0U6O4WpZye2VKqdz0ajzr2j0brNF69+efnx5cWqy3oZp9Mb4JABeTJB
+          yGtYq19SgmJfUYuZ1sWqsNxehR46Lhu7U/S/OJlCaAGTdDljcIaeHDmhbT5o1AIs9dWr6zALpwXPcicS/lZd1fxlMvuN38UQEOYb
+          0YsmndvWZR2l1XUJZ+cxX4AxUxA20K9qR/fN0PiEO36Dj85aatBFhQWw6LIsyEVZHgod1LjhGJBGW1j2FXNo6ZhZVtHcVEn/tCl9
+          /EFBUpzjaVi6zXWtvLf4b2rb3zywVQOegkktsxt+b4jMkyieKP3+XELMYbhgT41BzPFXr8ceHrSBQW8TFW63iG4XkrdhXNo3UMYf
+          dLLr+hhU/xoundrbuzoTwZFgsPYHAnIInMcg0v03fj9GFrh0X9Hlrcb9ceMrIy8Aes2myzQuC7BAuAI49/sd0Ne3vAA7gWylr7+V
+          i0vxtTcORn7Px2AE6Mud73fcDjdzQbYHHC+FS2Z0pVwwrqjTVyS+YirObWYdSGMDGdqL3R4LVl5qQ/PJbIZLTM/0UyuzXoe18gLh
+          BhTWRS/LMYfpTa/DJOExfsTAvDcBNjoUJ1shsqdFwyBv5mAQjf+/mLiWT1h7CPyugNGJNWhFjXaBN1Qbeat19kBaU0yvBT7a8DQE
+          tVyF3Izn0yxaYobTm4yrtAFZ+gQoYDOzG7CiBhv/ABcmwdoZCIJ/qsPbFB04jvIudPQas6fpAkDizQch1AkZXA2ZLEniLV2wcHet
+          YDQsY8jbLuEe37Q6U9LajC/SW/42zLs9aY7indJ1B/cJqTZJ4aIXFz3KX4C4K/p4ih/DxRI/9/EzmjX88hcpabhMc/w26E06jiAF
+          EklOQHLQ0s4uKyQzVKBVZpTSgJhasmEy1m96NAl7eMLMvKvLysOtaaZT9jlHvQ3SNs2+SoumQz2Gg4w8rRkW6E5HSY5s6qTNbdeE
+          0h7L80p0m9sIS2HcZbBYZxa9774AoWfs05ukeL5HplHDeA98WxbOMGXZPXDBbjd2r9js0oYobiJUiyKfhnFIaBF+lXf9lESQ4nP/
+          A837WDPYQBw1j/xSABD7K1spjnNXhiy6d+MiHWwPHVpzRJIPba6u6uM3153QwmxWz98EhChTvWDDXe+AavzNIlVziMBvDeW4XpTc
+          YltsWV7GYBSMwpa022P2Ck1mFl7GqJRMtyUoeZiiOjSozoRQO9j1nrPhwZ63v1+9QGi8zcuoQFj+IpQBzK04iB2z73erL49nPprv
+          LSkh+N9wa9hdeBuq+9FSa8Od3QWroX67wiS/o9tVSAYFIgwMcE+AYZoDfgK/6IX8Hazkv8yy8N7BKVeukIn6sCV9vRfuVRzn01ev
+          Rh9mNKHPic5pms1yh1a2X6DqmBwDWgWHfos5WEJMBGPNE+JxfYjig+4c9HMDgTLyFeR8OCEPofP4TOck+olpmeUpcnKnHhdBC3LF
+          kd70ZwH1DdXddgkqfDaA1ZwjFARX2UgdcHrC9lfzQ8lWmWc4wJGGjiBeCEhA0wNrGQcrsAtzx8fssHPBnliwe9C54rlYsbfvmoip
+          BUCFOSFpEUgfQ/DZRr3LtpnOSVBGsUHY62Ft4UwZCDdvZxvDdtMe8+QKo1spOXc9t1V1riZOwnhspVF6XMA8mlF0O2Y698D/OhUf
+          BSB3Aqka6M2nj68PfdR3t5XWmoarLC2XeUWDqX27e2toWlnDrzkLCAZgZNgOYCwP7GSqCrCVJMTtl3g1xuv4tYOE/Q2kYuCnQbRw
+          NPGsk5KOkw83OFnxcB7xeNZdtWnsMTDWMGnBuK1GYfJQXf96VKDzbYl+B5UtQzI4jETGo2Uc4vjNsg4sppIGqgAokknIsON07aPE
+          WBnkE8OOnkmPoxkM8hNWpKPHC1WM8soYrTxmVmLJ2w50vgECBhMvfoAYZ/hCdTN8PH97/o/3L38N3n/68DF4+duHP8/fO9W+z1kw
+          i24jNIxH9trXb96+NVZCNgbJD0QPuHZruBqyHQU04ds71NNWsATyn7B8xjHc/cZdkANn+Op4JOWHjNx+FWZXqU+lbiETe5TiyZ39
+          Q+Q0/ZadIz11zggTvFFWJvj2aoxf8wUfzaMYsnZ7KprPR8toWqCN6eGzez0nuDlCblq7bqMZTwEsJBFJGMXts1m0sCbu+OVydJdF
+          Ag2NdrgtktIiXcQ6/dYM8uDHHzBwhX9F3FpBh5sZzaMphdGjvEgzNCNfZc2H2j2aK3oYs1YQUC7FaJrG5SLJ7c3GpLkvDhMwald8
+          tADpxvZGcxZ3DttYbG/Tuc8ebW7l2XQ7ji79LLe5pc0gtw5/RH2Bfw+JW4ADI/kEKJ8jMXDNo3kwDZPbMJcjCueAcD7CeBSHtft1
+          JPMRVoK9jdN0EVxm0eyK4zjiWj/Xt+CnwVF44ks+ZEo/IpZDC+Z4/PUtfPuZvrykYNwT5vGRUDOWXkIkzLNnyvvIVKHTRMgi+ZGM
+          uufiKcUJxqw82PfAqy3LYsz6F6WMpm1E1DmEjvPw0HrSeEwmQHxxCKbrpzdYoRgaotWE3iHijhXIwn1vFy4G/LtfiRqEFy3wvkm5
+          3kUZSgj5W+E5rQp6wGfQghRS+TD22DSG83gG1msGfMgDUTKgj3m44MD6kZI/glU0AifN4a9iXLYRCB48kvp8dwGSim658wu/LK88
+          9ipOE1j3Kl3ee+x3uG5RGJ9/9tj5Z3cilI0DEuw8y9JM5bhvEgpIPxXzQ88YEW+n5tg5lnzuZXPRu7IAOXxM07fY1OJh7tqCk40G
+          Mnrvufd8nw339r0D0ldCrbhfcnau4rXjQXgKqvUHnx47/UGI4QwSdgfjHn45dU+rGwQ6t0SH4DSU7T0VOI4RCsYix4Pg9NQT9J/q
+          2fSiLFhK5MCZ78O78VgWOx3wMUMRXYRS8TzWr5e7Z3L+3Y0jRkRK6srrUGRhVEhOEUnyUED5LoQgE65JH6ghZC/F+2EV0NBjlQpV
+          qm1VROsQGpgVaAX8sclBnQkYCgrKjzRwiK0OSUZpNKKeLWRwFuQyWNMmOw8glDVdIG6C+FVtA5is80Pvx0FpGVScSoWTuUktTTFF
+          R0WLZUwANV5jXG2d889hoC4lKkNohfdlmV871XelPlJFyGDZEv2XiEBHEULzZzaaYIQ41nUc104z6rqKoEWvm+g/usjyAkz0AhAb
+          00tkRYx2ot6SWDW+CUqt3TTattxmgrXPnLYBPOqieOyUiu7EyNa8G2sqdVqZGDBJaGU8aQekRN51CqMqz8hQhXCHuzAezzNwvtgW
+          pvzaIlwGPMuch+BB7B+PNSONFocqtaImOB4n/I7KcT5mfMtAPJk6g7/Kr3M+nz8OXL9M7jKAmWaibOf6ZMxcqvRWXX4CnH5XzKKj
+          KjWLnraND9OkIHr64PYKnPUp+TAj0uXGrFSTrmlbLbrWCUl5laipIVOyYqjXXStWeGyQggZU8hP0K3e0ZVJ1LMdPVeuyRpMcMgiR
+          Y+3Ye0LG68ziqNssCuFWZtEQ70haHuSQQZOolMHF1Z9l7O+KE5451BRvoxmpIZtRizVYtWSNqEdd9qkTq5p3zXn7cVqFtsq4tUcY
+          YTPCqEzEIKVI453ltGwjYyhgIBVwuA6FprkxXyk/pAvu0EsfPvJXge14XMWvDplsEi0bHA9cHY4yX3X7qHhU7Vd7Lnxfto+ChbJL
+          Q7QKcr+YT7HyGaA2kOuhl5Q9/FOOHw+1P+Uw3Jbs76wcFiQJz/CFK6ifzmvUXdO1tXUBAZcc07CKWNfV8NYey8BD1D7RbXgO9XIj
+          PoCEbDL7laRkhEeFiN0d+vuV/QOL6iblMb2kI1k5iDAIk5nzgO0lDyqTcPCbR2+dboPmJ9Ld8sAoZCd6MI5aYgU5pUu9ettljdWo
+          vwFXfXPGJsGYvRcedqbvHuzib501kKYuO2DSE2i3TnQo5MomN1qhNZ7dcL70i2uekBj0NhabK0/cbV8XTWJCxRriWUHM9j+Dmvbd
+          7SrwdGKHq6D/TWZoVfFK2RLqOAPApF5U9xvuHu533DvYDdFxkvOscKpk3sEK+b/gasGByCs7vFbD/T54hjElilSibzlf6+SjaB0X
+          euIRYBWv5F37YV8k4mCMnj832AHMFm1nlXlTPpDkrKcr1OJW5ehaJvWO+qysoMXVfNnfBrXO+9VGlJhDFB1Z09ScNY15mDn6nLpW
+          m/TVtZgkCmZawFYLzFCmXtk0vXpXVwPe45b9AkN+vk5AmdYWZhuGtbnrqlhIXNh+HYq05ZGyJlLn3DX0s43ysUpXGsetk/0ixA7B
+          WgNCcJZxNOXNsGDjhkF2cmpKN014gPmbDINQlfQ/91oHfHUfIZ7WcuNXas9Gq1HMAdwwB0vYOuprrNWKK7CmxKD41iwrjP5+WWG0
+          WVmh3q0KDKMnFhhqCI1Sg9mgZdceVjBOcqbpFOXVaZkw60W+fFDtRO7MUsiA9Oqx1YRo9jJdOi3Fq7pNia0qu2Phek3dXS0RXV7P
+          6fFiV1TeR1j7nmawHLwpkHAkHjTkyNfKCchb77E31MUsMiiPMqRHuae1SC/DZr1+LErrjkwH+xeqWizKyNL7YJJXHp4a5Rzkumpz
+          qrNIaTlFF4eQlWx+EjcAJpw6FlqzjB46VFyENU16Y48S+aStd0WLN38dUB8XSY0/O9pgqa09R3p3fiue+p2vCBvpzQ21AwKs+9Ye
+          2wi0nFItboGvztADHzym0+l1UI8B1tnRRkvFIfZivSEHu2Ic8+pqAKyJWkKtM6ZArCWt/NfWaOmqUiOjkUc0Z3SIZdhqlw1WiP2m
+          imo2Rf6ikET09EnTAVdOylk23BFQecEkh8eszKP/4PoNdNyqfCW6O6jJb0Y+WHr3fvl8D+x1di8cs5CVwM8v0iDmgXhprPIcQo5C
+          DsMWaE+NHS9KhOmat6Q/I1LAipOS2ls+fXaxc8T2J3p9FCihdqHWEqnotBqzHW1M95Vq/HHDBysZmYkONN/fn/jTdHlvcFIuESc3
+          mGc9e9nilfdmlXirly9DusNpmkA6//783z+9eX/+y5hd4Loj9oL6p8SxVeQk22h7njWe5tVQmcXVZ6FzjdV89iG6SkLs4cC5yZFC
+          4t3vH9+8++3l2wqJ54RED67OZTSb8USP4vLrNCtk9CYKk+Tys6jAFLI3OdJKzLpeSBYp7ohBXRm0YaUFoORe8+WM7su6FzH9aPUM
+          eYNdYJ0PkUoUpkHAOCRzrD5PH/wsVgUV4+zpMLl3Hsho1NUr+ioMsLvhe6fqsHviWx1EqbIZjuwkNtUq2sSIZX/7HaR3ki9ojGPn
+          IeOfS2A0kClPFMsFA4SvCtyaBzSg9riuBna1GRYBm9AVuOfSHJ+1lek00z48YbtPy77+L94obSxP2U5rTlk1uWrfQO/49IbPgnA2
+          c3bR3uMLlKzImI0KDe4Ib12zU7o2s1FRud9G/tHKa+GcZA9jQ1DuGvGcsJ0nvVXq4UabvRUzSmT0dDVsS3e0KeqarA3Kavnppl7y
+          rWKLOdcMLvUAWC5Sf0+gyKtVvtWZKFvQ14xBsMYYmAfqNqHCqS2mlNGS/vpvkCdjyI7ZKmzUHyCVSBWxT4qKOunrCo5q1FrDJMtY
+          tzxE21fJ2mHECFKVtFDBoPQpAcKKF3VdkLStliNbxQqxNsy7w0E97e1sMoO9Rb6tGvE68l1zkShDH2ATJv7af1EVXvmXJYccdSbR
+          dXrqXf1//vu//rNnIiuqvznWqQP++ZkjM9i+eKXyZBlQAqQNsiUHkZmQBETHX5AuoiIP0iS+D8qE4h4MUaJLkGQm/i4G35yChEOw
+          FUCclIKNCi7DWbBQ/3UNqXVGwt3VvVc1H8k/p5vP0xgbIh4u05kMQh7w8i3C4pnTO87y/PRYlk1Ov+Kax+Nt9f14G6d77lENEZG8
+          D5QnxVZQK1Q8GQDqA1YHiieDAYMYEX8JbToZgAnDP/DjWTStV2pB4skgEkV+lqshet8e9DRM7qLiOoDBLCRfJSl1+oq2+ur0jlFo
+          p/UfK7AyAV7OTgb97w5eHA229amvJoWPTAWYJ4N7ng+YEJDYe0B7tRLm6Zfjbf3r8Tad3JM3VWck6UMCAhPtKk9Cfw2O34STpupG
+          AlSlahq/9ZtCqZ9nb3H64mlWo1K1rlR3v+VksUk7qd50sTNpJuJsb2P0Kw63acNNkt6B5vYvs/SGJyRVySVXp1Ujs/kgJXo3u2n7
+          BrSEku4Oqo9734SZfCqrMeuyVPgoloO4wiyYgm+yrRX1JGNdMQiLYJ6WmTr+2w0UGhw0IjbxNZlHZuZPGTf+17tarolpy5p2TGMS
+          nutnfMnDwnGcQ/qbuh1whWz/EP8YjqaFn2uT5zOR+MssB/+iT+xvCr1R6zCEhu6vLlVUV1EsrF4ResdCLXtPh9+pC0IL/hcfCqa+
+          QlQAAA==
+          REBASED_PATCH
+          echo "146cbbbd8fcecd73be6323c47a1fa0a8f1990161ed65b2e8ff4d2c8b9ab1ed6f  $RUNNER_TEMP/rebased-feed.patch" | sha256sum --check
+          git apply --whitespace=error --check "$RUNNER_TEMP/rebased-feed.patch"
+          git apply --whitespace=error "$RUNNER_TEMP/rebased-feed.patch"
+          git apply --whitespace=error --check qa-update-feed/qa/qa-observer-only.patch
+          git apply --whitespace=error qa-update-feed/qa/qa-observer-only.patch
           git diff --check
           git diff --stat
           test ! -f packages/FoundationUtils/Sources/AppUpdates/UpdateFeedReader.swift
@@ -141,14 +213,14 @@ jobs:
           for i in {1..50}; do test -S "$XDG_RUNTIME_DIR/update-test" && break; sleep 0.2; done
           test -S "$XDG_RUNTIME_DIR/update-test"
           pulseaudio --start --exit-idle-time=-1
-          python -B qa-update-feed/qa/run-full-app.py --program packages/TelegramHost/.build/debug/Telegram --work "$RUNNER_TEMP/update-feed-scratch" --evidence update-feed-evidence --base e0b0b3b8c728ee4da015ffa7c7bbea50a69d3ad7 --source candidate --swift "$(swift --version)" --rust "$(rustc --version)" | tee full-app-qa.log
+          python -B qa-update-feed/qa/run-full-app.py --program packages/TelegramHost/.build/debug/Telegram --work "$RUNNER_TEMP/update-feed-scratch" --evidence update-feed-evidence --base 6c21e3a5f92b78a7810a6c3037d3aac391931002 --source candidate --swift "$(swift --version)" --rust "$(rustc --version)" | tee full-app-qa.log
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
           name: isolated-update-feed-full-app
           path: |
             swift-version.log
-            loom-pointer-prerequisite.log
+            loom-pin.log
             crate-tests.log
             full-app-build.log
             native-diff.log
