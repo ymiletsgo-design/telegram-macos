@@ -86,7 +86,7 @@ jobs:
           docker pull --quiet swift:6.4.4-noble@sha256:bebbd782deedca01bba833c13bc9c59fdedfe021d6ef297d257e2ea316998a64
           docker build --pull=false -t android-manifest-r3:swift644 - <<'DOCKER'
           FROM swift:6.4.4-noble@sha256:bebbd782deedca01bba833c13bc9c59fdedfe021d6ef297d257e2ea316998a64
-          RUN apt-get update && apt-get install -y --no-install-recommends python3 git imagemagick && rm -rf /var/lib/apt/lists/*
+          RUN apt-get update && apt-get install -y --no-install-recommends python3 git imagemagick zip unzip && rm -rf /var/lib/apt/lists/*
           DOCKER
       - name: Native manifest and script qualification offline
         run: docker run --rm --network none --user "$(id -u):$(id -g)" --env HOME=/tmp --env PYTHONDONTWRITEBYTECODE=1 --env GIT_CONFIG_COUNT=1 --env GIT_CONFIG_KEY_0=core.autocrlf --env GIT_CONFIG_VALUE_0=false --volume "$PWD:$PWD" --workdir "$PWD" android-manifest-r3:swift644 python3 -B qa/qualify.py
