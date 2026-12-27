@@ -1,4 +1,4 @@
-name: Native Rust build cache 4163
+name: Native Rust build cache 4163 R2
 on:
   push:
     branches: [qa/native-rust-cache-4163]
@@ -30,7 +30,8 @@ jobs:
           test "$(git hash-object packages/TelegramHost/build.py)" = c0a4b891ff59d93d860f9fa52dadc72fddab7242
           test "$(git hash-object packages/TelegramHost/unchanged.py)" = 95e7d5cb02c7eeb874abd9643ca822e91aa02db3
           test "$(git hash-object packages/TelegramHost/test_native_outputs.py)" = f243e14fe7df2682ed59c198ae0fb84a7e71a880
-          test "$(git hash-object rust/app/build.sh)" = 96c3d2add7df3e2c365b2867a828784d2049ad5c
+          test "$(git hash-object rust/app/build.sh)" = c39d1f7774ae72a07ffab481604d5eff6674b88d
+          test "$(git hash-object core-xprojects/keep-c-functions.sh)" = 9d4be428d58cc336ba8406defab7b579239f0fd3
           git diff --name-only HEAD^ HEAD
           python --version
           rustc --version
@@ -58,8 +59,9 @@ jobs:
               base=pathlib.Path(temp).resolve(); root=base/'checkout'; app=root/'rust/app'; engine=base/'engine'; scratch=base/'scratch'; window=root/'packages/Loom/Devkit/gpui'; skins=root/'skins/OfficialSkins'
               for d in (app/'src',engine,scratch,window,skins): d.mkdir(parents=True,exist_ok=True)
               shutil.copyfile(top/'rust/app/build.sh',app/'build.sh')
+              (root/'core-xprojects').mkdir(); shutil.copyfile(top/'core-xprojects/keep-c-functions.sh',root/'core-xprojects/keep-c-functions.sh')
               (app/'Cargo.toml').write_text('[package]\nname="telegram-rust"\nversion="0.1.0"\nedition="2024"\n[lib]\npath="src/lib.rs"\n',encoding='utf-8')
-              (app/'src/lib.rs').write_text('pub fn answer() -> u32 { 42 }\n',encoding='utf-8')
+              (app/'src/lib.rs').write_text('#[unsafe(no_mangle)] pub extern "C" fn telegram_fixture_answer() -> u32 { 42 }\n',encoding='utf-8')
               subprocess.run(['cargo','generate-lockfile','--offline'],cwd=app,check=True)
               opt=SimpleNamespace(services=None,configuration='release',sample_account=False)
               def stable(call):
