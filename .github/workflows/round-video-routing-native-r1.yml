@@ -1,4 +1,4 @@
-name: Round video routing native qualification R5
+name: Round video routing native diagnostic R6
 on:
   push:
     branches: [qa/round-video-routing-3882-r1]
@@ -99,7 +99,7 @@ jobs:
           echo "TELEGRAM_ENGINE=$engine" >> "$GITHUB_ENV"
           cd "$engine"
           cargo build --release --manifest-path native/Cargo.toml
-      - name: Apply exact fixture only and build native ChatUI
+      - name: Apply exact R5 fixture and candidate with diagnostic traces
         run: |
           set -euo pipefail
           test "$(git hash-object packages/ChatInputPanel/Sources/ChatInputPanel/ChatInputRecordingPanel.swift)" = "662cbdd7f538b98cfa817ea240cb3d15341886eb"
@@ -119,52 +119,48 @@ jobs:
           git apply fixture.patch
           test "$(git hash-object packages/ChatUI/Tests/ChatUITests/ChatRecordingPanelFlowTests.swift)" = "c5e90c02b1c358d0096c109af3d5feb1211b64e1"
           test "$(git hash-object packages/ChatUI/Tests/ChatUITests/ChatRecordingPointerTests.swift)" = "980bc2f62c6f64240fefc5d965ee872bf7faf98f"
-          git diff --check
-          F=()
-          if [ "$RUNNER_OS" = Windows ]; then F+=(-Xcxx -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH); fi
-          swift build --build-tests --package-path packages/ChatUI --scratch-path .build/round-routing "${F[@]}" > baseline-build.log 2>&1 || { tail -120 baseline-build.log; exit 1; }
-      - name: Reproduce the routing assertions on unmodified production
-        run: |
-          set -euo pipefail
-          F=()
-          if [ "$RUNNER_OS" = Windows ]; then F+=(-Xcxx -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH); fi
-          set +e
-          timeout 300 swift test --skip-build --package-path packages/ChatUI --scratch-path .build/round-routing "${F[@]}" --filter 'ChatHistoryMediaModeTests/testAPausedRoundPreview' > stock-routing.log 2>&1
-          status=$?
-          set -e
-          cat stock-routing.log
-          python - "$status" <<'PY_STOCK'
-          import os,pathlib,re,sys
-          s=pathlib.Path("stock-routing.log").read_text(encoding="utf-8",errors="replace")
-          assert re.search(r"Executed 2 tests?, with [0-9]+ failures?",s),s[-5000:]
-          if sys.argv[1]=="0":
-              assert os.environ["RUNNER_OS"]=="Windows", "Linux source hypothesis not reproduced"
-          else:
-              assert sys.argv[1]=="1", "native test crashed or timed out"
-              failures=[line for line in s.splitlines() if "error:" in line and "XCTAssert" in line]
-              assert failures and all(re.search(r"ChatRecordingPointerTests\.swift:(96|98|115|117):",line) for line in failures),failures
-          PY_STOCK
-          timeout 300 swift test --skip-build --package-path packages/ChatUI --scratch-path .build/round-routing "${F[@]}" --filter 'ChatHistoryMediaModeTests/testAnotherModalStillBlocksThePausedRoundSend' > stock-other-modal.log 2>&1
-          cat stock-other-modal.log
-          grep -E 'Executed 1 test[s]?, with 0 failures?' stock-other-modal.log
-      - name: Apply one guarded routing change and repeat
-        run: |
-          set -euo pipefail
           git apply --check source.patch
           git apply source.patch
           test "$(git hash-object packages/ChatInputPanel/Sources/ChatInputPanel/ChatInputRecordingPanel.swift)" = "fe9bb7cb35afe12ca8525d71744e0c31764b1704"
+          test "$(git -C packages/Loom hash-object Sources/LoomUI/Portable/WindowRouter.swift)" = "a6ffd2b9cd5025a22406519c3b4ea99550de79c0"
+          python - <<'PY_DIAGNOSTIC'
+          import pathlib
+          def replace(s,old,new):
+              assert s.count(old)==1,(old,s.count(old))
+              return s.replace(old,new)
+          p=pathlib.Path('packages/ChatInputPanel/Sources/ChatInputPanel/ChatInputRecordingPanel.swift'); s=p.read_text()
+          s=replace(s,'        return rect.contains(parent.pointerLocation)','        let inside = rect.contains(parent.pointerLocation)\n        if id.hasPrefix("rec.") { print("R6 mouseInside", id, rect, parent.pointerLocation, inside) }\n        return inside')
+          s=replace(s,'        return view.bounds.contains(view.convert(point, from: nil))','        let inside = view.bounds.contains(view.convert(point, from: nil))\n        print("R6 isOverPreview", point, view.bounds, inside)\n        return inside')
+          s=replace(s,'    private func perform(_ name: String, _ args: [Value]) {','    private func perform(_ name: String, _ args: [Value]) {\n        if name.hasPrefix("partTrim") { print("R6 perform", name, args.count) }')
+          s=replace(s,'            if self.draggingPreview { return .rejected }','            print("R6 panel drag", self.draggingPreview, self.state)\n            if self.draggingPreview { return .rejected }')
+          s=replace(s,'            pickingShape = pickerPosition(event) != nil','            print("R6 panel down", self.isPaused, self.isVideoRecorder, event.locationInWindow)\n            pickingShape = pickerPosition(event) != nil')
+          s=replace(s,'            if LoomModals.find(LoomScreenModal.self, above: ownPreview) != nil { return .rejected }','            print("R6 ownPreview", ownPreview != nil)\n            if LoomModals.find(LoomScreenModal.self, above: ownPreview) != nil { print("R6 panel down modal rejected"); return .rejected }')
+          s=replace(s,'            if self.shouldPassMouseEvent(includeNavigation: true) { return .invokeNext }','            if self.shouldPassMouseEvent(includeNavigation: true) { print("R6 panel down pass navigation"); return .invokeNext }')
+          s=replace(s,'                self.draggingPreview = true\n                return .invokeNext','                print("R6 panel starts preview drag")\n                self.draggingPreview = true\n                return .invokeNext')
+          s=replace(s,'            self?.draggingPreview = false','            print("R6 panel up", self?.draggingPreview as Any)\n            self?.draggingPreview = false'); p.write_text(s)
+          p=pathlib.Path('packages/Loom/Sources/LoomUI/Portable/WindowRouter.swift'); s=p.read_text()
+          s=replace(s,'        if taken { return true }\n        if event.eventKind == .primaryDown { router.dropsPress','        let r6Trace = [.primaryDown, .primaryDragged, .primaryUp].contains(event.eventKind)\n        if r6Trace { print("R6 route", event.eventKind, event.locationInWindow, "routerTaken", taken, "key", isKeyWindow) }\n        if taken { return true }\n        if event.eventKind == .primaryDown { router.dropsPress')
+          s=replace(s,'        if router.dropsPress, [.primaryDown, .primaryDragged, .primaryUp].contains(event.eventKind) { return true }','        if router.dropsPress, [.primaryDown, .primaryDragged, .primaryUp].contains(event.eventKind) { print("R6 dropped press"); return true }')
+          s=replace(s,'        let receiver = LoomPointerTracking.receiver(of: event, in: self)','        let receiver = LoomPointerTracking.receiver(of: event, in: self)\n        if r6Trace { print("R6 receiver", receiver.map { String(describing: type(of: $0)) } ?? "nil") }')
+          s=replace(s,'        if let modal = modalBlocking(receiver) {','        if let modal = modalBlocking(receiver) {\n            if r6Trace { print("R6 modal blocking") }')
+          s=replace(s,'        if hit != nil { return true }','        if r6Trace { print("R6 view hit", hit.map { String(describing: type(of: $0)) } ?? "nil") }\n        if hit != nil { return true }'); p.write_text(s)
+          p=pathlib.Path('packages/ChatUI/Tests/ChatUITests/ChatRecordingPointerTests.swift'); s=p.read_text()
+          s=replace(s,'                stage.window.mouse(.mouseDown, at: start)','                print("R6 test drag", id, frame, start, end)\n                stage.window.mouse(.mouseDown, at: start)'); p.write_text(s)
+          PY_DIAGNOSTIC
           git diff --check
-          F=()
-          if [ "$RUNNER_OS" = Windows ]; then F+=(-Xcxx -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH); fi
-          swift build --build-tests --package-path packages/ChatUI --scratch-path .build/round-routing "${F[@]}" > candidate-build.log 2>&1 || { tail -120 candidate-build.log; exit 1; }
-          timeout 300 swift test --skip-build --package-path packages/ChatUI --scratch-path .build/round-routing "${F[@]}" --filter 'ChatHistoryMediaModeTests/testAPausedRoundPreview' > candidate-routing.log 2>&1 || { cat candidate-routing.log; exit 1; }
-          cat candidate-routing.log
-          grep -E 'Executed 2 tests?, with 0 failures?' candidate-routing.log
-          timeout 300 swift test --skip-build --package-path packages/ChatUI --scratch-path .build/round-routing "${F[@]}" --filter 'ChatHistoryMediaModeTests/testAnotherModalStillBlocksThePausedRoundSend' > candidate-other-modal.log 2>&1 || { cat candidate-other-modal.log; exit 1; }
-          grep -E 'Executed 1 test[s]?, with 0 failures?' candidate-other-modal.log
-          timeout 300 swift test --skip-build --package-path packages/ChatUI --scratch-path .build/round-routing "${F[@]}" --filter 'ChatHistoryMediaModeTests/(testAShortPressSendsOnceAndTheClosedRecorderHearsNothing|testReleasingAwayFromTheButtonDiscardsUntilTheRecordingIsLocked|testATrimmedRangeSurvivesAResizeAndIsSentOnce)' > candidate-regressions.log 2>&1 || { cat candidate-regressions.log; exit 1; }
-          cat candidate-regressions.log
-          grep -E 'Executed 3 tests?, with 0 failures?' candidate-regressions.log
+          swift build --build-tests --package-path packages/ChatUI --scratch-path .build/round-routing > diagnostic-build.log 2>&1 || { tail -120 diagnostic-build.log; exit 1; }
+      - name: Trace the candidate gesture without changing assertions
+        run: |
+          set -euo pipefail
+          set +e
+          timeout 300 swift test --skip-build --package-path packages/ChatUI --scratch-path .build/round-routing --filter 'ChatHistoryMediaModeTests/testAPausedRoundPreview' > diagnostic-routing.log 2>&1
+          status=$?
+          set -e
+          cat diagnostic-routing.log
+          echo "DIAGNOSTIC EXIT $status"
+          grep -E 'R6 test drag|R6 panel down|R6 route' diagnostic-routing.log
+          test "$status" = 0 -o "$status" = 1
+          grep -E 'Executed 2 tests?, with [0-9]+ failures?' diagnostic-routing.log
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
