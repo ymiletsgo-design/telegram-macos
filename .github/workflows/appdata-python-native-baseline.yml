@@ -1,4 +1,4 @@
-name: AppDataPlugin native Windows Python launcher candidate R2
+name: AppDataPlugin native Windows Python launcher candidate R3 new Rust pin
 on:
   push:
     branches: [qa/appdata-python-launcher-3286]
@@ -19,7 +19,7 @@ jobs:
           git config --global url."https://github.com/".insteadOf "git@github.com:"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: 4c4cc0731a999778bb9baef96a36bacf1c180412
+          ref: a69d6590dff26cfa62db2ddfeef906ca3b080d9c
           persist-credentials: false
       - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
         with:
@@ -29,16 +29,16 @@ jobs:
       - name: Confirm exact sources
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "4c4cc0731a999778bb9baef96a36bacf1c180412"
-          test "$(git hash-object packages/TelegramHost/build.py)" = "fce04f361bc594839774aa5e1689dc7cdde34ca4"
+          test "$(git rev-parse HEAD)" = "a69d6590dff26cfa62db2ddfeef906ca3b080d9c"
+          test "$(git hash-object packages/TelegramHost/build.py)" = "202e1248089d381d536de60634cbee74afff38bb"
           test "$(git hash-object packages/LoomTelegramAPI/Plugins/AppDataPlugin/plugin.swift)" = "2600267b166f6ba6890c018e6ed6aa5c99632b48"
           git submodule update --init --depth 1 -- packages/Loom
-          test "$(git -C packages/Loom rev-parse HEAD)" = "8b1e4142494e75168c4ed4ce01cc195707738e2b"
+          test "$(git -C packages/Loom rev-parse HEAD)" = "352b934c7837bc68d828ea7ca05b403dfac044e1"
           swift --version
       - name: Compare exact stock and candidate SwiftPM launcher
         run: |
           set -euo pipefail
-          git fetch --no-tags https://github.com/ymiletsgo-design/telegram-macos.git 2b2fc49fa7eacafcffa50c442ba7ec882d57e24f
+          git fetch --no-tags https://github.com/ymiletsgo-design/telegram-macos.git e56a0f17acff7de37f0125fba3bb494945a597b6
           git checkout FETCH_HEAD -- packages/TelegramHost/test_build_python.py
           test "$(git hash-object packages/TelegramHost/test_build_python.py)" = "550bc6146c44c6f533f0f118bc8811d718424ffb"
           cat > appdata_probe.py <<'PY'
@@ -79,7 +79,7 @@ jobs:
           assert "PYTHON" not in os.environ
           subprocess.run(["git", "checkout", "FETCH_HEAD", "--", "packages/TelegramHost/build.py"], cwd=root, check=True)
           blob = subprocess.check_output(["git", "hash-object", "packages/TelegramHost/build.py"], cwd=root, text=True).strip()
-          assert blob == "338b139b8b75eefa0246dd3cb67939143322db20", blob
+          assert blob == "11c9430f6101aca947775bdd529b6e8dc0bcaece", blob
           run = runpy.run_path(str(source / "build.py"), run_name="qa_candidate_build")["run"]
           assert unit() == 0
           control = attempt("CANDIDATE_WITHOUT_PYTHON_ON_PATH")
@@ -95,6 +95,6 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: appdata-python-native-r2
+          name: appdata-python-native-r3
           path: appdata-native.log
           retention-days: 7
