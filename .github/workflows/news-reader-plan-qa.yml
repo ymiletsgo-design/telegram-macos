@@ -1,0 +1,71 @@
+name: News reader Rust stage 1 native checks (fork QA only)
+on:
+  push:
+    branches: [qa/news-reader-plan-r1]
+    paths: ['.github/workflows/news-reader-plan-qa.yml']
+permissions:
+  contents: read
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2022, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Git byte settings
+        run: |
+          git config --global core.autocrlf false
+          git config --global url."https://github.com/".insteadOf "git@github.com:"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 3
+          persist-credentials: false
+      - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
+        with:
+          swift-version: swift-6.4.4-release
+          swift-build: 6.4.4-RELEASE
+      - name: Exact toolchains and source
+        run: |
+          set -euxo pipefail
+          if [ "$(uname -s)" = Darwin ]; then
+            swift_bin="$HOME/Library/Developer/Toolchains/swift-6.4.4-RELEASE.xctoolchain/usr/bin"
+            test -x "$swift_bin/swiftc"
+            export PATH="$swift_bin:$PATH"
+            echo "$swift_bin" >> "$GITHUB_PATH"
+          fi
+          swiftc --version | tee swift-version.log
+          grep -E '^(Apple )?Swift version 6[.]4[.]4([[:space:]]|$)' swift-version.log
+          rustup toolchain install 1.100.1 --profile minimal
+          export RUSTUP_TOOLCHAIN=1.100.1
+          echo RUSTUP_TOOLCHAIN=1.100.1 >> "$GITHUB_ENV"
+          rustc --version | tee rust-version.log
+          test "$(git rev-parse HEAD:packages/NewsUI/Sources/NewsUI/NewsReaderPreparer.swift)" = 15f43aa395f83e399e46bc6f9285d0a21b2fca17
+          git diff --check HEAD~2 HEAD
+          git submodule update --init --depth 1 -- packages/Loom
+      - name: Locked workspace and Rust tests
+        run: |
+          set -euxo pipefail
+          cargo metadata --locked --no-deps --manifest-path rust/Cargo.toml > metadata.json
+          cargo test --locked --release --manifest-path rust/Cargo.toml -p telegram-news-reader-plan | tee rust-tests.log
+      - name: Native Swift and Rust differential
+        run: |
+          set -euxo pipefail
+          python_bin=python3
+          command -v "$python_bin" || python_bin=python
+          "$python_bin" rust/news-reader-plan/compare.py | tee parity.log
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: news-reader-plan-${{ matrix.os }}
+          path: |
+            swift-version.log
+            rust-version.log
+            rust-tests.log
+            parity.log
+            metadata.json
+          retention-days: 7
