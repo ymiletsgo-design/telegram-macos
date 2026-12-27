@@ -1,0 +1,87 @@
+name: AppDataPlugin native Windows Python launcher baseline
+on:
+  push:
+    branches: [qa/appdata-python-launcher-3286]
+permissions:
+  contents: read
+jobs:
+  reproduce:
+    runs-on: windows-2022
+    timeout-minutes: 75
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - run: |
+          git config --global core.autocrlf false
+          git config --global core.longpaths true
+          git config --global core.symlinks true
+          git config --global url."https://github.com/".insteadOf "git@github.com:"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 4c4cc0731a999778bb9baef96a36bacf1c180412
+          persist-credentials: false
+      - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
+        with:
+          swift-version: swift-6.4.4-release
+          swift-build: 6.4.4-RELEASE
+          installer-args: OptionsInstallAssertsToolchain=0 OptionsInstallNoAssertsToolchain=1
+      - name: Confirm exact sources
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "4c4cc0731a999778bb9baef96a36bacf1c180412"
+          test "$(git hash-object packages/TelegramHost/build.py)" = "fce04f361bc594839774aa5e1689dc7cdde34ca4"
+          test "$(git hash-object packages/LoomTelegramAPI/Plugins/AppDataPlugin/plugin.swift)" = "2600267b166f6ba6890c018e6ed6aa5c99632b48"
+          git submodule update --init --depth 1 -- packages/Loom
+          test "$(git -C packages/Loom rev-parse HEAD)" = "8b1e4142494e75168c4ed4ce01cc195707738e2b"
+          swift --version
+      - name: Real SwiftPM target through original build.py run helper
+        run: |
+          set -euo pipefail
+          cat > appdata_probe.py <<'PY'
+          import os, pathlib, runpy, shutil, subprocess, sys
+          root = pathlib.Path.cwd()
+          source = root / "packages/TelegramHost"
+          sys.path.insert(0, str(source))
+          run = runpy.run_path(str(source / "build.py"), run_name="qa_original_build")["run"]
+          interpreter = pathlib.Path(sys.executable).resolve()
+          assert interpreter.is_file()
+          original_path = os.environ.get("PATH", "")
+          def real_python(folder):
+              folder = folder.strip('" ')
+              if not folder or "windowsapps" in folder.lower(): return False
+              return any((pathlib.Path(folder) / name).is_file() for name in ("python.exe", "python3.exe"))
+          os.environ["PATH"] = os.pathsep.join(p for p in original_path.split(os.pathsep) if not real_python(p))
+          os.environ.pop("PYTHON", None)
+          print("Actual running interpreter exists:", interpreter.is_file(), flush=True)
+          print("Remaining python on PATH:", shutil.which("python"), flush=True)
+          assert shutil.which("swift"), "Swift removed inadvertently"
+          remaining = shutil.which("python")
+          assert remaining is None or "windowsapps" in remaining.lower(), remaining
+          args = ("swift", "build", "--package-path", root / "packages/LoomTelegramAPI", "--scratch-path", root / ".build/appdata-probe", "--manifest-cache", "none", "--target", "LoomTelegramAPI", "-Xcxx", "-D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH")
+          def attempt(label):
+              print("BEGIN", label, flush=True)
+              try:
+                  run(*args, cwd=root)
+              except subprocess.CalledProcessError as e:
+                  print(label, "EXIT", e.returncode, flush=True)
+                  return e.returncode
+              print(label, "EXIT 0", flush=True)
+              return 0
+          stock = attempt("STOCK")
+          os.environ["PYTHON"] = str(interpreter)
+          control = attempt("EXPLICIT_PYTHON_CONTROL")
+          generated = list((root / ".build/appdata-probe").rglob("AppData.swift"))
+          print("GENERATED_FILES", len(generated), flush=True)
+          assert stock != 0 and control == 0 and generated, (stock, control, generated)
+          PY
+          python -B appdata_probe.py > appdata-native.log 2>&1 || { tail -100 appdata-native.log; exit 1; }
+          cat appdata-native.log
+          grep -E "Plugin does not have access to a tool named .python.|no tool named .python." appdata-native.log
+          grep 'EXPLICIT_PYTHON_CONTROL EXIT 0' appdata-native.log
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: appdata-python-native-baseline
+          path: appdata-native.log
+          retention-days: 7
