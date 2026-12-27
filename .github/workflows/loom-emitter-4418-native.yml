@@ -1,0 +1,136 @@
+name: Loom emitter PR 4418 independent native comparison
+on:
+  push:
+    branches: [qa/loom-emitter-4418]
+permissions:
+  contents: read
+jobs:
+  emitter:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: TelegramMessenger/Loom
+          ref: 4910f7a5137187c5d05608ca8d75daa47ac41d0e
+          persist-credentials: false
+      - name: Exact stock and reviewed candidate only
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "4910f7a5137187c5d05608ca8d75daa47ac41d0e"
+          git fetch --no-tags --depth=2 https://github.com/Gwsq/Loom.git aad96665078fa132f18785ca20b99dd8d8b5e2e4
+          test "$(git rev-parse FETCH_HEAD)" = "aad96665078fa132f18785ca20b99dd8d8b5e2e4"
+          test "$(git rev-parse FETCH_HEAD^)" = "4910f7a5137187c5d05608ca8d75daa47ac41d0e"
+          test "$(git diff --name-only HEAD FETCH_HEAD | wc -l | tr -d ' ')" = 2
+          test "$(git hash-object rust/scene-3d/src/emitter.rs)" = "6bdfadf66560a453ea7f8ce178059b5868922af4"
+          test "$(git hash-object rust/scene-3d/tests/emitter.rs)" = "2505c7b594e697aa73ecba2d77e4869d2e6166f7"
+          rustc -Vv
+          cargo --version
+          uname -a
+          if [ "$RUNNER_OS" = Linux ]; then lscpu | grep -E 'Model name|Architecture|CPU\(s\)' || true; else powershell -NoProfile -Command 'Get-CimInstance Win32_Processor | Select-Object Name,NumberOfLogicalProcessors'; fi
+      - name: Native release tests and independent bitwise particle comparison
+        run: |
+          set -euo pipefail
+          mkdir -p qa-out
+          cat > rust/scene-3d/examples/independent_emitter.rs <<'RS'
+          #![forbid(unsafe_code)]
+          use loom_scene_3d::*;
+          use std::{env,fs::File,io::{BufWriter,Write},time::Instant};
+          fn dump(e: &Emitter, out: &mut impl Write) {
+              out.write_all(&(e.len() as u32).to_le_bytes()).unwrap();
+              for p in e.particles() {
+                  for v in p.position.into_iter().chain(p.velocity).chain(p.color).chain([p.age,p.life,p.size,p.angle]) {
+                      out.write_all(&v.to_bits().to_le_bytes()).unwrap();
+                  }
+              }
+          }
+          fn main() {
+              let args: Vec<String> = env::args().collect();
+              let n: usize = args[1].parse().unwrap();
+              let scenario = &args[2];
+              let radial = Field::new("radial", [0.,1.,0.], [0.,1.,0.], 5., None).unwrap();
+              let vortex = Field::new("vortex", [0.,0.,0.], [0.,1.,0.], 3., None).unwrap();
+              let fields = match scenario.as_str() {
+                  "radial" => vec![radial],
+                  "vortex" => vec![vortex],
+                  "mixed" => vec![radial,vortex,Field::new("radial",[0.,1.,0.],[0.,1.,0.],5.,Some([2.,2.,2.])).unwrap(),Field::new("vortex",[0.,0.,0.],[0.,1.,0.],3.,Some([2.,2.,2.])).unwrap()],
+                  _ => panic!("unknown scene"),
+              };
+              let mut spec = EmitterSpec { rate:10000., life:[60.;2], velocity:[1.,2.], area:[3.;3], volume:true, gravity:[0.,-9.8,0.], fields, ..Default::default() };
+              let mut e = Emitter::new(&spec);
+              e.advance(1., IDENTITY, n);
+              assert_eq!(e.len(),n);
+              spec.rate=0.; e.update(&spec);
+              let mut out=BufWriter::new(File::create(&args[3]).unwrap());
+              dump(&e,&mut out);
+              for _ in 0..30 { e.advance(1./60.,IDENTITY,n); }
+              let mut times=Vec::new();
+              for _ in 0..300 {
+                  let t=Instant::now(); e.advance(1./60.,IDENTITY,n); times.push(t.elapsed().as_nanos());
+              }
+              assert_eq!(e.len(),n); dump(&e,&mut out); out.flush().unwrap();
+              times.sort_unstable();
+              println!("{} {} particles median_ns={} p95_ns={}",scenario,n,times[150],times[285]);
+          }
+          RS
+          cat > qa-out/compare.py <<'PY'
+          import os, pathlib, shutil, subprocess, hashlib, filecmp
+          root=pathlib.Path.cwd(); out=root/'qa-out'
+          env=dict(os.environ,CARGO_TARGET_DIR=str(root/'qa-target'))
+          exe='.exe' if os.name=='nt' else ''
+          def run(*cmd): subprocess.run(list(cmd),check=True,env=env)
+          def capture(*cmd): return subprocess.check_output(list(cmd),env=env,text=True).strip()
+          def build(label):
+              for i in range(3):
+                  print(label,'release emitter test',i+1,flush=True)
+                  run('cargo','test','--manifest-path','rust/Cargo.toml','--release','--locked','--offline','-j','4','-p','loom-scene-3d','--test','emitter')
+              run('cargo','build','--manifest-path','rust/Cargo.toml','--release','--locked','--offline','-j','4','-p','loom-scene-3d','--example','independent_emitter')
+              dest=out/(label+exe); shutil.copy2(root/'qa-target/release/examples'/('independent_emitter'+exe),dest); return dest
+          stock=build('stock')
+          run('git','checkout','FETCH_HEAD','--','rust/scene-3d/src/emitter.rs','rust/scene-3d/tests/emitter.rs')
+          assert capture('git','hash-object','rust/scene-3d/src/emitter.rs')=='d732b104d44cc0429083fe4946ed41ade481da02'
+          assert capture('git','hash-object','rust/scene-3d/tests/emitter.rs')=='0e26c0306beff604f2e873a7c707408b33cee44e'
+          candidate=build('candidate')
+          equal=0
+          def trial(n,scene,round):
+              global equal
+              files={}
+              order=(('stock',stock),('candidate',candidate)) if round%2==0 else (('candidate',candidate),('stock',stock))
+              for label,binary in order:
+                  data=out/f'{label}-{scene}-{n}-{round}.bits';files[label]=data
+                  cmd=[str(binary),str(n),scene,str(data)]
+                  if os.name!='nt' and pathlib.Path('/usr/bin/time').exists():
+                      cmd=['/usr/bin/time','-f','peak_rss_kib=%M','-o',str(data.with_suffix('.rss')),*cmd]
+                  print(label,round,capture(*cmd),flush=True)
+                  rss=data.with_suffix('.rss')
+                  if rss.exists(): print(label,rss.read_text().strip(),flush=True)
+              a,b=files['stock'],files['candidate']
+              assert filecmp.cmp(a,b,shallow=False),f'particle bits differ: {n} {scene} {round}'
+              equal+=1
+              print('EQUAL_BYTES',a.stat().st_size,hashlib.sha256(a.read_bytes()).hexdigest(),flush=True)
+          for n in (63,64,65,200,7999): trial(n,'mixed',0)
+          for scene in ('radial','vortex','mixed'):
+              for i in range(3): trial(8000,scene,i)
+          print('COMPARED_PAIRS',equal,flush=True)
+          assert equal==14
+          PY
+          python -B qa-out/compare.py 2>&1 | tee qa-out/results.log
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: emitter-4418-${{ matrix.os }}
+          path: |
+            qa-out/results.log
+            qa-out/*.bits
+            qa-out/*.rss
+            qa-out/compare.py
+            rust/scene-3d/examples/independent_emitter.rs
+          retention-days: 7
