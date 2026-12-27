@@ -1,0 +1,86 @@
+name: Update feed native differential (fork QA only)
+on:
+  push:
+    branches: [qa/update-feed-native-abi-r1]
+    paths: ['.github/workflows/feed-native-qa.yml']
+permissions:
+  contents: read
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Git source byte settings
+        run: |
+          git config --global core.autocrlf false
+          git config --global core.symlinks true
+          git config --global url."https://github.com/".insteadOf "git@github.com:"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 3
+          persist-credentials: false
+      - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
+        with:
+          swift-version: swift-6.4.4-release
+          swift-build: 6.4.4-RELEASE
+      - name: Exact toolchains and source preimages
+        run: |
+          set -euxo pipefail
+          if [ "$(uname -s)" = Darwin ]; then
+            swift_bin="$HOME/Library/Developer/Toolchains/swift-6.4.4-RELEASE.xctoolchain/usr/bin"
+            test -x "$swift_bin/swiftc"
+            export PATH="$swift_bin:$PATH"
+            echo "$swift_bin" >> "$GITHUB_PATH"
+            xcodebuild -version
+            sw_vers
+          fi
+          swiftc --version | tee swift-version.log
+          grep -E '^Swift version 6[.]4[.]4([[:space:]]|$)' swift-version.log
+          rustup toolchain install 1.96.1 --profile minimal
+          export RUSTUP_TOOLCHAIN=1.96.1
+          echo RUSTUP_TOOLCHAIN=1.96.1 >> "$GITHUB_ENV"
+          rustc --version --verbose | tee rust-version.log
+          tr -d '\r' < rust-version.log | grep -E '^release: 1[.]96[.]1$'
+          git cat-file -e 1ee88d1038249e8e1a8d07c7df070874350f1fdf^{commit}
+          git rev-parse HEAD
+          git submodule update --init --depth 1 -- packages/Loom
+          test "$(git -C packages/Loom rev-parse HEAD)" = 352b934c7837bc68d828ea7ca05b403dfac044e1
+          git diff --check 1ee88d1038249e8e1a8d07c7df070874350f1fdf HEAD
+      - name: Native approved crate tests and real whole Rust library
+        run: |
+          set -euxo pipefail
+          cargo fetch --manifest-path rust/Cargo.toml --locked
+          cargo test --release --locked --offline --manifest-path rust/Cargo.toml -p telegram-update-feed | tee rust-tests.log
+          bash rust/app/build.sh
+          ls -lah rust/app/build
+      - name: Native exact Swift reference versus real application bridge
+        run: |
+          set -euxo pipefail
+          export PYTHONUTF8=1
+          python_bin=python3
+          command -v "$python_bin" || python_bin=python
+          "$python_bin" --version
+          "$python_bin" qa-feed-native/qa/native-diff.py --repo . --out native-feed-golden --fixture-only | tee native-golden.log
+          "$python_bin" qa-feed-native/qa/native-diff.py --repo . --out native-feed-full | tee native-full.log
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: update-feed-native-${{ matrix.os }}
+          path: |
+            swift-version.log
+            rust-version.log
+            rust-tests.log
+            native-golden.log
+            native-full.log
+            native-feed-golden/environment.txt
+            native-feed-golden/*.jsonl
+            native-feed-full/environment.txt
+            native-feed-full/*.jsonl
+          retention-days: 7
