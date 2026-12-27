@@ -1,0 +1,271 @@
+name: QA only - Android Linux release APK build R4 (no device test)
+on:
+  push:
+    branches: [qa/android-linux-release-build-r4]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    if: github.repository == 'ymiletsgo-design/telegram-macos' && github.event.repository.private == false && github.event.repository.fork == true && github.ref == 'refs/heads/qa/android-linux-release-build-r4' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    env:
+      GIT_TERMINAL_PROMPT: '0'
+    steps:
+      - name: Materialize hash pinned QA only payload
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p qa evidence
+          python3 - <<'PYCODE'
+          import base64,zlib,hashlib,pathlib
+          payload={'manifest.json': ('2931b2ca4cd5f6a02fa3b29b4aea515b250447d86c71e3e6a3a0e9f24b14da1d', 'eNqVk01L3DEQxu9+CtmzaCaZTCa9CRV6KZTSu2Reon9c3cXdUkT87p1V9OJS6CGHDHmG/OZ55vnk9HQ1ttvr7fKw+nK6oklteJupA1Euw5qIGloHk4rZs9GYlPvq7F243mzur2+W/Xp5uDt0YAFHwIwdvVUgVnRD9QSq0GtLrRX2LG8d5rL2Xcie4xLX7dC7ceO7i1++9pvHcf9ts9tf/Hirnu/+LHP/8Tiey9P+VQ0JG5y9V3e3I1c6/KW3XIXdkyFlGiRpcPJWDDtUpdqGggNLqIdiyXMqY3AmVKKCvProKeuNHDqqg8dQ2ijizX2ipjIIFUQaMniLQbXSYfUqfDn7F9blgz1uFruQ38vazne3x8ioQT8C1oxJO0uimQwQPaXsVKTnrNWnBxp5+MRgkNgwxTehBqeaKEv7DBa9crEKOQHF2KBmoMQjtel5qEQocMxs8j9gP68uv36/Or+3Y2RY+Jhljhb56T4GiosVK2S96DBSdyhmOjNrj4g69VFwtlpTBCwiG2Uen8maTvdiBF7Do0xpTJ6zcsrGE80j6oyd5/+QBcL++s237dPRRBbOx4zrNrTPFH41ldxKI8Js2WYEMOBKraWOEPcqwCkW5uAalDrnAOV6xDjKtYJwlRprGel2o2aJyhwZJNaVlclHfU/kyeG8nPwF2dcORA=='), 'pins.json': ('890a7910b2c054fe7c62acf92187e533af314651f9b0af223971c3e89ea8ea3d', 'eNqllU1v3EYMhu/+FcGeu/IM5zs3u12fcmp/wIIz5KwFy9JCH3bTIP+9lOyNk9YtChTYg1YDPuTwfUl9ufrwYYfn8+7jh52vPiCHqpL2HgxSyLmQpaQpOwsM5LF6SLuf1qBTO3dt/zBJ5Bf5L2/OWB7wxNP1p2F4XIExa7bagk2Wg9M+FstkCytdik4uqBBMZMgbUADzfTvS/ozj/Pn6uaUTz/sJe8rD7yuNctKp6KKKrbpkSMAZDVYdglWoorURCcFdaNOSHwdaOilo7oZ5bnmlJKCaIhVQKReTpELnA5dgMZboUWF1YBLxe5TTcXieV4hk12CNxLtihBW9BblRzYEjxUq+Ko0F34cU7LppK0WrQpKNSa7hNDq2vhhVldPKV06kVchWv3ehrs3nsZ0eceUw5hwh+VK8w2gSJApGGsMevKvaELrqBfReNW3/Gadxa6+JxpLmCozMKgYHkJmSyYBKczJF+uZ03Ank6+aApccnbDvMHR+lmiec+dgO0/HVGSvUQPFiKCsd9TFgjrpmiJGLVQUDVVcTOY4vDtjRUJZH7mem43nJXVs2HHYzj73AtypTAJdKImW0UgTRokZdWUsPLcSQXAxQankBruE9Tyvw73b93m2P83kc5mHP/antt0SgMyIV0qUCSDtEV8lYFEUfxDA1O8y1hvCed2eS36ZMTNYZn6GKsoJLpqYUxKgEhLUma3TWieitp9NzW+fjPAxduce2f6t2GbuVeD/P5+nj9TUNz303IDVbQDOMp+vtae8b29j9yB3jxNdLXvp5AavsD8e/Hj4dbn47vPdufwlplG1mHJvTH998cy/T5TcVxPuuUHBeBNA6ZK9DrSUg5IrgQQVTIITAWcuDZ9EZavExe4bI1X8jticRdhn5+MYuWsmeyFmMRzVqxSp5G20pTqZEBR0Sl1ydKRFcEcMW5RJJD01M4INOF/ZrC44P/HnFOri9DQfzywHiTdC3B4DDz8rd3R3uorqJ3t/acJOivruED3ni8Wl14shP7bCIkXBun/g4LqsqTievrFI+qL9oJwtrHFo6TvTwf9V7Re0F9V/lu6RvxIhtxTKLmtTxPyqpoGRRz8k2VcTSXSUr1jgC2dzZhxSYtfHS6irbgWWITfJgfbUIStyvLsSWZG7b2vK2S/6lsDer9/SyIlSjGi3QaF5xu0sLzx3OdRjXb4nx20le2o628dg2qPES+xo0LtOPg7PTjayIy3HB8TQcX3PaRjewu/p69ScbwATg'), 'verify.py': ('9ec692c65ab1a9650769c403daf136e9d6caeda079a981958d0eacbe18c9eaea', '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')}
+          for name,(expected,encoded) in payload.items():
+              data=zlib.decompress(base64.b64decode(encoded));assert hashlib.sha256(data).hexdigest()==expected
+              file=pathlib.Path('qa')/name;assert not file.exists();file.write_bytes(data);assert hashlib.sha256(file.read_bytes()).hexdigest()==expected;print(name,expected)
+          PYCODE
+      - name: Verify the exact R1 aapt2 receipt and negative controls before native build
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > qa/badging-gate.py <<'PYCODE'
+          import base64, hashlib, sys
+          from pathlib import Path
+
+          # Actual aapt2 36.0.0 output, native R1 artifact 17926075507 / job 160704569022.
+          FIXTURE = base64.b64decode("cGFja2FnZTogbmFtZT0nb3JnLnRlbGVncmFtLmxvb20ucHJldmlldycgdmVyc2lvbkNvZGU9JzEnIHZlcnNpb25OYW1lPScwLjEnIHBsYXRmb3JtQnVpbGRWZXJzaW9uTmFtZT0nMTYnIHBsYXRmb3JtQnVpbGRWZXJzaW9uQ29kZT0nMzYnIGNvbXBpbGVTZGtWZXJzaW9uPSczNicgY29tcGlsZVNka1ZlcnNpb25Db2RlbmFtZT0nMTYnCm1pblNka1ZlcnNpb246JzI4Jwp0YXJnZXRTZGtWZXJzaW9uOiczNicKdXNlcy1wZXJtaXNzaW9uOiBuYW1lPSdhbmRyb2lkLnBlcm1pc3Npb24uSU5URVJORVQnCnVzZXMtcGVybWlzc2lvbjogbmFtZT0nYW5kcm9pZC5wZXJtaXNzaW9uLkFDQ0VTU19ORVRXT1JLX1NUQVRFJwphcHBsaWNhdGlvbi1sYWJlbDonVGVsZWdyYW0gTG9vbScKYXBwbGljYXRpb24taWNvbi0xNjA6J3Jlcy9taXBtYXAtbWRwaS12NC9pY29uLnBuZycKYXBwbGljYXRpb24taWNvbi0yNDA6J3Jlcy9taXBtYXAtaGRwaS12NC9pY29uLnBuZycKYXBwbGljYXRpb24taWNvbi0zMjA6J3Jlcy9taXBtYXAteGhkcGktdjQvaWNvbi5wbmcnCmFwcGxpY2F0aW9uLWljb24tNDgwOidyZXMvbWlwbWFwLXh4aGRwaS12NC9pY29uLnBuZycKYXBwbGljYXRpb24taWNvbi02NDA6J3Jlcy9taXBtYXAteHh4aGRwaS12NC9pY29uLnBuZycKYXBwbGljYXRpb246IGxhYmVsPSdUZWxlZ3JhbSBMb29tJyBpY29uPSdyZXMvbWlwbWFwLW1kcGktdjQvaWNvbi5wbmcnCmFwcGxpY2F0aW9uLWRlYnVnZ2FibGUKbGF1bmNoYWJsZS1hY3Rpdml0eTogbmFtZT0nb3JnLnRlbGVncmFtLmxvb20uYW5kcm9pZC5Mb29tSG9zdEFjdGl2aXR5JyAgbGFiZWw9JycgaWNvbj0nJwpmZWF0dXJlLWdyb3VwOiBsYWJlbD0nJwogIHVzZXMtZmVhdHVyZTogbmFtZT0nYW5kcm9pZC5oYXJkd2FyZS5mYWtldG91Y2gnCiAgdXNlcy1pbXBsaWVkLWZlYXR1cmU6IG5hbWU9J2FuZHJvaWQuaGFyZHdhcmUuZmFrZXRvdWNoJyByZWFzb249J2RlZmF1bHQgZmVhdHVyZSBmb3IgYWxsIGFwcHMnCm1haW4Kc3VwcG9ydHMtc2NyZWVuczogJ3NtYWxsJyAnbm9ybWFsJyAnbGFyZ2UnICd4bGFyZ2UnCnN1cHBvcnRzLWFueS1kZW5zaXR5OiAndHJ1ZScKbG9jYWxlczogJy0tXy0tJwpkZW5zaXRpZXM6ICcxNjAnICcyNDAnICczMjAnICc0ODAnICc2NDAnCm5hdGl2ZS1jb2RlOiAnYXJtNjQtdjhhJwo=")
+          FIXTURE_SHA = "3669c40191b62cc3beb9d6823123787cabcf8387a4006270dab3e353be47a8af"
+
+          def check(raw):
+              lines=raw.decode("utf-8", errors="strict").splitlines()
+              for key,expected,exact in (
+                  ("package:", "package: name='org.telegram.loom.preview'", False),
+                  ("minSdkVersion:", "minSdkVersion:'28'", True),
+                  ("targetSdkVersion:", "targetSdkVersion:'36'", True),
+                  ("native-code:", "native-code: 'arm64-v8a'", True),
+              ):
+                  fields=[line for line in lines if line.startswith(key)]
+                  if len(fields)!=1 or not (fields[0]==expected if exact else fields[0].startswith(expected+" ")):
+                      raise ValueError(f"wrong or ambiguous APK badging {key}: {fields!r}")
+              if any(line.startswith("sdkVersion:") for line in lines):
+                  raise ValueError("unexpected obsolete sdkVersion field for pinned aapt2 36.0.0")
+
+          def self_test():
+              if hashlib.sha256(FIXTURE).hexdigest()!=FIXTURE_SHA:
+                  raise ValueError("bad native R1 receipt fixture hash")
+              check(FIXTURE)
+              controls=(
+                  ("obsolete min SDK spelling", FIXTURE.replace(b"minSdkVersion:",b"sdkVersion:")),
+                  ("wrong minimum", FIXTURE.replace(b"minSdkVersion:'28'",b"minSdkVersion:'27'")),
+                  ("wrong target", FIXTURE.replace(b"targetSdkVersion:'36'",b"targetSdkVersion:'35'")),
+                  ("wrong package", FIXTURE.replace(b"org.telegram.loom.preview",b"org.telegram.loom.other")),
+                  ("foreign ABI", FIXTURE.replace(b"arm64-v8a",b"x86_64")),
+                  ("mixed ABI", FIXTURE.replace(b"'arm64-v8a'",b"'arm64-v8a' 'x86_64'")),
+                  ("missing min SDK", FIXTURE.replace(b"minSdkVersion:'28'\n",b"")),
+                  ("duplicate min SDK", FIXTURE+b"minSdkVersion:'28'\n"),
+                  ("ambiguous minimum spelling", FIXTURE+b"sdkVersion:'29'\n"),
+                  ("duplicate target", FIXTURE+b"targetSdkVersion:'36'\n"),
+                  ("duplicate ABI", FIXTURE+b"native-code: 'arm64-v8a'\n"),
+                  ("duplicate package", FIXTURE+b"package: name='org.telegram.loom.preview' versionCode='1'\n"),
+              )
+              for name,bad in controls:
+                  try: check(bad)
+                  except ValueError: pass
+                  else: raise RuntimeError("negative control accepted: "+name)
+              print(f"R1 exact native aapt2 receipt: PASS; {len(controls)} negative controls rejected")
+
+          if __name__=="__main__":
+              if sys.argv[1:]==["--self-test"]: self_test()
+              elif len(sys.argv)==2: check(Path(sys.argv[1]).read_bytes()); print("APK package, min SDK 28, target SDK 36, arm64-only badging: PASS")
+              else: raise SystemExit("usage: badging-gate.py --self-test | aapt2-badging.log")
+          PYCODE
+          echo "7ae337a36bb774813b19c04a3fbf64e3b439ab5c275700ea712bf3812523f801  qa/badging-gate.py" | sha256sum -c -
+          python3 -B qa/badging-gate.py --self-test | tee evidence/badging-gate-controls.log
+      - name: Disable checkout line ending conversion
+        shell: bash
+        run: |
+          git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ymiletsgo-design/telegram-macos
+          ref: 6f67ae7f0916623ad7bbcd4d91db542e2d6af629
+          path: app
+          persist-credentials: false
+          submodules: false
+          fetch-depth: 1
+      - name: Check out exact documented public native dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          exec > >(tee evidence/source-setup.log) 2>&1
+          # Exact public links only; the engine README's public alternate is necessary
+          # because the app's recorded Telegram-iOS gitlink is private.
+          test "$(git -C app rev-parse HEAD)" = '6f67ae7f0916623ad7bbcd4d91db542e2d6af629'
+          test "$(git -C app rev-parse HEAD:submodules/telegram-ios)" = '32c67f0439d687ab81fb288ec40ca7df5f9d5e8b'
+          git -C app -c url.https://github.com/.insteadOf=git@github.com: submodule update --init -- packages/Loom third-party/widget-sandbox submodules/tlottie submodules/tg_owt submodules/tgcalls submodules/libprisma submodules/tinyasr
+          git clone --filter=blob:none --single-branch --branch loom-macos-pin https://github.com/TelegramMessenger/Telegram-iOS.git app/submodules/telegram-ios
+          git -C app/submodules/telegram-ios checkout --detach d97259c9d03100d284a1a1fe1da3428795872cfc
+          git -C app/submodules/telegram-ios -c url.https://github.com/.insteadOf=git@github.com: submodule update --init -- third-party/mtproto-engine third-party/td/td
+          python3 - <<'PYCODE'
+          from pathlib import Path
+          import json,subprocess
+          p=json.loads(Path('qa/pins.json').read_text());app=Path('app');ios=app/'submodules/telegram-ios'
+          def git(folder,*args):return subprocess.check_output(['git','-C',str(folder),*args],text=True).strip()
+          for path,pin in p['gitlinks'].items():assert git(app,'rev-parse','HEAD:'+path)==pin and git(app/path,'rev-parse','HEAD')==pin and not git(app/path,'status','--porcelain','--ignore-submodules=all');print(path,pin)
+          assert git(ios,'rev-parse','HEAD')==p['documented_public_ios_alternate']
+          for path,pin in p['ios_nested_gitlinks'].items():assert git(ios,'rev-parse','HEAD:'+path)==pin and git(ios/path,'rev-parse','HEAD')==pin and not git(ios/path,'status','--porcelain','--ignore-submodules=all');print(path,pin)
+          assert not git(ios,'status','--porcelain','--ignore-submodules=all')
+          PYCODE
+          python3 -B qa/verify.py source app pre
+      - name: Provision official Swift Android SDK and pinned native tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          exec > >(tee evidence/toolchain-install.log) 2>&1
+          test "$(uname -sm)" = "Linux x86_64"
+          # Signed distro prerequisite packages and the actual official Swift archive
+          # verified first in native Gallery run 51960400670. No third-party action.
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ca-certificates curl git python3 clang-18 lld-18 llvm-18 cmake ninja-build meson nasm gperf make perl pkg-config gcc g++ build-essential unzip zip xz-utils zstd gnupg2 binutils libc6-dev libcurl4-openssl-dev libedit2 libgcc-13-dev libpython3-dev libsqlite3-0 libstdc++-13-dev libxml2-dev libncurses-dev libz3-dev tzdata libasound2-dev libssl-dev libzstd-dev libclang-dev openjdk-21-jdk-headless imagemagick
+          work="$RUNNER_TEMP/telegram-android-tools";mkdir -p "$work/swift" "$work/gnupg";chmod 700 "$work/gnupg"
+          export GNUPGHOME="$work/gnupg"
+          base='https://download.swift.org/swift-6.4.4-release/ubuntu2404/swift-6.4.4-RELEASE/swift-6.4.4-RELEASE-ubuntu24.04.tar.gz'
+          key='52BB7E3DE28A71BE22EC05FFEF80A866B47A981F'
+          curl --proto '=https' --tlsv1.2 -fsSL --retry 2 "$base" -o "$work/swift.tar.gz"
+          curl --proto '=https' --tlsv1.2 -fsSL --retry 2 "$base.sig" -o "$work/swift.tar.gz.sig"
+          printf '%s  %s
+          %s  %s
+          ' 'd43c5cd756284117b617ffc7a2bfa262073c2777eb13c26ef5f2fc68b6e28ef6' "$work/swift.tar.gz" 'c108c4bb93bdf810e096484cc5a3a07179ecbf53c825c4d1c059d9dd38926719' "$work/swift.tar.gz.sig" | tee evidence/swift-download.sha256 | sha256sum -c -
+          gpg --batch --keyserver keyserver.ubuntu.com --recv-keys "$key"
+          gpg --batch --status-fd 1 --verify "$work/swift.tar.gz.sig" "$work/swift.tar.gz" | tee evidence/swift-signature.log
+          python3 - <<'PYCODE'
+          from pathlib import Path
+          key='52BB7E3DE28A71BE22EC05FFEF80A866B47A981F';rows=[l.split() for l in Path('evidence/swift-signature.log').read_text().splitlines() if l.startswith('[GNUPG:] VALIDSIG ')]
+          assert len(rows)==1 and (rows[0][2]==key or rows[0][-1]==key)
+          PYCODE
+          tar -xzf "$work/swift.tar.gz" --strip-components=1 -C "$work/swift"
+          rm "$work/swift.tar.gz" "$work/swift.tar.gz.sig"
+          export JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64
+          export PATH="$work/swift/usr/bin:$JAVA_HOME/bin:$HOME/.cargo/bin:$PATH"
+          swift --version | tee evidence/swift.log;grep -q '^Swift version 6[.]4[.]4' evidence/swift.log
+          "$JAVA_HOME/bin/javac" -version 2>&1 | tee evidence/javac.log
+          # Use the runner's official Android SDK command-line tooling. No license
+          # acceptance or account sign-in is automated: missing acceptance is a blocker.
+          export ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          sdkmanager="$(command -v sdkmanager || true)"
+          [[ -n "$sdkmanager" ]] || sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          test -x "$sdkmanager"
+          "$sdkmanager" --version | tee evidence/sdkmanager.log
+          "$sdkmanager" --sdk_root="$ANDROID_HOME" --install 'platforms;android-36' 'build-tools;36.0.0' 'ndk;30.0.16248370' 'platform-tools' </dev/null 2>&1 | tee evidence/android-install.log
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/30.0.16248370"
+          cat "$ANDROID_NDK_HOME/source.properties" | tee evidence/ndk.properties
+          grep -Eq '^Pkg[.]Revision[[:space:]]*=[[:space:]]*30[.]0[.]16248370$' evidence/ndk.properties
+          cat "$ANDROID_HOME/build-tools/36.0.0/source.properties" | tee evidence/build-tools.properties
+          grep -Eq '^Pkg[.]Revision[[:space:]]*=[[:space:]]*36[.]0[.]0$' evidence/build-tools.properties
+          cat "$ANDROID_HOME/platforms/android-36/source.properties" | tee evidence/platform.properties
+          grep -Eq '^AndroidVersion[.]ApiLevel[[:space:]]*=[[:space:]]*36$' evidence/platform.properties
+          export PATH="$ANDROID_HOME/build-tools/36.0.0:$ANDROID_HOME/platform-tools:$PATH"
+          ndk="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64"
+          sha256sum "$ndk/bin/llvm-readelf" "$ndk/bin/llvm-strip" "$ndk/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" "$ANDROID_HOME/platforms/android-36/android.jar" "$ANDROID_HOME/build-tools/36.0.0/"{aapt2,d8,apksigner,zipalign} | tee evidence/android-tools.sha256
+          swift sdk install 'https://download.swift.org/swift-6.4.4-release/android-sdk/swift-6.4.4-RELEASE/swift-6.4.4-RELEASE_android.artifactbundle.tar.gz' --checksum 02cbb6152920de71709c135d21e4b6797ee136825f834ed68396246f4a20f770 2>&1 | tee evidence/swift-sdk-install.log
+          swift sdk list | tee evidence/swift-sdk-list.log
+          grep -Fxq 'swift-6.4.4-RELEASE_android' evidence/swift-sdk-list.log
+          runtime_root="${XDG_CONFIG_HOME:+$XDG_CONFIG_HOME/swiftpm}";runtime_root="${runtime_root:-$HOME/.swiftpm}/swift-sdks"
+          runtime="$runtime_root/swift-6.4.4-RELEASE_android.artifactbundle/swift-android/swift-resources/usr/lib/swift-aarch64/android"
+          test -f "$runtime/libswiftCore.so";sha256sum "$runtime/libswiftCore.so" | tee evidence/swift-runtime.sha256
+          command -v rustup
+          rustup toolchain install 1.100.0 --profile minimal --no-self-update
+          rustup target add aarch64-linux-android --toolchain 1.100.0
+          cargo +1.100.0 install cargo-ndk --version 4.1.2 --locked --root "$work/cargo-ndk"
+          export PATH="$work/cargo-ndk/bin:$PATH"
+          rustc +1.100.0 --version | tee evidence/rustc.log
+          cargo +1.100.0 ndk --version | tee evidence/cargo-ndk.log
+          grep -q '^rustc 1[.]100[.]0 ' evidence/rustc.log
+          grep -q '4[.]1[.]2' evidence/cargo-ndk.log
+          # Ensure the build.sh PATH prefix cannot silently choose another cargo-ndk.
+          prod_path="$HOME/.cargo/bin:$JAVA_HOME/bin:$ANDROID_HOME/build-tools/36.0.0:$PATH"
+          actual_ndk="$(PATH="$prod_path" command -v cargo-ndk)"
+          test "$(readlink -f "$actual_ndk")" = "$(readlink -f "$work/cargo-ndk/bin/cargo-ndk")"
+          printf '%s
+          ' "$actual_ndk" > evidence/cargo-ndk-selected.log
+          printf '%s
+          ' "$work/swift/usr/bin" "$JAVA_HOME/bin" "$HOME/.cargo/bin" "$work/cargo-ndk/bin" "$ANDROID_HOME/build-tools/36.0.0" "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          printf 'JAVA_HOME=%s
+          ANDROID_HOME=%s
+          ANDROID_NDK_HOME=%s
+          ' "$JAVA_HOME" "$ANDROID_HOME" "$ANDROID_NDK_HOME" >> "$GITHUB_ENV"
+          sha256sum "$(readlink -f "$(command -v swift)")" "$work/cargo-ndk/bin/cargo-ndk" | tee evidence/host-toolchain.sha256
+          uname -a | tee evidence/uname.log;df -h | tee evidence/disk-before.log;free -h | tee evidence/memory-before.log
+      - name: Stage actual engine and verify host graph and shell controls
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset TELEGRAM_API_ID TELEGRAM_API_HASH SAMPLE_ACCOUNT LOOM_ANDROID LOOM_ANDROID_HOST LOOM_HOST_LIBRARY LOOM_PLATFORM_SERVICES CLIENT_CALLS_LIBRARY CLIENT_NATIVE_LIBRARY VOICE_OPUS_LIBRARY
+          python3 -B app/tools/engine/stage.py "$GITHUB_WORKSPACE/engine" 2>&1 | tee evidence/engine-stage.log
+          test -f engine/Package.swift;test -f engine/native/Cargo.toml
+          sha256sum engine/Package.swift engine/native/Cargo.toml > evidence/staged-engine.sha256
+          export TELEGRAM_ENGINE="$GITHUB_WORKSPACE/engine" LOOM_PORTABLE=1
+          export LOOM_ANDROID_HOST="$GITHUB_WORKSPACE/app/packages/Loom/Devkit/android/target/aarch64-linux-android/release"
+          swift package --manifest-cache none --package-path "$GITHUB_WORKSPACE/app/packages/TelegramHost" dump-package > evidence/candidate-android-app.json
+          swift package --manifest-cache none --package-path "$GITHUB_WORKSPACE/app/packages/Loom/Devkit/desktop" dump-package > evidence/candidate-android-loom.json
+          python3 -B - <<'PYCODE'
+          import json
+          from pathlib import Path
+          p=json.loads(Path('evidence/candidate-android-app.json').read_text())
+          assert [v['name'] for v in p['products']]==['Telegram']
+          assert {v['name'] for v in p['targets']}=={'TelegramStart','CAndroidProcess','TelegramAndroid'}
+          raw=json.dumps(p)
+          assert '"LinuxServices"' not in raw and '"PlatformLinux"' not in raw and '"LinuxPortal"' not in raw
+          assert '--version-script=' in raw
+          PYCODE
+          python3 -B app/packages/TelegramHost/Android/test_build.py 2>&1 | tee evidence/candidate-host-controls.log
+          grep -Fq 'Ran 6 tests' evidence/candidate-host-controls.log
+          grep -Fxq 'OK' evidence/candidate-host-controls.log
+          python3 -B qa/verify.py source app post
+      - name: Build and verify real Linux host arm64 release APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset TELEGRAM_API_ID TELEGRAM_API_HASH SAMPLE_ACCOUNT SKIP_SWIFT PRODUCTS SWIFT_RUNTIME LOOM_ANDROID LOOM_HOST_LIBRARY LOOM_PLATFORM_SERVICES CLIENT_CALLS_LIBRARY VOICE_OPUS_LIBRARY
+          sha256sum -c evidence/host-toolchain.sha256
+          export TELEGRAM_ENGINE="$GITHUB_WORKSPACE/engine"
+          export LOOM_PORTABLE=1 LOOM_ANDROID_HOST="$GITHUB_WORKSPACE/app/packages/Loom/Devkit/android/target/aarch64-linux-android/release"
+          export CLIENT_NATIVE_LIBRARY="$TELEGRAM_ENGINE/native/target/aarch64-linux-android/release"
+          export RUSTUP_TOOLCHAIN=1.100.0
+          scratch="$RUNNER_TEMP/telegram-android-release"
+          test ! -e "$scratch"
+          test ! -e "$LOOM_ANDROID_HOST/libloomhost.so"
+          # Real compiler/cargo/aapt2/apksigner, never the controlled host-test seams.
+          printf '%s
+          ' 'CONFIGURATION=release; JOBS=3; exact committed app and Loom pins; no user API credentials; no SAMPLE_ACCOUNT overlay' > evidence/release-build-command.txt
+          CONFIGURATION=release JOBS=3 ENGINE="$TELEGRAM_ENGINE" SCRATCH="$scratch" bash app/packages/TelegramHost/Android/build.sh 2>&1 | tee evidence/release-build.log
+          apk="$scratch/TelegramAndroid.apk";test -s "$apk"
+          # Find actual native cross-compiled product location through SwiftBuild.
+          swift build --package-path "$GITHUB_WORKSPACE/app/packages/TelegramHost" --scratch-path "$scratch/swift" --swift-sdk swift-6.4.4-RELEASE_android --triple aarch64-unknown-linux-android28 --toolset "$GITHUB_WORKSPACE/app/packages/TelegramHost/Android/toolset.json" -c release --product Telegram --show-bin-path > evidence/actual-release-products-path.log
+          products="$(cat evidence/actual-release-products-path.log)";test -d "$products";test -f "$products/libTelegram.so"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$apk" | tee evidence/apksigner.log
+          "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -p 4 "$apk" | tee evidence/zipalign.log
+          "$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging "$apk" | tee evidence/apk-badging.log
+          python3 -B qa/badging-gate.py evidence/apk-badging.log | tee evidence/apk-badging-gate.log
+          python3 -B qa/verify.py apk "$apk" "$scratch" "$products" "$GITHUB_WORKSPACE/evidence"
+          python3 -B qa/verify.py source app post
+          # Only the verified APK + receipts. Never upload debug.jks, SDK directories,
+          # user credentials, or account data.
+          mkdir -p evidence/apk;cp "$apk" evidence/apk/TelegramAndroid.apk
+          sha256sum evidence/apk/TelegramAndroid.apk | tee evidence/apk.sha256
+          printf '%s
+          ' 'BUILD ONLY: actual device sample NOT RUN; #3887 release sample repair is separate.' | tee evidence/qualification-scope.txt
+          df -h | tee evidence/disk-after.log
+      - name: Record final exact source identities
+        if: always()
+        shell: bash
+        run: |
+          if [[ -d app/packages/Loom/.git || -f app/packages/Loom/.git ]]; then python3 -B qa/verify.py source app post; fi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: android-linux-release-build-r4-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 7
