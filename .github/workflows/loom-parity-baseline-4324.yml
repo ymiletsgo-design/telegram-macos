@@ -1,0 +1,134 @@
+name: Loom Rust parity baseline 4324
+on:
+  push:
+    branches: [qa/loom-parity-4324]
+permissions:
+  contents: read
+jobs:
+  proof:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 150
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: TelegramMessenger/Loom
+          ref: 16df16ed0f7705dc050cbbb25558fc9b189462f7
+          path: Loom
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: TelegramMessenger/telegram-macos
+          ref: 72c6a270f9e39f6fedfb442fb72c2f44b0fbb49c
+          path: App
+          persist-credentials: false
+          sparse-checkout: |
+            Telegram-Mac/en.lproj
+            packages/LoomTelegram/Sources/LoomTelegram/Resources
+            packages/CallsUI/Sources/CallsUI/Loom
+            packages/ChatUI/Sources/ChatUI/Loom
+      - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
+        with:
+          swift-version: swift-6.4.4-release
+          swift-build: 6.4.4-RELEASE
+      - name: Native portable proof tools
+        working-directory: Loom
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "16df16ed0f7705dc050cbbb25558fc9b189462f7"
+          test "$(git -C ../App rev-parse HEAD)" = "72c6a270f9e39f6fedfb442fb72c2f44b0fbb49c"
+          rustup toolchain install 1.100.0 --profile minimal
+          swift --version
+          uname -m
+          mkdir -p ../out
+          export CARGO_TARGET_DIR="$PWD/../out/rust"
+          cargo +1.100.0 build --locked --release --manifest-path rust/Cargo.toml -p loom-bridge -p loom-runtime-proof > ../out/rust-build.log 2>&1 || { tail -100 ../out/rust-build.log; exit 1; }
+          cargo +1.100.0 build --locked --release --manifest-path rust/Cargo.toml -p loom-runtime --example proof-session >> ../out/rust-build.log 2>&1 || { tail -100 ../out/rust-build.log; exit 1; }
+          export LOOM_RUST_LIBRARY="$PWD/../out/rust/release" LOOM_PORTABLE=1 LOOM_RUNTIME_PROOF=1
+          swift build -c release --disable-sandbox --scratch-path ../out/swift --product loom-runtime-record > ../out/swift-build.log 2>&1 || { tail -100 ../out/swift-build.log; exit 1; }
+      - name: Prepare only selected original pages and replay
+        working-directory: Loom
+        run: |
+          set -euo pipefail
+          export TZ=UTC LC_ALL=C
+          python3 -B - <<'PY'
+          import json, os, sys, pathlib, subprocess
+          sys.path.insert(0, "rust/runtime-proof")
+          import corpus
+          root = pathlib.Path.cwd().parent
+          folder = root / "out/proof/targeted"
+          folder.mkdir(parents=True, exist_ok=True)
+          swift = root / "out/swift/release/loom-runtime-record"
+          pages = corpus.telegram(root / "App", folder / "telegram")
+          wanted = {"calls.navigationbar.loom", "chat.header.monoforum.loom"}
+          chosen = [p for p in pages if p.name in wanted]
+          assert {p.name for p in chosen} == wanted, chosen
+          env = dict(os.environ, LOOM_PROOF_PROFILE=str(folder / "telegram/profile"))
+          rows = []
+          for i, page in enumerate(chosen):
+              bundle = folder / "bundles" / str(i)
+              result = dict(page=str(page), bundle=str(bundle), recorded=False, same=False)
+              try:
+                  corpus.prepare_fixture(swift, page, bundle, env, folder)
+                  subprocess.run([swift, "record", bundle], env=env, stdout=subprocess.DEVNULL, check=True, timeout=240, stderr=subprocess.PIPE)
+                  result["recorded"] = True
+                  result["expected_steps"] = int((bundle / "steps").read_text())
+              except (subprocess.SubprocessError, OSError, ValueError) as error:
+                  result["error"] = str(error) + " " + (getattr(error, "stderr", b"") or b"").decode(errors="replace")[-2000:]
+              rows.append(result)
+              print(result, flush=True)
+          (folder / "results.jsonl").write_text("".join(json.dumps(r)+"\n" for r in rows))
+          assert any(r["recorded"] for r in rows)
+          PY
+          set +e
+          python3 -B rust/runtime-proof/replay.py --manifest ../out/proof/targeted/results.jsonl --swift ../out/swift/release/loom-runtime-record --rust ../out/rust/release/examples/proof-session > ../out/replay.log 2>&1
+          status=$?
+          set -e
+          cat ../out/replay.log
+          echo "PORTABLE_REPLAY_EXIT=$status"
+          test -s ../out/proof/targeted/projection/results.jsonl
+      - name: Native Mac pixel tools
+        if: runner.os == 'macOS'
+        working-directory: Loom
+        run: |
+          set -euo pipefail
+          xcrun -f metal || xcodebuild -downloadComponent MetalToolchain
+          command -v ffmpeg || brew install ffmpeg
+          export CARGO_TARGET_DIR="$PWD/../out/gpui"
+          cargo +1.100.0 fetch --locked --manifest-path Devkit/gpui/Cargo.toml
+          cargo +1.100.0 build --locked --release --manifest-path Devkit/gpui/Cargo.toml --features capture,runtime-render > ../out/gpui-build.log 2>&1 || { tail -100 ../out/gpui-build.log; exit 1; }
+          python3 -B rust/runtime-proof/native/build.py ../out/native > ../out/native-build.log 2>&1 || { tail -100 ../out/native-build.log; exit 1; }
+          export LOOM_RUST_LIBRARY="$PWD/../out/rust/release" LOOM_PORTABLE=1 LOOM_RUNTIME_PROOF=1 LOOM_PIXEL_PROOF=1
+          swift build -c release --disable-sandbox --scratch-path ../out/swift --product loom-runtime-record -Xlinker -L"$PWD/../out/gpui/release" -Xlinker -lloom_gpui > ../out/pixel-swift-build.log 2>&1 || { tail -100 ../out/pixel-swift-build.log; exit 1; }
+      - name: Exact Mac pixel comparison, no fallback claims
+        if: runner.os == 'macOS'
+        working-directory: Loom
+        run: |
+          set -euo pipefail
+          export LOOM_PROOF_LOCALE_HOST="$PWD/../out/swift/release/loom-runtime-record"
+          set +e
+          python3 -B rust/runtime-proof/pixels.py ../out/proof/targeted/results.jsonl ../out/swift/release/loom-runtime-record ../out/gpui/release/loom-proof-pixels ../out/pixels.jsonl --jobs 1 --no-swift-frames --timeout 300 > ../out/pixels.log 2>&1
+          status=$?
+          set -e
+          cat ../out/pixels.log
+          echo "MAC_PIXELS_EXIT=$status"
+          test -s ../out/pixels.jsonl
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: parity-baseline-${{ matrix.os }}
+          path: |
+            out/*.log
+            out/pixels.jsonl
+            out/proof/targeted/results.jsonl
+            out/proof/targeted/projection/results.jsonl
+            out/proof/targeted/projection/*/steps.gz
+            out/proof/targeted/projection/*/hosts
+            out/proof/targeted/bundles/
+          retention-days: 7
