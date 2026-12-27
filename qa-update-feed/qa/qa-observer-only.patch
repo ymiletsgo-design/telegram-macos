@@ -1,0 +1,19 @@
+--- a/packages/TelegramHost/Sources/TelegramStart/StartUpdates.swift
++++ b/packages/TelegramHost/Sources/TelegramStart/StartUpdates.swift
+@@ -50,6 +50,16 @@
+ 
+     func show(_ update: LoomAppUpdate) {
+         guard !isInstalling else { return }
++        if let logPath = ProcessInfo.processInfo.environment["TG_QA_UPDATE_STATE_LOG"],
++           let record = try? JSONSerialization.data(withJSONObject: ["status": update.status, "error": update.error, "version": update.version]) {
++            let url = URL(fileURLWithPath: logPath)
++            if !FileManager.default.fileExists(atPath: logPath) { _ = FileManager.default.createFile(atPath: logPath, contents: nil) }
++            if let file = try? FileHandle(forWritingTo: url) {
++                defer { try? file.close() }
++                _ = try? file.seekToEnd()
++                try? file.write(contentsOf: record + Data([10]))
++            }
++        }
+         ready = update.status == "ready" ? update : nil
+         state.set(update)
+     }
