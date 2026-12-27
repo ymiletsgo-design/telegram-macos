@@ -1,0 +1,93 @@
+name: StudioSnapshot optimized sparse v3 (fork QA only)
+on:
+  push:
+    branches: [qa/studio-snapshot-native-r3]
+    paths: ['.github/workflows/studio-native-r3.yml']
+permissions:
+  contents: read
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, macos-15-intel, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Git source byte settings
+        run: |
+          git config --global core.autocrlf false
+          git config --global core.symlinks true
+          git config --global url."https://github.com/".insteadOf "git@github.com:"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 6
+          persist-credentials: false
+      - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
+        with:
+          swift-version: swift-6.4.4-release
+          swift-build: 6.4.4-RELEASE
+      - name: Exact toolchains and source preimages
+        run: |
+          set -euxo pipefail
+          case "$(uname -s)" in
+            Darwin) swift_bin="$HOME/Library/Developer/Toolchains/swift-6.4.4-RELEASE.xctoolchain/usr/bin";;
+            Linux) swift_bin="$HOME/swift-6.4.4-RELEASE-ubuntu24.04/usr/bin";;
+            *) swift_bin="";;
+          esac
+          if [ -n "$swift_bin" ]; then
+            test -x "$swift_bin/swiftc"
+            export PATH="$swift_bin:$PATH"
+            echo "$swift_bin" >> "$GITHUB_PATH"
+          fi
+          swiftc --version | tee swift-version.log
+          grep -E '^(Apple )?Swift version 6[.]4[.]4([[:space:]]|$)' swift-version.log
+          rustup toolchain install 1.96.1 --profile minimal
+          export RUSTUP_TOOLCHAIN=1.96.1
+          echo RUSTUP_TOOLCHAIN=1.96.1 >> "$GITHUB_ENV"
+          rustc --version --verbose | tee rust-version.log
+          tr -d '\r' < rust-version.log | grep -E '^release: 1[.]96[.]1$'
+          test "$(git rev-parse HEAD~1)" = 53f4c48cce10b64dfc55e3feec6a98ddf9e68214
+          test "$(git rev-parse HEAD~2)" = d382f1918d4cba527aad9ae72709d7763197f1b1
+          test "$(git rev-parse HEAD~3)" = 674a37f7066876af11b3f6255c280469419115b9
+          test "$(git rev-parse HEAD~4)" = 9e99a92d1afd811eb14f96bd8ada8f5bd31ba718
+          test "$(git rev-parse HEAD~4:packages/AssistantStudio/Sources/StudioCore/StudioSnapshot.swift)" = f16deaa131d8bd1bcca7ccf818e31f2e2a46a29d
+          test "$(git rev-parse HEAD~4:rust/studio-snapshot/src/lib.rs)" = 1a3c5cedff45647cdbebb3011e1387f177bf183f
+          test "$(git rev-parse HEAD:packages/AssistantStudio/Sources/StudioCore/StudioSnapshot.swift)" = 57afce0db47439f4da9a66533bcde65f48a7302c
+          test "$(git rev-parse HEAD:rust/studio-snapshot/src/lib.rs)" = 4fdf60a1336d8eef35fb04dcb112dc9aba7c2e17
+          git submodule update --init --depth 1 -- packages/Loom
+          test "$(git -C packages/Loom rev-parse HEAD)" = 352b934c7837bc68d828ea7ca05b403dfac044e1
+          git diff --check HEAD~4 HEAD
+      - name: Existing crate tests plus sparse transport and real Rust app library
+        run: |
+          set -euxo pipefail
+          cargo fetch --manifest-path rust/Cargo.toml --locked
+          cargo test --release --locked --offline --manifest-path rust/Cargo.toml -p telegram-studio-snapshot | tee rust-tests.log
+          bash rust/app/build.sh
+          ls -lah rust/app/build
+          swift package --package-path packages/AssistantStudio dump-package > studio-package.json
+      - name: Compare exact old Swift to real app bridge and measure native time and memory
+        run: |
+          set -euxo pipefail
+          export PYTHONUTF8=1
+          python_bin=python3
+          command -v "$python_bin" || python_bin=python
+          "$python_bin" --version
+          "$python_bin" qa-studio-native/native-diff.py --repo . --out native-studio | tee native-studio.log
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: studio-snapshot-v3-native-${{ matrix.os }}
+          path: |
+            swift-version.log
+            rust-version.log
+            rust-tests.log
+            studio-package.json
+            native-studio.log
+            native-studio/environment.txt
+            native-studio/benchmark.json
+            native-studio/mismatch-*.bin
+          retention-days: 7
