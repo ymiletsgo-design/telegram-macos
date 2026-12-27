@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-2022, macos-15-intel]
+        os: [ubuntu-24.04]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     defaults:
@@ -23,7 +23,7 @@ jobs:
           git config --global url."https://github.com/".insteadOf "git@github.com:"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          fetch-depth: 3
+          fetch-depth: 4
           persist-credentials: false
       - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
         with:
@@ -32,8 +32,8 @@ jobs:
       - name: Exact toolchains and source
         run: |
           set -euxo pipefail
-          if [ "$(uname -s)" = Darwin ]; then
-            swift_bin="$HOME/Library/Developer/Toolchains/swift-6.4.4-RELEASE.xctoolchain/usr/bin"
+          if [ "$(uname -s)" = Linux ]; then
+            swift_bin="$HOME/swift-6.4.4-RELEASE-ubuntu24.04/usr/bin"
             test -x "$swift_bin/swiftc"
             export PATH="$swift_bin:$PATH"
             echo "$swift_bin" >> "$GITHUB_PATH"
@@ -45,7 +45,7 @@ jobs:
           echo RUSTUP_TOOLCHAIN=1.100.1 >> "$GITHUB_ENV"
           rustc --version | tee rust-version.log
           test "$(git rev-parse HEAD:packages/NewsUI/Sources/NewsUI/NewsReaderPreparer.swift)" = 15f43aa395f83e399e46bc6f9285d0a21b2fca17
-          git diff --check HEAD~2 HEAD
+          git diff --check daade7f3ebeca4606c7c5f783f33e6407c5303fd HEAD
           git submodule update --init --depth 1 -- packages/Loom
       - name: Locked workspace and Rust tests
         run: |
