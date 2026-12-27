@@ -1,4 +1,4 @@
-name: AppDataPlugin native Windows Python launcher baseline
+name: AppDataPlugin native Windows Python launcher candidate R2
 on:
   push:
     branches: [qa/appdata-python-launcher-3286]
@@ -35,14 +35,20 @@ jobs:
           git submodule update --init --depth 1 -- packages/Loom
           test "$(git -C packages/Loom rev-parse HEAD)" = "8b1e4142494e75168c4ed4ce01cc195707738e2b"
           swift --version
-      - name: Real SwiftPM target through original build.py run helper
+      - name: Compare exact stock and candidate SwiftPM launcher
         run: |
           set -euo pipefail
+          git fetch --no-tags https://github.com/ymiletsgo-design/telegram-macos.git 2b2fc49fa7eacafcffa50c442ba7ec882d57e24f
+          git checkout FETCH_HEAD -- packages/TelegramHost/test_build_python.py
+          test "$(git hash-object packages/TelegramHost/test_build_python.py)" = "550bc6146c44c6f533f0f118bc8811d718424ffb"
           cat > appdata_probe.py <<'PY'
           import os, pathlib, runpy, shutil, subprocess, sys
           root = pathlib.Path.cwd()
           source = root / "packages/TelegramHost"
           sys.path.insert(0, str(source))
+          def unit():
+              return subprocess.run([sys.executable, "-B", "-m", "unittest", "-v", "test_build_python"], cwd=source).returncode
+          assert unit() != 0, "stock regressions unexpectedly pass"
           run = runpy.run_path(str(source / "build.py"), run_name="qa_original_build")["run"]
           interpreter = pathlib.Path(sys.executable).resolve()
           assert interpreter.is_file()
@@ -69,19 +75,26 @@ jobs:
               print(label, "EXIT 0", flush=True)
               return 0
           stock = attempt("STOCK")
-          os.environ["PYTHON"] = str(interpreter)
-          control = attempt("EXPLICIT_PYTHON_CONTROL")
+          assert stock != 0
+          assert "PYTHON" not in os.environ
+          subprocess.run(["git", "checkout", "FETCH_HEAD", "--", "packages/TelegramHost/build.py"], cwd=root, check=True)
+          blob = subprocess.check_output(["git", "hash-object", "packages/TelegramHost/build.py"], cwd=root, text=True).strip()
+          assert blob == "338b139b8b75eefa0246dd3cb67939143322db20", blob
+          run = runpy.run_path(str(source / "build.py"), run_name="qa_candidate_build")["run"]
+          assert unit() == 0
+          control = attempt("CANDIDATE_WITHOUT_PYTHON_ON_PATH")
+          assert "PYTHON" not in os.environ, "launcher leaked process environment"
           generated = list((root / ".build/appdata-probe").rglob("AppData.swift"))
           print("GENERATED_FILES", len(generated), flush=True)
           assert stock != 0 and control == 0 and generated, (stock, control, generated)
           PY
           python -B appdata_probe.py > appdata-native.log 2>&1 || { tail -100 appdata-native.log; exit 1; }
           cat appdata-native.log
-          grep -E "Plugin does not have access to a tool named .python.|no tool named .python." appdata-native.log
-          grep 'EXPLICIT_PYTHON_CONTROL EXIT 0' appdata-native.log
+          grep -F "Plugin does not have access to a tool named" appdata-native.log
+          grep 'CANDIDATE_WITHOUT_PYTHON_ON_PATH EXIT 0' appdata-native.log
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: appdata-python-native-baseline
+          name: appdata-python-native-r2
           path: appdata-native.log
           retention-days: 7
