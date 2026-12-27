@@ -1,4 +1,4 @@
-name: Loom double formatting candidate 3966 R2
+name: Loom double formatting candidate 3966 R3
 on:
   push:
     branches: [qa/loom-number-tie-3966]
@@ -20,8 +20,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: ymiletsgo-design/Loom
-          ref: 80a74eeb552a9e7a70bdd2dbd6ed7eb0b86fb2f9
-          fetch-depth: 2
+          ref: f7285a97aa16f44065eb059172a71a292327f2b8
+          fetch-depth: 3
           persist-credentials: false
       - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
         with:
@@ -30,22 +30,22 @@ jobs:
       - name: Gate exact candidate and stock files
         run: |
           set -euxo pipefail
-          test "$(git rev-parse HEAD^)" = 7d1f95d8e0211feb65596dc285a38868058dd12b
-          test "$(git rev-parse HEAD^:rust/runtime/src/number.rs)" = 44fb895854f6cc363609c120a512cf1eb5e5bb73
-          test "$(git rev-parse HEAD^:rust/compiler/src/number.rs)" = 534ec8965a02ecb7372972ea24652105f9b86440
-          test "$(git rev-parse HEAD^:rust/numbers/src/lib.rs)" = b9e574d52b605cc2d87478b12a9f3dc8d69cb817
+          test "$(git rev-parse HEAD~2)" = 7d1f95d8e0211feb65596dc285a38868058dd12b
+          test "$(git rev-parse HEAD~2:rust/runtime/src/number.rs)" = 44fb895854f6cc363609c120a512cf1eb5e5bb73
+          test "$(git rev-parse HEAD~2:rust/compiler/src/number.rs)" = 534ec8965a02ecb7372972ea24652105f9b86440
+          test "$(git rev-parse HEAD~2:rust/numbers/src/lib.rs)" = b9e574d52b605cc2d87478b12a9f3dc8d69cb817
           test "$(git hash-object rust/runtime/src/number.rs)" = ecca5206148a9ed39a978faac1e409d33fa27790
           test "$(git hash-object rust/compiler/src/number.rs)" = 73a44f7a255659f054ada52d82cb2406ad51f9ca
           test "$(git hash-object rust/numbers/src/lib.rs)" = b3fa3869adbfca0dd6896bc9ebbce7d17dfb4536
-          test "$(git hash-object rust/numbers/src/format.rs)" = 5fd3f8693ffdcfe2cd0c6e13c6614910a2778fe7
+          test "$(git hash-object rust/numbers/src/format.rs)" = 0d39f648eae209a6d619dd9850c4bc78b3cf9a82
           swift --version
           rustc --version
       - name: Exact Swift comparison including constructed halfway cases and powers of two
         run: |
           set -euo pipefail
           mkdir -p oracle
-          git show HEAD^:rust/runtime/src/number.rs > oracle/stock_runtime.rs
-          git show HEAD^:rust/compiler/src/number.rs > oracle/stock_compiler.rs
+          git show HEAD~2:rust/runtime/src/number.rs > oracle/stock_runtime.rs
+          git show HEAD~2:rust/compiler/src/number.rs > oracle/stock_compiler.rs
           cp rust/runtime/src/number.rs oracle/runtime.rs
           cp rust/compiler/src/number.rs oracle/compiler.rs
           cd oracle
@@ -120,10 +120,31 @@ jobs:
           rustc --edition=2024 -O bench.rs --extern loom_numbers=libloom_numbers.rlib -o bench.exe
           ./bench.exe < inputs.txt | tee benchmark.txt
       - name: Real workspace Release regression tests
+        id: workspace
         run: |
           set -euo pipefail
           cargo test --release --locked --offline --manifest-path rust/Cargo.toml -p loom-numbers -p loom-runtime -p loom-compiler > oracle/workspace-tests.txt 2>&1 || { tail -100 oracle/workspace-tests.txt; exit 1; }
           grep 'test result:' oracle/workspace-tests.txt
+      - name: Reproduce any Linux workspace proof failure on exact untouched base
+        if: failure() && runner.os == 'Linux' && steps.workspace.outcome == 'failure'
+        run: |
+          set -euo pipefail
+          git checkout HEAD~2 -- rust/runtime/src/number.rs rust/compiler/src/number.rs rust/numbers/src/lib.rs
+          test "$(git hash-object rust/runtime/src/number.rs)" = 44fb895854f6cc363609c120a512cf1eb5e5bb73
+          test "$(git hash-object rust/compiler/src/number.rs)" = 534ec8965a02ecb7372972ea24652105f9b86440
+          test "$(git hash-object rust/numbers/src/lib.rs)" = b9e574d52b605cc2d87478b12a9f3dc8d69cb817
+          set +e
+          cargo test --release --locked --offline --manifest-path rust/Cargo.toml -p loom-runtime --lib builtins::proof::swift_reference -- --exact > oracle/stock-proof.txt 2>&1
+          status=$?
+          set -e
+          tail -50 oracle/stock-proof.txt
+          python - "$status" <<'PY'
+          import pathlib,re,sys
+          a=pathlib.Path('oracle/workspace-tests.txt').read_text(); b=pathlib.Path('oracle/stock-proof.txt').read_text()
+          def rows(s):return [l for l in s.splitlines() if re.match(r'^line \d+:',l)]
+          assert sys.argv[1]!='0' and rows(a) and rows(a)==rows(b),(rows(a),rows(b))
+          print('STOCK_REPRODUCES_IDENTICAL_PROOF_DIFF', rows(b))
+          PY
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
@@ -135,4 +156,5 @@ jobs:
             oracle/*mismatches.tsv
             oracle/benchmark.txt
             oracle/workspace-tests.txt
+            oracle/stock-proof.txt
           retention-days: 7
