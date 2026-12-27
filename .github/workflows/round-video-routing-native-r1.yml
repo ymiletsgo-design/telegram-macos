@@ -39,7 +39,7 @@ jobs:
       - name: Exact public source dependencies
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "40d101be73373e3d234931d4ed0379dbea29a104"
+          test "$(git rev-parse HEAD)" = "e42ca9785d1ef23151ad344175e991e9b34e5749"
           git submodule update --init --depth 1 -- packages/Loom
           test "$(git -C packages/Loom rev-parse HEAD)" = "8b1e4142494e75168c4ed4ce01cc195707738e2b"
           git clone -q --filter=blob:none --single-branch --branch loom-macos-pin https://github.com/TelegramMessenger/Telegram-iOS.git submodules/telegram-ios
