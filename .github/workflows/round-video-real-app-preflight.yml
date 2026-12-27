@@ -22,6 +22,21 @@ jobs:
         with:
           swift-version: swift-6.4.4-release
           swift-build: 6.4.4-RELEASE
+      - name: Select extracted Swift toolchain and verify binary plist conversion
+        run: |
+          set -euxo pipefail
+          swift_bin="$HOME/swift-6.4.4-RELEASE-ubuntu24.04/usr/bin"
+          test -x "$swift_bin/swift"
+          test -x "$swift_bin/plutil"
+          "$swift_bin/swift" --version | tee swift-version.log
+          grep -E '^Swift version 6[.]4[.]4([[:space:]]|$)' swift-version.log
+          export PATH="$swift_bin:$PATH"
+          echo "$swift_bin" >> "$GITHUB_PATH"
+          test "$(command -v swift)" = "$swift_bin/swift"
+          test "$(command -v plutil)" = "$swift_bin/plutil"
+          printf '"LoomProbe" = "portable plist";\n' > "$RUNNER_TEMP/plutil-probe.strings"
+          plutil -convert binary1 -o "$RUNNER_TEMP/plutil-probe.bplist" "$RUNNER_TEMP/plutil-probe.strings"
+          python -c 'import pathlib, plistlib, sys; data = pathlib.Path(sys.argv[1]).read_bytes(); assert data.startswith(b"bplist00"); assert plistlib.loads(data) == {"LoomProbe": "portable plist"}' "$RUNNER_TEMP/plutil-probe.bplist"
       - name: Build and virtual-display prerequisites
         run: |
           set -euxo pipefail
@@ -41,6 +56,9 @@ jobs:
       - name: Stage engine and build full real app
         run: |
           set -euxo pipefail
+          test "$(command -v swift)" = "$HOME/swift-6.4.4-RELEASE-ubuntu24.04/usr/bin/swift"
+          test "$(command -v plutil)" = "$HOME/swift-6.4.4-RELEASE-ubuntu24.04/usr/bin/plutil"
+          swift --version | grep -E '^Swift version 6[.]4[.]4([[:space:]]|$)'
           python -B tools/engine/stage.py "$RUNNER_TEMP/engine"
           python -B packages/TelegramHost/build.py --engine "$RUNNER_TEMP/engine" --jobs 3 > full-app-build.log 2>&1 || { tail -160 full-app-build.log; df -h .; exit 1; }
           test -x packages/TelegramHost/.build/debug/Telegram
@@ -96,6 +114,7 @@ jobs:
         with:
           name: isolated-full-app-baseline
           path: |
+            swift-version.log
             full-app-build.log
             full-app-runtime.log
             xvfb.log
