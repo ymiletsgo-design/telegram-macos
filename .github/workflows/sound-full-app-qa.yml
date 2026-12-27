@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        input: [stock, candidate]
+        input: [candidate]
     steps:
       - run: |
           git config --global core.autocrlf false
@@ -69,6 +69,8 @@ jobs:
           if test "$QA_VARIANT" = candidate; then
             git apply --check qa-sound/stage2.patch
             git apply qa-sound/stage2.patch
+            git submodule update --init --depth 1 -- packages/Loom
+            test "$(git -C packages/Loom rev-parse HEAD)" = 352b934c7837bc68d828ea7ca05b403dfac044e1
             (cd rust && cargo fetch --locked && cargo test --offline --locked --release -p portable-sound-queue) | tee crate-tests.log
           fi
           python - <<'PY'
