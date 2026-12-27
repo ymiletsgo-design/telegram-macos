@@ -68,8 +68,9 @@ package enum StudioSnapshot {
             packet.reserveCapacity(packet.count + Int(spans[0]) * 210 + 10 + DraftStore.maxFiles * 16)
             for i in 0..<Int(spans[0]) {
                 let offset = Int(spans[2 + i * 2]), length = Int(spans[3 + i * 2])
-                guard offset <= count, length <= count - offset else { return nil }
-                packet.append(contentsOf: bytes[base + offset..<base + offset + min(length, i == Int(spans[1]) ? 10 + DraftStore.maxFiles * 16 : 210)])
+                guard offset < count, length > 0, length <= count - offset else { return nil }
+                let prefix = i == Int(spans[1]) ? 10 + DraftStore.maxFiles * 16 : bytes[base + offset] >> 4 == 5 ? 210 : 10
+                packet.append(contentsOf: bytes[base + offset..<base + offset + min(length, prefix)])
             }
             guard telegram_studio_snapshot_ranges(UInt64(count), packet, packet.count, &result, result.count * 4) == TELEGRAM_RUST_DONE else { return nil }
         }
@@ -84,7 +85,7 @@ package enum StudioSnapshot {
                   dataStart <= count, dataLength <= count - dataStart,
                   let path = String(data: bytes[base + nameStart..<base + nameStart + nameLength], encoding: .ascii) else { return nil }
             let range = base + dataStart..<base + dataStart + dataLength
-            files[path] = bytes.subdata(in: range)
+            files[path] = Data(bytes[range])
         }
         return files
     }

@@ -38,7 +38,7 @@ fn packet(input: &[u8]) -> Option<Vec<u8>> {
     let mut packet = header.to_vec();
     packet.extend_from_slice(tail);
     for (i, &(start, length)) in layout.spans().iter().enumerate() {
-        let cap = if i == layout.root() { 10 + 192 * 16 } else { 210 };
+        let cap = if i == layout.root() { 10 + 192 * 16 } else if input[start] >> 4 == 5 { 210 } else { 10 };
         packet.extend_from_slice(input.get(start..start + cap.min(length))?);
     }
     Some(packet)

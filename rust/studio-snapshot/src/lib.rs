@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashSet};
 
 const MOST_FILES: usize = 192;
@@ -62,8 +63,8 @@ pub struct Layout {
 impl Layout {
     pub fn spans(&self) -> &[(usize, usize)] { &self.spans }
     pub fn root(&self) -> usize { self.root }
-    fn prefix_len(&self, index: usize) -> usize {
-        self.spans[index].1.min(if index == self.root { DICTIONARY_PREFIX } else { NAME_PREFIX })
+    fn prefix_len(&self, index: usize, marker: u8) -> usize {
+        self.spans[index].1.min(if index == self.root { DICTIONARY_PREFIX } else if marker >> 4 == ASCII_STRING { NAME_PREFIX } else { 10 })
     }
 }
 
@@ -81,19 +82,27 @@ pub fn layout(header: &[u8], tail: &[u8], length: usize) -> Option<Layout> {
     if !(1..=MAX_OBJECTS).contains(&count) || root >= count || table < HEADER.len()
         || Some(table) != (length-TRAILER_BYTES).checked_sub(count*width) { return None; }
     let table_relative = table.checked_sub(origin)?;
-    let mut starts = Vec::with_capacity(count);
-    for i in 0..count {
-        let at = integer(tail, table_relative+i*width, width)?;
-        if !(HEADER.len()..table).contains(&at) { return None; }
-        starts.push(at);
+    let mut spans = Vec::with_capacity(count);
+    for index in 0..count {
+        let offset = integer(tail, table_relative + index * width, width)?;
+        if !(HEADER.len()..table).contains(&offset) { return None; }
+        spans.push((offset, 0));
     }
-    let mut sorted = starts.clone();
-    sorted.sort_unstable();
-    if sorted.windows(2).any(|p| p[0] == p[1]) { return None; }
-    let spans = starts.into_iter().map(|start| {
-        let next = sorted.partition_point(|&at| at <= start);
-        (start, sorted.get(next).copied().unwrap_or(table)-start)
-    }).collect();
+    if spans.windows(2).all(|pair| pair[0].0 < pair[1].0) {
+        for index in 0..count {
+            let end = spans.get(index + 1).map_or(table, |next| next.0);
+            spans[index].1 = end - spans[index].0;
+        }
+    } else {
+        let mut order: Vec<_> = (0..count).collect();
+        order.sort_unstable_by_key(|&index| spans[index].0);
+        for (at, &index) in order.iter().enumerate() {
+            let end = order.get(at + 1).map_or(table, |&next| spans[next].0);
+            let length = end.checked_sub(spans[index].0)?;
+            if length == 0 { return None; }
+            spans[index].1 = length;
+        }
+    }
     Some(Layout { spans, root, refs })
 }
 
@@ -144,7 +153,9 @@ fn decode_ranges<'a>(layout: &Layout, prefix: impl Fn(usize) -> Option<&'a [u8]>
         let (name_off, name_len) = object(key_prefix, key_len, ASCII_STRING, MOST_NAME_BYTES)?;
         if key_len-name_off != name_len { return None; }
         let path = std::str::from_utf8(key_prefix.get(name_off..name_off+name_len)?).ok()?;
-        if !allowed_path(path) || !names.insert(path.to_ascii_lowercase()) { return None; }
+        if !allowed_path(path) { return None; }
+        let folded = if path.bytes().any(|byte| byte.is_ascii_uppercase()) { Cow::Owned(path.to_ascii_lowercase()) } else { Cow::Borrowed(path) };
+        if !names.insert(folded) { return None; }
         let limit = if path.starts_with("assets/") { MOST_ASSET_BYTES } else { MOST_FILE_BYTES };
         let (data_off, data_len) = object(prefix(value)?, v_len, DATA, remaining.min(limit))?;
         if v_len-data_off != data_len { return None; }
@@ -159,7 +170,7 @@ pub fn complete_ranges(bytes: &[u8]) -> Option<Vec<FileRange<'_>>> {
     let layout = layout(bytes.get(..HEADER.len())?, tail, bytes.len())?;
     decode_ranges(&layout, |index| {
         let &(start, _) = layout.spans.get(index)?;
-        bytes.get(start..start+layout.prefix_len(index))
+        bytes.get(start..start + layout.prefix_len(index, *bytes.get(start)?))
     })
 }
 
@@ -169,7 +180,7 @@ pub fn sparse_ranges(bytes: &[u8], length: usize) -> Option<Vec<FileRange<'_>>> 
     let layout = layout(head, tail, length)?;
     let mut prefixes = Vec::with_capacity(layout.spans.len());
     for i in 0..layout.spans.len() {
-        let (head, more) = rest.split_at_checked(layout.prefix_len(i))?;
+        let (head, more) = rest.split_at_checked(layout.prefix_len(i, *rest.first()?))?;
         prefixes.push(head);
         rest = more;
     }
