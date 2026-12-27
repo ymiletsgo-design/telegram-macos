@@ -18,7 +18,12 @@ rng = random.Random(args.seed)
 
 
 def function(file, head):
-    text = (core / file).read_text(encoding="utf-8")
+    if file == "StudioSnapshot.swift":
+        text = subprocess.check_output(
+            ["git", "show", "f16deaa131d8bd1bcca7ccf818e31f2e2a46a29d"],
+            cwd=crate, text=True)
+    else:
+        text = (core / file).read_text(encoding="utf-8")
     start = text.index(head)
     indent = text[text.rindex("\n", 0, start) + 1: start]
     return text[start: text.index("\n" + indent + "}", start) + len(indent) + 2]

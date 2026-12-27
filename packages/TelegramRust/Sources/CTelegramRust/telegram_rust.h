@@ -46,6 +46,10 @@ TELEGRAM_RUST_ANSWER(telegram_qr_tables);
 TELEGRAM_RUST_ANSWER(telegram_qr_divisor);
 TELEGRAM_RUST_FILL(telegram_qr_remainder);
 
+TELEGRAM_RUST_FILL(telegram_studio_snapshot_meta);
+TELEGRAM_RUST_FILL(telegram_studio_snapshot_ranges);
+TELEGRAM_RUST_FILL(telegram_studio_snapshot_plan);
+
 TELEGRAM_RUST_ANSWER(telegram_encoding_page);
 TELEGRAM_RUST_ANSWER(telegram_encoding_decode_page);
 TELEGRAM_RUST_ANSWER(telegram_encoding_decode_charset);

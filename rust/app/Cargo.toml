@@ -33,6 +33,7 @@ telegram-chat-changes = { path = "../chat-changes" }
 telegram-photo-editing = { path = "../photo-editing" }
 telegram-document-text = { path = "../document-text" }
 telegram-speech-features = { path = "../speech-features" }
+telegram-studio-snapshot = { path = "../studio-snapshot" }
 telegram-jpeg-writer = { path = "../jpeg-writer" }
 telegram-clipboard-pictures = { path = "../clipboard-pictures" }
 telegram-windows-clipboard = { path = "../windows-clipboard" }

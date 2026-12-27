@@ -33,6 +33,7 @@ mod qr;
 mod sound;
 mod sound_speed;
 mod speech_features;
+mod studio_snapshot;
 mod sticker;
 mod svg;
 mod webp_writer;

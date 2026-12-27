@@ -1006,6 +1006,7 @@ dependencies = [
  "telegram-sound-speed",
  "telegram-source-diff",
  "telegram-speech-features",
+ "telegram-studio-snapshot",
  "telegram-sticker-colors",
  "telegram-sticker-frames",
  "telegram-subject-cutout",

@@ -19,7 +19,8 @@ let studioCore: Target = .target(name: "StudioCore", dependencies: [
     .product(name: "LoomModelPayload", package: "Loom"),
     .product(name: "LoomUI", package: "Loom"),
     .product(name: "LoomTelegramAPI", package: "LoomTelegramAPI"),
-    .product(name: "PlatformServices", package: "PlatformServices")
+    .product(name: "PlatformServices", package: "PlatformServices"),
+    .product(name: "TelegramRust", package: "TelegramRust")
 ], resources: [.copy("StudioResources")])
 
 let studioCoreTests: Target = .testTarget(name: "StudioCoreTests", dependencies: [
@@ -72,6 +73,7 @@ let package = Package(
     ],
     dependencies: [
         .package(name: "PlatformServices", path: "../PlatformServices"),
+        .package(name: "TelegramRust", path: "../TelegramRust"),
         .package(path: "../Loom"),
         .package(path: "../LoomStore"),
         .package(path: "../LoomPlugins"),
