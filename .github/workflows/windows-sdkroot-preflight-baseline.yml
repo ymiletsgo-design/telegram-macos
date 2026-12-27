@@ -7,7 +7,7 @@ permissions:
 jobs:
   native:
     runs-on: windows-2022
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
         with:
@@ -57,6 +57,73 @@ jobs:
           if ($without -eq 0) { Write-Host 'No missing-SDKROOT failure reproduced on this native runner' }
           elseif ($restored -eq 0) { Write-Host 'Missing-SDKROOT failure reproduced and repaired by restoring SDKROOT' }
           else { throw 'restoration did not recover manifest build' }
+      - name: Keep source checkout byte exact
+        shell: bash
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: TelegramMessenger/telegram-macos
+          ref: 4b2bad26ad3d05911568c0e92866446eafe3264b
+          path: stock
+          persist-credentials: false
+          sparse-checkout: packages/TelegramHost
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ymiletsgo-design/telegram-macos
+          ref: ce570d7f48ee30af0e4807336f8f80f37da44101
+          path: candidate
+          persist-credentials: false
+          sparse-checkout: packages/TelegramHost
+      - name: Exact source native requirements before and after
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C stock rev-parse HEAD)" = "4b2bad26ad3d05911568c0e92866446eafe3264b"
+          test "$(git -C candidate rev-parse HEAD)" = "ce570d7f48ee30af0e4807336f8f80f37da44101"
+          test "$(git -C stock hash-object packages/TelegramHost/requirements.py)" = "750f062b8e0664c8fa3d144033d3fab9bdaa94a4"
+          test "$(git -C candidate hash-object packages/TelegramHost/requirements.py)" = "35f4434c36d2a40551dd198964281749a14f498c"
+          test "$(git -C candidate hash-object packages/TelegramHost/test_requirements.py)" = "42a3f87cdb8d276844b627e80633411e7e24fbb8"
+          cat > sdk-preflight-pair.py <<'PY'
+          import os, sys, pathlib, tempfile, subprocess
+          sys.path.insert(0, sys.argv[1])
+          import requirements
+          candidate = sys.argv[2] == "candidate"
+          saved = os.environ.get("SDKROOT")
+          assert saved, "runner does not start with SDKROOT set"
+          with tempfile.TemporaryDirectory() as folder:
+              root = pathlib.Path(folder)
+              engine = root / "engine"
+              for name in ["packages/Loom/Devkit/gpui/Cargo.toml", "third-party/widget-sandbox/Package.swift", "submodules/tlottie/Cargo.toml", "submodules/tinyasr/Cargo.toml", "engine/Package.swift", "engine/native/Cargo.toml"]:
+                  file = root / name
+                  file.parent.mkdir(parents=True, exist_ok=True)
+                  file.touch()
+              def run():
+                  try:
+                      requirements.check(root, "Windows", engine, [], [])
+                  except SystemExit as error:
+                      return str(error)
+                  return ""
+              try:
+                  normal = run()
+                  assert "SDKROOT" not in normal, normal
+                  os.environ.pop("SDKROOT")
+                  version = subprocess.run(["swift", "--version"], capture_output=True, text=True)
+                  assert version.returncode == 0 and "Swift version" in version.stdout, version
+                  missing = run()
+                  print("MISSING_SDKROOT", sys.argv[2], repr(missing))
+                  assert ("set SDKROOT" in missing) == candidate, missing
+                  assert "SDKROOT" not in os.environ
+                  os.environ["SDKROOT"] = saved
+                  restored = run()
+                  assert "SDKROOT" not in restored, restored
+              finally:
+                  os.environ["SDKROOT"] = saved
+          print("REAL_NATIVE_PREFLIGHT_PASS", sys.argv[2])
+          PY
+          python -B sdk-preflight-pair.py "$PWD/stock/packages/TelegramHost" stock
+          python -B sdk-preflight-pair.py "$PWD/candidate/packages/TelegramHost" candidate
+          (cd stock/packages/TelegramHost && python -B -m unittest -v test_requirements)
+          (cd candidate/packages/TelegramHost && python -B -m unittest -v test_requirements)
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
