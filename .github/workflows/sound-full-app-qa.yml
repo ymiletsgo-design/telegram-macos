@@ -1,0 +1,146 @@
+name: Portable SoundQueue Rust switch full-app playback QA
+on:
+  push:
+    branches: [qa/sound-queue-full-app-v6]
+    paths: ['.github/workflows/sound-full-app-qa.yml']
+permissions:
+  contents: read
+jobs:
+  app:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 210
+    strategy:
+      fail-fast: false
+      matrix:
+        input: [stock, candidate]
+    steps:
+      - run: |
+          git config --global core.autocrlf false
+          git config --global core.symlinks true
+          git config --global url."https://github.com/".insteadOf "git@github.com:"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ymiletsgo-design/telegram-macos
+          ref: ${{ github.sha }}
+          fetch-depth: 5
+          persist-credentials: false
+      - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
+        with:
+          swift-version: swift-6.4.4-release
+          swift-build: 6.4.4-RELEASE
+      - name: Toolchain and native Linux dependencies
+        run: |
+          set -euxo pipefail
+          swift_bin="$HOME/swift-6.4.4-RELEASE-ubuntu24.04/usr/bin"
+          test -x "$swift_bin/swift" && test -x "$swift_bin/plutil"
+          echo "$swift_bin" >> "$GITHUB_PATH"
+          export PATH="$swift_bin:$PATH"
+          swift --version | tee swift-version.log
+          grep -E '^Swift version 6[.]4[.]4([[:space:]]|$)' swift-version.log
+          printf '"LoomProbe" = "portable plist";\n' > "$RUNNER_TEMP/plutil-probe.strings"
+          plutil -convert binary1 -o "$RUNNER_TEMP/plutil-probe.bplist" "$RUNNER_TEMP/plutil-probe.strings"
+          python -c 'import pathlib, plistlib, sys; data = pathlib.Path(sys.argv[1]).read_bytes(); assert data.startswith(b"bplist00"); assert plistlib.loads(data) == {"LoomProbe": "portable plist"}' "$RUNNER_TEMP/plutil-probe.bplist"
+          sudo apt-get update -q
+          sudo apt-get install -y -q clang-18 lld-18 llvm-18 cmake ninja-build meson nasm gperf make perl pkg-config libasound2-dev libpulse-dev libpipewire-0.3-dev libglib2.0-dev libgbm-dev libdrm-dev libegl-dev libgl-dev zlib1g-dev libx11-dev libxcomposite-dev libxdamage-dev libxext-dev libxfixes-dev libxrandr-dev libxtst-dev libfontconfig-dev libfreetype-dev libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libwebkit2gtk-4.1-dev mesa-vulkan-drivers weston xvfb wayland-utils ffmpeg pulseaudio pulseaudio-utils dbus-x11 imagemagick iproute2 util-linux x11-utils python3-gi gir1.2-atspi-2.0 at-spi2-core
+          /usr/bin/python3 -c 'import gi; gi.require_version("Atspi","2.0"); from gi.repository import Atspi,Gio,GLib'
+      - name: Verify source, exact patch and safe offline namespace
+        run: |
+          set -euxo pipefail
+          git merge-base --is-ancestor 12545a9330c16e1170771d6798eac72c7e9e70b9 HEAD
+          python - <<'PY_CHECK'
+          import subprocess
+          base='12545a9330c16e1170771d6798eac72c7e9e70b9'
+          changed=subprocess.check_output(['git','diff','--name-only',base,'HEAD'],text=True).splitlines()
+          assert changed and all(p.startswith('qa-sound/') or p=='.github/workflows/sound-full-app-qa.yml' for p in changed), changed
+          PY_CHECK
+          test "$(git rev-parse HEAD:packages/PlatformServices/Sources/PlatformServices/PortableSoundQueue.swift)" = a14912ec951185d742ef70258d30981090050029
+          echo '55f139165cdc7c634979f1a7585b91a361015c43dc4c9ccfafa0885b0db00f0f  qa-sound/stage2.patch' | sha256sum --check
+          echo 'd7c3897c6440ffa8d88e0a94de67cd0228f80daaa3f7caa06a75371c0c48147f  qa-sound/run.py' | sha256sum --check
+          echo '1f838ac357bb5a143c02854c9353ddd4ebf9b25766391a6dfd801b8acd08419f  qa-sound/sound-fixtures.sh' | sha256sum --check
+          echo 'e7a0a046c178f0f57390128fb8e25dd64fee119e87d1da2f2e3157a5001039f7  qa-sound/verify-pcm.py' | sha256sum --check
+          # Runner-provisioned root only creates network namespace, then irrevocably drops privileges.
+          test "$(id -u)" != 0
+          sudo -n /usr/bin/unshare -n -- /usr/bin/setpriv --reuid "$(id -u)" --regid "$(id -g)" --init-groups --no-new-privs --inh-caps=-all --ambient-caps=-all --bounding-set=-all /bin/sh -eu -c 'test "$(id -u)" != 0; test "$(awk '\''/^CapEff:/{print $2}'\'' /proc/self/status)" = 0000000000000000; test "$(awk '\''/^NoNewPrivs:/{print $2}'\'' /proc/self/status)" = 1; test "$(ip route | wc -l)" = 0; test "$(ip -o link show | wc -l)" = 1'
+      - name: Exact candidate or unchanged stock; QA-only observer
+        env:
+          QA_VARIANT: ${{ matrix.input }}
+        run: |
+          set -euxo pipefail
+          if test "$QA_VARIANT" = candidate; then
+            git apply --check qa-sound/stage2.patch
+            git apply qa-sound/stage2.patch
+            (cd rust && cargo fetch --locked && cargo test --offline --locked --release -p portable-sound-queue) | tee crate-tests.log
+          fi
+          python - <<'PY'
+          from pathlib import Path
+          p=Path('packages/PlatformServices/Sources/PlatformServices/PortableSoundQueue.swift')
+          s=p.read_text()
+          marker='        onRoom?(self)\n        return filled'
+          assert s.count(marker)==1
+          p.write_text(s.replace(marker, '        if filled > 0 { NSLog("SOUND_QA_RENDER bytes=%d", filled) }\n'+marker))
+          PY
+          git diff --check
+          git diff --stat | tee qa-diff-stat.log
+          git diff > qa-product.diff
+      - name: Public engine and full Telegram build
+        run: |
+          set -euxo pipefail
+          git submodule update --init --depth 1 -- packages/Loom third-party/widget-sandbox third-party/twidget submodules/libprisma submodules/tlottie submodules/tinyasr submodules/tg_owt submodules/tgcalls
+          test "$(git -C packages/Loom rev-parse HEAD)" = 352b934c7837bc68d828ea7ca05b403dfac044e1
+          git clone -q --filter=blob:none --single-branch --branch loom-macos-pin https://github.com/TelegramMessenger/Telegram-iOS.git submodules/telegram-ios
+          git -C submodules/telegram-ios checkout --detach d97259c9d03100d284a1a1fe1da3428795872cfc
+          git -C submodules/telegram-ios submodule update --init --depth 1 -- third-party/mtproto-engine third-party/td/td submodules/ffmpeg third-party/opus
+          python -B tools/engine/stage.py "$RUNNER_TEMP/engine"
+          python -B packages/TelegramHost/build.py --engine "$RUNNER_TEMP/engine" --jobs 3 > full-app-build.log 2>&1 || { tail -180 full-app-build.log; df -h .; exit 1; }
+          test -x packages/TelegramHost/.build/debug/Telegram
+          sha256sum packages/TelegramHost/.build/debug/Telegram | tee app.sha256
+          ldd packages/TelegramHost/.build/debug/Telegram | tee app-ldd.log
+      - name: Existing native package tests and actual app-linked library
+        run: |
+          set -euxo pipefail
+          export LD_LIBRARY_PATH="$PWD/rust/app/build:$PWD/packages/TelegramHost/.build/debug:${LD_LIBRARY_PATH:-}"
+          swift test --package-path packages/PlatformServices --jobs 3 --filter 'Portable(SoundClock|MoviePlayback)Tests' > native-package-tests.log 2>&1 || { tail -150 native-package-tests.log; exit 1; }
+          grep -E 'Executed [1-9][0-9]* tests?, with 0 failures' native-package-tests.log
+      - name: Start real GUI, isolated sample and capture the actual audio sink
+        run: |
+          set -euxo pipefail
+          export DISPLAY=:77
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP/sound-wayland"
+          export WAYLAND_DISPLAY=sound-test
+          export XDG_SESSION_TYPE=wayland
+          export LIBGL_ALWAYS_SOFTWARE=1
+          mkdir -m 700 "$XDG_RUNTIME_DIR"
+          Xvfb :77 -screen 0 1280x800x24 > xvfb.log 2>&1 &
+          xv=$!
+          trap 'kill "$xv" 2>/dev/null || true' EXIT
+          for i in {1..30}; do xdpyinfo >/dev/null 2>&1 && break; sleep .2; done
+          weston --backend=x11-backend.so --socket=sound-test --width=1280 --height=800 --use-pixman --idle-time=0 > weston.log 2>&1 &
+          wp=$!
+          trap 'kill "$wp" "$xv" 2>/dev/null || true' EXIT
+          for i in {1..50}; do test -S "$XDG_RUNTIME_DIR/sound-test" && break; sleep .2; done
+          test -S "$XDG_RUNTIME_DIR/sound-test"
+          pulseaudio --start --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=soundqa rate=48000 channels=2
+          pactl set-default-sink soundqa
+          export PULSE_SERVER="unix:$XDG_RUNTIME_DIR/pulse/native"
+          test -S "$XDG_RUNTIME_DIR/pulse/native"
+          bash qa-sound/sound-fixtures.sh "$RUNNER_TEMP/sound-fixtures"
+          dbus-run-session -- /usr/bin/python3 -B qa-sound/run.py --program packages/TelegramHost/.build/debug/Telegram --fixtures "$RUNNER_TEMP/sound-fixtures" --profile "$RUNNER_TEMP/sound-sample-account" --evidence sound-evidence | tee sound-qa.log
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: sound-${{ matrix.input }}-full-app-evidence
+          path: |
+            swift-version.log
+            crate-tests.log
+            qa-product.diff
+            qa-diff-stat.log
+            full-app-build.log
+            app.sha256
+            app-ldd.log
+            native-package-tests.log
+            xvfb.log
+            weston.log
+            sound-qa.log
+            sound-evidence/**
+          retention-days: 7
