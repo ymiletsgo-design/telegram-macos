@@ -133,7 +133,7 @@
  
  public struct UpdateVersion: Comparable {
      private let parts: [Int]
-@@ -61,3 +62,47 @@
+@@ -61,3 +62,44 @@
          return suitable.max { $0.version < $1.version }?.item
      }
  }
@@ -142,10 +142,7 @@
 +    let items: [UpdateItem]
 +
 +    init?(_ feed: Data) {
-+        let answer = feed.withUnsafeBytes { bytes in
-+            if let input = bytes.bindMemory(to: UInt8.self).baseAddress { return telegram_update_feed_read(0, input, bytes.count) }
-+            return withUnsafePointer(to: UInt8(0)) { telegram_update_feed_read(0, $0, 0) }
-+        }
++        let answer = telegram_update_feed_read(0, feed.isEmpty ? [0] : Array(feed), feed.count)
 +        guard let bytes = answer.bytes, let items = UpdateItem.feedRecords(bytes) else { return nil }
 +        self.items = items
 +    }
