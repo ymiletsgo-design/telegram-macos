@@ -1,0 +1,123 @@
+name: UpdateFeed Rust switch isolated full Telegram QA
+on:
+  push:
+    branches: [qa/update-feed-full-app-r2]
+    paths: ['.github/workflows/update-feed-full-app-qa.yml']
+permissions:
+  contents: read
+jobs:
+  app:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 210
+    steps:
+      - run: |
+          git config --global core.autocrlf false
+          git config --global core.symlinks true
+          git config --global url."https://github.com/".insteadOf "git@github.com:"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ymiletsgo-design/telegram-macos
+          ref: ${{ github.sha }}
+          fetch-depth: 4
+          persist-credentials: false
+      - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
+        with:
+          swift-version: swift-6.4.4-release
+          swift-build: 6.4.4-RELEASE
+      - name: Toolchain and binary plist
+        run: |
+          set -euxo pipefail
+          swift_bin="$HOME/swift-6.4.4-RELEASE-ubuntu24.04/usr/bin"
+          test -x "$swift_bin/swift"
+          test -x "$swift_bin/plutil"
+          export PATH="$swift_bin:$PATH"
+          echo "$swift_bin" >> "$GITHUB_PATH"
+          swift --version | tee swift-version.log
+          grep -E '^Swift version 6[.]4[.]4([[:space:]]|$)' swift-version.log
+          printf '"LoomProbe" = "portable plist";\n' > "$RUNNER_TEMP/plutil-probe.strings"
+          plutil -convert binary1 -o "$RUNNER_TEMP/plutil-probe.bplist" "$RUNNER_TEMP/plutil-probe.strings"
+          python -c 'import pathlib, plistlib, sys; data = pathlib.Path(sys.argv[1]).read_bytes(); assert data.startswith(b"bplist00"); assert plistlib.loads(data) == {"LoomProbe": "portable plist"}' "$RUNNER_TEMP/plutil-probe.bplist"
+      - name: Build and virtual-display prerequisites
+        run: |
+          set -euxo pipefail
+          df -h .
+          sudo apt-get update -q
+          sudo apt-get install -y -q clang-18 lld-18 llvm-18 cmake ninja-build meson nasm gperf make perl pkg-config libasound2-dev libpulse-dev libpipewire-0.3-dev libglib2.0-dev libgbm-dev libdrm-dev libegl-dev libgl-dev zlib1g-dev libx11-dev libxcomposite-dev libxdamage-dev libxext-dev libxfixes-dev libxrandr-dev libxtst-dev libfontconfig-dev libfreetype-dev libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libwebkit2gtk-4.1-dev mesa-vulkan-drivers weston xvfb xdotool wayland-utils ffmpeg pulseaudio pulseaudio-utils dbus-x11 imagemagick iproute2 util-linux x11-utils
+      - name: Confirm runner can isolate app network before expensive build
+        run: unshare -rn true
+      - name: Exact current product source and public engine dependencies
+        run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD~1)" = b909ec838723a32ea9096ab17768603b616edd3e
+          test "$(git rev-parse HEAD~2)" = 32a02442c1a235c7b8d3114bac49664f083503ea
+          test "$(git rev-parse HEAD~3)" = e1f8504f12836bcf34af1a6f8b1afd3240231a1d
+          echo "220632e157d2dfcd1b47b4853b7c594d37a99319b635e53ae4f9725ba3b65d37  qa-update-feed/stage2.patch" | sha256sum --check
+          test "$(git rev-parse HEAD:packages/FoundationUtils/Sources/AppUpdates/UpdateFeedReader.swift)" = 18e9399648438c28f2ceb9bb51f209308673bb6a
+          test "$(git rev-parse HEAD:packages/FoundationUtils/Sources/AppUpdates/UpdateItem.swift)" = 34e0f17911214eb97e0924e1306f71a058fcae78
+          git submodule update --init --depth 1 -- packages/Loom third-party/widget-sandbox third-party/twidget submodules/libprisma submodules/tlottie submodules/tinyasr submodules/tg_owt submodules/tgcalls
+          test "$(git -C packages/Loom rev-parse HEAD)" = 352b934c7837bc68d828ea7ca05b403dfac044e1
+          git clone -q --filter=blob:none --single-branch --branch loom-macos-pin https://github.com/TelegramMessenger/Telegram-iOS.git submodules/telegram-ios
+          git -C submodules/telegram-ios checkout --detach d97259c9d03100d284a1a1fe1da3428795872cfc
+          git -C submodules/telegram-ios submodule update --init --depth 1 -- third-party/mtproto-engine third-party/td/td submodules/ffmpeg third-party/opus
+      - name: Check exact switch and isolated observer, no production updates
+        run: |
+          set -euxo pipefail
+          git apply --check qa-update-feed/stage2.patch
+          git apply qa-update-feed/stage2.patch
+          git apply --check qa-update-feed/qa/qa-observer-only.patch
+          git apply qa-update-feed/qa/qa-observer-only.patch
+          git diff --check
+          git diff --stat
+          test ! -f packages/FoundationUtils/Sources/AppUpdates/UpdateFeedReader.swift
+          (cd rust && cargo fetch --locked && cargo test --offline --locked --release -p telegram-update-feed) | tee crate-tests.log
+      - name: Build full actual Telegram on current source
+        run: |
+          set -euxo pipefail
+          test "$(command -v swift)" = "$HOME/swift-6.4.4-RELEASE-ubuntu24.04/usr/bin/swift"
+          python -B tools/engine/stage.py "$RUNNER_TEMP/engine"
+          python -B packages/TelegramHost/build.py --engine "$RUNNER_TEMP/engine" --jobs 3 > full-app-build.log 2>&1 || { tail -180 full-app-build.log; df -h .; exit 1; }
+          test -x packages/TelegramHost/.build/debug/Telegram
+          ls -lh packages/TelegramHost/.build/debug/Telegram
+          df -h .
+      - name: Compare stock Swift and actual linked Rust library in Release
+        run: |
+          set -euxo pipefail
+          test -d rust/app/build
+          ls -lh rust/app/build
+          export LD_LIBRARY_PATH="$PWD/rust/app/build:${LD_LIBRARY_PATH:-}"
+          python -B qa-update-feed/qa/native-diff.py --repo . --out "$RUNNER_TEMP/native-diff" | tee native-diff.log
+      - name: Actual GUI app with signed offline feed fixtures, no real update available
+        run: |
+          set -euxo pipefail
+          export DISPLAY=:77
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP/update-wayland"
+          export WAYLAND_DISPLAY=update-test
+          export XDG_SESSION_TYPE=wayland
+          export LIBGL_ALWAYS_SOFTWARE=1
+          mkdir -m 700 "$XDG_RUNTIME_DIR"
+          Xvfb :77 -screen 0 1280x800x24 > xvfb.log 2>&1 &
+          xv=$!
+          trap 'kill "$xv" 2>/dev/null || true' EXIT
+          for i in {1..30}; do xdpyinfo >/dev/null 2>&1 && break; sleep 0.2; done
+          weston --backend=x11-backend.so --socket=update-test --width=1280 --height=800 --use-pixman --idle-time=0 > weston.log 2>&1 &
+          wp=$!
+          trap 'kill "$wp" "$xv" 2>/dev/null || true' EXIT
+          for i in {1..50}; do test -S "$XDG_RUNTIME_DIR/update-test" && break; sleep 0.2; done
+          test -S "$XDG_RUNTIME_DIR/update-test"
+          pulseaudio --start --exit-idle-time=-1
+          unshare -rn true
+          python -B qa-update-feed/qa/run-full-app.py --program packages/TelegramHost/.build/debug/Telegram --work "$RUNNER_TEMP/update-feed-scratch" --evidence update-feed-evidence --base e1f8504f12836bcf34af1a6f8b1afd3240231a1d --source candidate --swift "$(swift --version)" --rust "$(rustc --version)" | tee full-app-qa.log
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: isolated-update-feed-full-app
+          path: |
+            swift-version.log
+            crate-tests.log
+            full-app-build.log
+            native-diff.log
+            full-app-qa.log
+            xvfb.log
+            weston.log
+            update-feed-evidence/**
+          retention-days: 7
