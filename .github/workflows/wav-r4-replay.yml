@@ -1,4 +1,4 @@
-name: WAV real app QA R5 with typed fixture URL
+name: WAV real app QA R6 with synchronous observer witness
 on:
   push:
     branches: [qa/h264-wav-news-b9]
@@ -29,7 +29,7 @@ jobs:
       - name: Materialize exact previous verified QA scripts
         run: |
           set -euxo pipefail
-          test "$(git rev-parse HEAD~1)" = 9e04702ddf3c6a1786485eb392722d47a930e1c9
+          test "$(git rev-parse HEAD~1)" = e0f73e4bcaf4a50bd4ee477d1eab28857d6e1a3f
           dir="$RUNNER_TEMP/wav-r4"
           mkdir "$dir"
           git show feacd18fffcd328626bdb132dcb61e14284abba6:.github/workflows/module-full-app-qa.yml > "$dir/r3.yml"
@@ -52,7 +52,7 @@ jobs:
             script='\n'.join(l[10:] for l in block.split('\n'))+'\n'
             if key=='source':
               assert script.count('81accf002aa55523049b7a336a6ba193495aea86')==1
-              script=script.replace('81accf002aa55523049b7a336a6ba193495aea86','9e04702ddf3c6a1786485eb392722d47a930e1c9')
+              script=script.replace('81accf002aa55523049b7a336a6ba193495aea86','e0f73e4bcaf4a50bd4ee477d1eab28857d6e1a3f')
             (root/(key+'.sh')).write_text('set -euo pipefail\n'+script)
           PY
           for script in "$dir"/*.sh; do bash -n "$script"; done
@@ -71,7 +71,11 @@ jobs:
           before='String(contentsOfFile: URL(fileURLWithPath: path).appendingPathComponent("test-public-key.txt"), encoding: .utf8)'
           after='String(contentsOfFile: URL(fileURLWithPath: path).appendingPathComponent("test-public-key.txt").path, encoding: .utf8)'
           assert s.count(before)==1 and s.count(after)==0
-          p.write_text(s.replace(before,after))
+          s=s.replace(before,after)
+          old_marker='print("WAV_QA_FILE_OPEN_REQUESTED")'
+          new_marker='FileHandle.standardError.write(Data("WAV_QA_FILE_OPEN_REQUESTED\\n".utf8))'
+          assert s.count(old_marker)==1 and s.count(new_marker)==0
+          p.write_text(s.replace(old_marker,new_marker))
           PY
           git diff -- packages/TelegramHost/Sources/TelegramStart/StartPlugins.swift > qa-only-fixture.diff
           cat > "$RUNNER_TEMP/wav-r4/typecheck.swift" <<'SWIFT'
@@ -81,6 +85,18 @@ jobs:
           }
           SWIFT
           swiftc -typecheck "$RUNNER_TEMP/wav-r4/typecheck.swift" 2>&1 | tee fixture-typecheck.log
+          cat > "$RUNNER_TEMP/wav-r4/witness.swift" <<'SWIFT'
+          import Foundation
+          FileHandle.standardError.write(Data("WAV_QA_FILE_OPEN_REQUESTED\n".utf8))
+          Thread.sleep(forTimeInterval: 3)
+          SWIFT
+          swiftc "$RUNNER_TEMP/wav-r4/witness.swift" -o "$RUNNER_TEMP/wav-r4/witness"
+          "$RUNNER_TEMP/wav-r4/witness" > witness-preflight.log 2>&1 &
+          witness=$!
+          sleep 1
+          kill -0 "$witness"
+          grep -Fx WAV_QA_FILE_OPEN_REQUESTED witness-preflight.log
+          wait "$witness"
           test "$(git hash-object core-xprojects/calls/CMakeLists.txt)" = b75e9823210c2a497cf30c086039b3a73cc3ef9d
           python3 -B - <<'PY'
           from pathlib import Path
@@ -179,7 +195,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: wav-r5-integration-evidence
+          name: wav-r6-integration-evidence
           path: |
             swift-version.log
             crate-tests.log
@@ -189,6 +205,7 @@ jobs:
             qa-only-calls-watchdog.diff
             qa-only-fixture.diff
             fixture-typecheck.log
+            witness-preflight.log
             full-app-build.log
             app.sha256
             audio-helper.sha256
