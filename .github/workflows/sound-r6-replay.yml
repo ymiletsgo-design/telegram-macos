@@ -1,0 +1,138 @@
+name: SoundQueue R6 actual music message playback and original native tests
+on:
+  push:
+    branches: [qa/sound-queue-full-app-v6]
+    paths: ['.github/workflows/sound-r6-replay.yml']
+permissions:
+  contents: read
+jobs:
+  app:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 210
+    strategy:
+      fail-fast: false
+      matrix:
+        input: [stock, candidate]
+    env:
+      QA_VARIANT: ${{ matrix.input }}
+    steps:
+      - run: |
+          git config --global core.autocrlf false
+          git config --global core.symlinks true
+          git config --global url."https://github.com/".insteadOf "git@github.com:"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ymiletsgo-design/telegram-macos
+          ref: ${{ github.sha }}
+          fetch-depth: 20
+          persist-credentials: false
+      - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
+        with:
+          swift-version: swift-6.4.4-release
+          swift-build: 6.4.4-RELEASE
+      - name: Materialize exact R5 scripts and checked R6 playback probe
+        run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD~1)" = d35b1f486fd4781005f38b96ffca6b9d716bdb0b
+          dir="$RUNNER_TEMP/sound-r6"
+          mkdir "$dir"
+          git show fa7b8d9be200bc68d0fbd7f7ff566bf86a52ba71:.github/workflows/sound-full-app-qa.yml > "$dir/r5.yml"
+          echo "eb813fbb93e8f0f09094bc2d2276a58c0988d588ffda009868d6774be342fb4f  $dir/r5.yml" | sha256sum --check
+          python -B - "$dir" <<'PY'
+          import pathlib,sys
+          root=pathlib.Path(sys.argv[1]); old=(root/'r5.yml').read_text()
+          names={
+            'deps':'Toolchain and native Linux dependencies',
+            'source':'Verify source, exact patch and safe offline namespace',
+            'apply':'Exact candidate or unchanged stock; QA-only observer',
+            'build':'Public engine and full Telegram build',
+            'tests':'Existing native package tests and actual app-linked library',
+            'ui':'Start real GUI, isolated sample and capture the actual audio sink'
+          }
+          for key,name in names.items():
+            section=old.split('      - name: '+name+'\n',1)[1].split('\n      - ',1)[0]
+            block=section.split('        run: |\n',1)[1].removesuffix('\n')
+            assert all(not l or l.startswith('          ') for l in block.split('\n')),name
+            script='\n'.join(l[10:] for l in block.split('\n'))+'\n'
+            if key=='source':
+              assert script.count('37d5d401f490890efa271c832d3fdf6e7f9693c0')==1
+              script=script.replace('37d5d401f490890efa271c832d3fdf6e7f9693c0','d35b1f486fd4781005f38b96ffca6b9d716bdb0b')
+              before="p=='.github/workflows/sound-full-app-qa.yml'"
+              after="p in ('.github/workflows/sound-full-app-qa.yml','.github/workflows/sound-native-pulse-preflight.yml','.github/workflows/sound-r6-replay.yml')"
+              assert script.count(before)==1
+              script=script.replace(before,after)
+            (root/(key+'.sh')).write_text('set -euo pipefail\n'+script)
+          PY
+          for script in "$dir"/*.sh; do bash -n "$script"; done
+      - name: Exact toolchain and actual input driver
+        run: |
+          bash "$RUNNER_TEMP/sound-r6/deps.sh"
+          sudo apt-get install -y -q xdotool
+      - name: Original clean upstream and verification
+        run: bash "$RUNNER_TEMP/sound-r6/source.sh"
+      - name: Apply exact product switch or stock and original QA observer
+        run: |
+          bash "$RUNNER_TEMP/sound-r6/apply.sh"
+          test "$(git hash-object core-xprojects/calls/CMakeLists.txt)" = b75e9823210c2a497cf30c086039b3a73cc3ef9d
+          python3 -B - <<'PY'
+          from pathlib import Path
+          p=Path('core-xprojects/calls/CMakeLists.txt'); s=p.read_text()
+          before='add_custom_target(check COMMAND probe COMMAND engine_probe COMMAND group_probe)'
+          after='add_custom_target(check\n'
+          cmake='$'+'{CMAKE_COMMAND}'
+          for target in ['probe','engine_probe','group_probe']:
+            after+=f'    COMMAND {cmake} -E echo "QA_CALLS_START {target}"\n    COMMAND timeout --signal=TERM --kill-after=10s 180s $<TARGET_FILE:{target}>\n    COMMAND {cmake} -E echo "QA_CALLS_PASS {target}"\n'
+          after+='    VERBATIM)'
+          assert s.count(before)==1
+          p.write_text(s.replace(before,after))
+          PY
+          git diff -- core-xprojects/calls/CMakeLists.txt > qa-only-calls-watchdog.diff
+          git diff --check
+      - name: Full Telegram build and three original native Calls checks
+        id: build
+        run: |
+          bash "$RUNNER_TEMP/sound-r6/build.sh"
+          for target in probe engine_probe group_probe; do grep -q "QA_CALLS_PASS $target" full-app-build.log; done
+      - name: Original native package regressions
+        run: bash "$RUNNER_TEMP/sound-r6/tests.sh"
+      - name: Actual on-screen music message and attributable 641 Hz PCM
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          echo "b4ebd451b493b28f91b50fcfb8813c6a01aba0d6caa69b12189f24f965a3d95e  qa-sound/run-r5.py" | sha256sum --check
+          python3 -B - <<'PY'
+          from pathlib import Path
+          p=Path('qa-sound/run-r5.py'); lines=p.read_text().splitlines(True)
+          edits=[
+            (83, 85, "    # R5's observed, onscreen musical message contains the separate 641 Hz fixture.\n    return n.get_role_name() == 'panel' and name(n).split('\\n', 1)[0].strip() == 'Your music message, Lab Tune, by Media Lab. Duration: 3 seconds'\n"),
+            (145, 154, "                    started=time.monotonic(); observations=[]; attributable=False\n                    while time.monotonic()-started<duration:\n                        streams=json.loads(capture(['pactl','-f','json','list','sink-inputs']))\n                        observations.append({'elapsed':time.monotonic()-started,'streams':streams})\n                        for stream in streams:\n                            props=stream.get('properties',{})\n                            if props.get('media.name')=='QA-silence-keeper' or props.get('application.name')=='QA-silence-keeper':continue\n                            if str(props.get('application.process.id',''))==str(pid):attributable=True\n                        if len(observations)==5:screenshot(evidence/'during-play.png')\n                        time.sleep(.1)\n                    (evidence/(label+'.sink-inputs.json')).write_text(json.dumps(observations,indent=2))\n                    screenshot(evidence/'after-play.png')\n                    assert attributable, 'no actual Telegram PID sink stream during the music playback interval'\n"),
+            (161, 162, "        result = capture(['/usr/bin/python3', Path(__file__).with_name('verify-pcm.py'), pcm, '--frequency', '641', '--mode', mode])\n"),
+            (187, 188, "            rows=wait(lambda: (r if r and any(is_fixture(n) for n,_ in r) else None) if (r:=current_tree()) else None,'sample music message',90)\n"),
+            (190, 191, "            assert button is not None,'No uniquely identified visible play control on sample music message'\n"),
+            (198, 202, "                # R5 screenshot shows the local music button at the left of the visible bubble.\n                # Click that actual button rather than invoking a generic message-panel action.\n                component=current.get_component_iface(); assert component is not None\n                rect=component.get_extents(Atspi.CoordType.SCREEN)\n                assert 180<=rect.width<=550 and 35<=rect.height<=120 and rect.x>=0 and rect.y>=0, ('unexpected music bounds',rect.x,rect.y,rect.width,rect.height)\n                width,height=map(int,capture(['identify','-format','%w %h',evidence/'before.png']).split())\n                x,y=rect.x+30,rect.y+rect.height//2\n                assert x<width and y<height and rect.x+rect.width<=width and rect.y+rect.height<=height\n                (evidence/'action.json').write_text(json.dumps({'pid':pid,'role':current.get_role_name(),'name':name(current),'actions':action_names(current),'music_bounds':[rect.x,rect.y,rect.width,rect.height],'actual_pointer_click':[x,y]}))\n                run(['xdotool','mousemove','--sync',x,y,'click','1'])\n            pcm=capture_pcm('play',6.5,press)\n            verify_pcm(pcm,'playing'); assert (evidence/'play.sink-inputs.json').is_file(), 'missing actual sink history'\n"),
+            (207, 208, "            (evidence/'result.json').write_text(json.dumps({'app_pid':pid,'app_sha256':hashlib.sha256(app.read_bytes()).hexdigest(),'audio_sha256':hashlib.sha256((fixtures/'audio.m4a').read_bytes()).hexdigest(),'result':'pass: actual music message playback and expected 641 Hz tone through real sink, quiet before and after, active PortableSoundQueue render'}))\n"),
+          ]
+          for i,j,text in reversed(edits): lines[i:j]=text.splitlines(True)
+          p.write_text(''.join(lines))
+          PY
+          echo "9e61d22d1745347cfb855f91d165d9e9dab229f4758aacb06a3f631a350a2190  qa-sound/run-r5.py" | sha256sum --check
+          bash "$RUNNER_TEMP/sound-r6/ui.sh"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: sound-${{ matrix.input }}-r6-full-app-evidence
+          path: |
+            swift-version.log
+            loom-pin.log
+            crate-tests.log
+            qa-product.diff
+            qa-diff-stat.log
+            qa-only-calls-watchdog.diff
+            full-app-build.log
+            app.sha256
+            app-ldd.log
+            native-package-tests.log
+            xvfb.log
+            weston.log
+            sound-qa.log
+            sound-evidence/**
+          retention-days: 7
