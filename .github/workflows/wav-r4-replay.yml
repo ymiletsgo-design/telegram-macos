@@ -1,4 +1,4 @@
-name: WAV real app QA R4 with bounded original calls checks
+name: WAV real app QA R5 with typed fixture URL
 on:
   push:
     branches: [qa/h264-wav-news-b9]
@@ -29,7 +29,7 @@ jobs:
       - name: Materialize exact previous verified QA scripts
         run: |
           set -euxo pipefail
-          test "$(git rev-parse HEAD~1)" = 39c32b74c8d5e6eceb8ea4bf8fade73444d72771
+          test "$(git rev-parse HEAD~1)" = 9e04702ddf3c6a1786485eb392722d47a930e1c9
           dir="$RUNNER_TEMP/wav-r4"
           mkdir "$dir"
           git show feacd18fffcd328626bdb132dcb61e14284abba6:.github/workflows/module-full-app-qa.yml > "$dir/r3.yml"
@@ -52,7 +52,7 @@ jobs:
             script='\n'.join(l[10:] for l in block.split('\n'))+'\n'
             if key=='source':
               assert script.count('81accf002aa55523049b7a336a6ba193495aea86')==1
-              script=script.replace('81accf002aa55523049b7a336a6ba193495aea86','39c32b74c8d5e6eceb8ea4bf8fade73444d72771')
+              script=script.replace('81accf002aa55523049b7a336a6ba193495aea86','9e04702ddf3c6a1786485eb392722d47a930e1c9')
             (root/(key+'.sh')).write_text('set -euo pipefail\n'+script)
           PY
           for script in "$dir"/*.sh; do bash -n "$script"; done
@@ -63,7 +63,24 @@ jobs:
         run: bash "$RUNNER_TEMP/wav-r4/source.sh"
       - name: Original checked product, actual native Rust tests and QA-only observers
         run: |
+          set -euo pipefail
           bash "$RUNNER_TEMP/wav-r4/apply.sh"
+          python3 -B - <<'PY'
+          from pathlib import Path
+          p=Path('packages/TelegramHost/Sources/TelegramStart/StartPlugins.swift'); s=p.read_text()
+          before='String(contentsOfFile: URL(fileURLWithPath: path).appendingPathComponent("test-public-key.txt"), encoding: .utf8)'
+          after='String(contentsOfFile: URL(fileURLWithPath: path).appendingPathComponent("test-public-key.txt").path, encoding: .utf8)'
+          assert s.count(before)==1 and s.count(after)==0
+          p.write_text(s.replace(before,after))
+          PY
+          git diff -- packages/TelegramHost/Sources/TelegramStart/StartPlugins.swift > qa-only-fixture.diff
+          cat > "$RUNNER_TEMP/wav-r4/typecheck.swift" <<'SWIFT'
+          import Foundation
+          func readFixture(_ path: String) -> String? {
+              try? String(contentsOfFile: URL(fileURLWithPath: path).appendingPathComponent("test-public-key.txt").path, encoding: .utf8)
+          }
+          SWIFT
+          swiftc -typecheck "$RUNNER_TEMP/wav-r4/typecheck.swift" 2>&1 | tee fixture-typecheck.log
           test "$(git hash-object core-xprojects/calls/CMakeLists.txt)" = b75e9823210c2a497cf30c086039b3a73cc3ef9d
           python3 -B - <<'PY'
           from pathlib import Path
@@ -162,7 +179,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: wav-r4-integration-evidence
+          name: wav-r5-integration-evidence
           path: |
             swift-version.log
             crate-tests.log
@@ -170,6 +187,8 @@ jobs:
             qa-product.diff
             qa-only-observer.diff
             qa-only-calls-watchdog.diff
+            qa-only-fixture.diff
+            fixture-typecheck.log
             full-app-build.log
             app.sha256
             audio-helper.sha256
