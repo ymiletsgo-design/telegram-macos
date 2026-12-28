@@ -1,0 +1,191 @@
+name: Switch desktop clipboard Latin-1 decoding to Rust native comparison and publish
+on:
+  push:
+    branches: [qa/studio-snapshot-native-r3]
+    paths: ['.github/workflows/clipboard-latin-switch.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'ymiletsgo-design/telegram-macos' && github.actor == 'ymiletsgo-design'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: true
+      - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
+        with:
+          swift-version: swift-6.4.4-release
+          swift-build: 6.4.4-RELEASE
+      - name: Materialize exact scoped switch
+        run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD~1)" = a744ce628fe8077d7b3f5ce324e4b7d68e4a1cce
+          base=4809f1071676e9b8d412bf97703c8a79c450651e
+          target=refs/heads/port/clipboard-latin-switch-v1
+          test -z "$(git ls-remote origin "$target")"
+          git config core.autocrlf false
+          git fetch --no-tags --depth=1 https://github.com/TelegramMessenger/telegram-macos.git "$base"
+          git checkout --detach "$base"
+          test "$(git rev-parse HEAD)" = "$base"
+          test "$(git rev-parse HEAD:packages/PlatformServices/Sources/PlatformLinux/DesktopClipboardFormat.swift)" = e17a985a3d726a24ff3dfd8340e479babb9b6a86
+          test "$(git rev-parse HEAD:packages/TelegramRust/Sources/CTelegramRust/telegram_rust.h)" = 44d41b0fac8ee7d7f85c59ac0845b721a814b6fc
+          test "$(git rev-parse HEAD:rust/Cargo.lock)" = 2e710bc43afa23e1386042c3f05df81f6ac34f37
+          test "$(git rev-parse HEAD:rust/app/Cargo.toml)" = daac6429c2ecdc4f815f93d92e3d7324ca362edc
+          test ! -e rust/app/src/clipboard_latin.rs
+          test "$(git rev-parse HEAD:rust/app/src/lib.rs)" = 9db6038f24815fe7819e36376d937644784e9fe5
+          base64 -d <<'PATCH' | gzip -d > "$RUNNER_TEMP/switch.patch"
+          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
+          d3rwwvoXU3ps41gPAAA=
+          PATCH
+          echo "0908f8150b5afa9655dc5a45f05dd0c6bc48189643e9e8ccf990b132cf9415e4  $RUNNER_TEMP/switch.patch" | sha256sum --check
+          git apply --index --whitespace=error --check "$RUNNER_TEMP/switch.patch"
+          git apply --index --whitespace=error "$RUNNER_TEMP/switch.patch"
+          git diff --cached --check
+          test "$(git diff --cached --name-only | LC_ALL=C sort | sha256sum | cut -d' ' -f1)" = 3899a3ccead1f976c946caddb37bd7c54926ec9b49e6fec468a106795c1ff423
+          test "$(git rev-parse :packages/PlatformServices/Sources/PlatformLinux/DesktopClipboardFormat.swift)" = 4006d8b8c4681423ef8160a6e75741e8ff05848b
+          test "$(git rev-parse :packages/TelegramRust/Sources/CTelegramRust/telegram_rust.h)" = 6979296233e361c0abd0bba9646a85a9371b97d0
+          test "$(git rev-parse :rust/Cargo.lock)" = 010b9de7bac1da94e0b8554efda169b4d645669f
+          test "$(git rev-parse :rust/app/Cargo.toml)" = 5593d0516af1fd71ea5b9a05d51b6b5a2d848e0f
+          test "$(git rev-parse :rust/app/src/clipboard_latin.rs)" = 84438a554e316ff59a99e81413e47b8ae95335ed
+          test "$(git rev-parse :rust/app/src/lib.rs)" = b5274f29fa677379c861eaa7131e66542fd30830
+          git diff --cached --stat
+      - name: Native crate and old versus new Swift boundary comparison
+        run: |
+          set -euxo pipefail
+          swift_bin="$HOME/swift-6.4.4-RELEASE-ubuntu24.04/usr/bin"
+          test -x "$swift_bin/swiftc"
+          export PATH="$swift_bin:$PATH"
+          swiftc --version | tee swift-version.log
+          grep -E '^Swift version 6[.]4[.]4([[:space:]]|$)' swift-version.log
+          rustup toolchain install 1.96.1 --profile minimal
+          export RUSTUP_TOOLCHAIN=1.96.1
+          rustc --version | tee rust-version.log
+          dir="$RUNNER_TEMP/native-boundary"
+          mkdir -p "$dir/CTelegramRust"
+          base64 -d <<'ASSET0' | gzip -d > "$dir/compare.swift"
+          H4sIAAAAAAACA31VbW/bNhD+7l9xMbKAWhzBb/VSd4rnLfZQoN2AOP4UGAYlnRIOMqWSVGLP8H/fkZRcoSvKDwJ8PN49z91zZ7Er
+          C2Xgj0fM8Vnx3UOlTadTVnEuEsC9QalFIaF9PZf6DRUcO0DnlSso4n8wMVNYf5RmMp7BEbThBiGK4HHxafHnw/zz9mG9etze//3X
+          AmYgUpiCFDmcOucY8cGgnsKTjXG7mdXR7XmuuEohR1PnAcw1Ug6FplKyjtM4p5hZaLCFCPKi2G1jJdJn3GYKkfn3Qcv9nJnc69RM
+          YYncCPk8hX4PkqKSRC1H+WxegvPDOnk7hUKe1il6cOWi9pp3RNqncbxdlBb3XEjH/WllFOXdbFrsmX83m8HTJgh1mQvDNJZccVMo
+          QrhfLoJwx0vibMOAkOen9ljbd18te1DshLE8F7vSHFZVrPFLhTKxUDJONW7ielQsxaRIXVkuqS6cvNaPy9tQY561S3qq2Z3OKsoq
+          mYBpCWgpME812xL5vHLMfYrZJoCbu6YRLYEJWVbmLA7bq427ywrlY5BHHYzwtlPNyxJlytxdD0wxhSsXrEFc99HZfgS5jlNDntY1
+          mdmQDTohi8o0GIMavciccj3Io3eF68gbwspkt3BqBO0uQ+4zucbWIL+9WAYWakf40V2SQlMSbCE7vwlpG84kvqIKPAvXNiTk5MOn
+          9/QJbu48fIvRoqOwkb0Nc67NR5ninr29oMLp8bIPFxH0T04K9Ot6cLJSdM4048p7d5oyWvtTGP5KATehwrRKkAlJVe92A3odVlJY
+          MKuE51zphtG6bWWXgyCw6vkeF0WduP8xH78tLhxCoZ20XX2PNcRu9+RJK9RVbjzvN2Fe1lLzDH9300YLrKhU4mTVqGCb5KKMC4q+
+          ze16GLB+z3uFsZDpZ9wV6sCIqxOAH4sw5hrnaUq59EXj7TaKa+3XzeaGPPKQQj/xXhQZwcsXShWKUVWaOn87kX7Z0Eh+nUirEDs6
+          GjGd+sUcjcfvRx1fSKdlOSU7VY++cLSOkf3A1c8wGU3Gg9FkOBzdjie/vB/1++/g6hoGH2oA9IIx63x3NxoGP/n4TNrO2ZkUtnB9
+          EsKgT6eRmSfJrN3mH/SH48ALa2v9Xd2YvRm+m1Ck6/8v5H7Pr2P3nHx8XNvCyArB78rayqNa+fY66MVRSzzO1LHDOVeKHxh3kxhY
+          rXtDXBuOUFKlDevuhN5xk7x0eyL4gHtap4PALbn63hPFPaf/J0lgXxFWbyKjyddg9wd8sgxuBhC7aVUHSEga9AfxL6oCmuiou0Hn
+          P2sJmYaSBwAA
+          ASSET0
+          echo "b28951242b46c9cda5870ec10c909c5e7808cbce9529785650eb71735be10fd6  $dir/compare.swift" | sha256sum --check
+          base64 -d <<'ASSET1' | gzip -d > "$dir/lib.rs"
+          H4sIAAAAAAACA51VbW/aMBD+zq+wNAkFLUNtN02VoUyspdpUViqg24eqikJ8AauJnTlOWTr1v+9sJwSoqKbyJfHlXp577jlT5EBy
+          zSj92yL4C0VJ6VCUvj1FMkkg0lyKnNJvYb76EWbuS16KqI4xv6GKfDIOn8qxjB58ciN5LsVIKal8Ml1b48Y31DLlJnpoX24/f/LJ
+          RDFQXCyfnRs+nnutli4zIFeQaXJGqvL9wrhjuT4rBUGk5D2ZgWDmgZgGAwzLdah5RK5GN3O6AdV3MPom3WCACesPlApYe+4rpQzi
+          sEh0p1dnGQ9nmGUDFQM37y7yCH1bEVKkycXkekRJ8fEEvY56lXE6urydjS5q+3Ftvxx+Hzfmk02Syj8YXs9+jabYgJTpV8XZEoYi
+          X4My0PdMlEKa6dKrQju7Jd6SyUWazt7dKciUd965x1czpEfwzhMpwCfnMit9cgGLYokjD5XmYTL67ZPRb3TOigUKSxWRflnX6YYz
+          bB6naQ8JiKVeoSHnT1BpDAcAlh9UQ6vF0yw5lMq1Gwvi0DeRHfJhgPpIYtJode9YQznyd0w1oD2zTd2Ynp1cDT7TMCJ4AMj6RjEv
+          pOntNGrbuRQTEYHXnlucW72vpXrY9bEek8wsY38+8Fv2fICOBDSZyRS8xzApoINzNvkwBSS47k3rCnShxJ7ieq6l3iaTQ4xJ3IvX
+          dlkbB86MknBPujHoaBWEjHnHzU5TOoUk/AOsg0wcN2FpoZEtu9xmVbtrxTX22S3EWoVZIFVg4HpbdwmlXGgZcCFAVfVNgi4XOSjt
+          cWZvBreWDmTldYAnN/pmmq7B5lzpyKy1/2LQi1JD7r0+qJ8Q9YvTweC1YRnBeOhIKZb37aQ6W2ViLtgBPVULtF3QXIxzvN4aHWwz
+          rCBkbyJ4Cdprc9bpRmbzMceXLpNrEYW5xnwSpWUQI1pbwTJDSfuuOL33yaKIY7xYSNvM25gs3oWUyRZKngfrlUwAkTr/LpKBVJ6d
+          OZ7d0SHicePezLEKi/BOCmIl0yBPOE7DRleBblnr2ApxrAB2mNxDZr6zisBNsVqrjeE/OW0CFKQSr1LDqkNnC3URXW421xLaSiVD
+          PGaPelYPBa6vO+PfZ2hV5BP3DEwV3Np/+fy6+tEHAAA=
+          ASSET1
+          echo "ead2a03ceac51d507bc41a8be4e0db4500974272248dd50e04ee0307cfe765dd  $dir/lib.rs" | sha256sum --check
+          base64 -d <<'ASSET2' | gzip -d > "$dir/border.rs"
+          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
+          vh5O8SnOwLkLLk3rSDn/AjtL2SUeHAAA
+          ASSET2
+          echo "6a698fc57b3023446efdfc05d5c9e0fcaa6d8f9953a58d86bfab9c9b030278a2  $dir/border.rs" | sha256sum --check
+          base64 -d <<'ASSET3' | gzip -d > "$dir/CTelegramRust/module.modulemap"
+          H4sIAAAAAAACA8vNTynNSVVwDknNSU0vSswNKi0uUYguriwuSc2NVajmUlDISE1MSS1SUCqBqogvAirRy1ACSqVWFOQXlShocdVy
+          AQD+zXDDSAAAAA==
+          ASSET3
+          echo "05708c6838680fa8db288919d93e1a9c7effeed205f5200fa6786792299db356  $dir/CTelegramRust/module.modulemap" | sha256sum --check
+          cp packages/TelegramRust/Sources/CTelegramRust/telegram_rust.h "$dir/CTelegramRust/"
+          cat > "$dir/bridge.rs" <<'RUST'
+          #![forbid(unsafe_code)]
+          mod clipboard_latin { include!(concat!(env!("GITHUB_WORKSPACE"), "/rust/app/src/clipboard_latin.rs")); }
+          loom_bridge::border! { answer telegram_clipboard_latin1 = clipboard_latin::decode; }
+          RUST
+          rustc --edition=2024 --crate-name telegram_characters --crate-type rlib -O rust/characters/src/lib.rs -o "$dir/libtelegram_characters.rlib"
+          rustc --edition=2024 --crate-name telegram_clipboard_format --crate-type rlib -O rust/clipboard-format/src/lib.rs --extern telegram_characters="$dir/libtelegram_characters.rlib" -L "$dir" -o "$dir/libtelegram_clipboard_format.rlib"
+          rustc --edition=2024 --test -O rust/clipboard-format/src/lib.rs --extern telegram_characters="$dir/libtelegram_characters.rlib" -L "$dir" -o "$dir/tests"
+          "$dir/tests" | tee rust-tests.log
+          rustc --edition=2024 --crate-name loom_bridge --crate-type rlib -O "$dir/lib.rs" -o "$dir/libloom_bridge.rlib"
+          rustc --edition=2024 --crate-name bridge --crate-type staticlib -O "$dir/bridge.rs" --extern loom_bridge="$dir/libloom_bridge.rlib" --extern telegram_clipboard_format="$dir/libtelegram_clipboard_format.rlib" -L "$dir" -o "$dir/libbridge.a"
+          swiftc -O -wmo -module-cache-path "$dir/cache" -I "$dir/CTelegramRust" "$dir/compare.swift" "$dir/libbridge.a" -o "$dir/compare"
+          "$dir/compare" | tee comparison.log
+          grep -F '10000 exact native Swift vs Rust Latin-1 boundary cases, zero mismatches' comparison.log
+      - name: Publish compared switch only
+        run: |
+          set -euxo pipefail
+          target=refs/heads/port/clipboard-latin-switch-v1
+          test "$(git rev-parse HEAD)" = 4809f1071676e9b8d412bf97703c8a79c450651e
+          test -z "$(git ls-remote origin "$target")"
+          test -z "$(git diff --name-only)"
+          git diff --cached --check
+          test "$(git diff --cached --name-only | LC_ALL=C sort | sha256sum | cut -d' ' -f1)" = 3899a3ccead1f976c946caddb37bd7c54926ec9b49e6fec468a106795c1ff423
+          git config user.name "$GITHUB_ACTOR"
+          git config user.email "$GITHUB_ACTOR_ID+$GITHUB_ACTOR@users.noreply.github.com"
+          git commit -m 'Switch desktop clipboard Latin-1 decoding to Rust' -m 'Native extracted Swift parity and Rust boundary validation; full app verification pending.'
+          git push origin "HEAD:$target"
+          test "$(git ls-remote origin "$target" | cut -f1)" = "$(git rev-parse HEAD)"
+          git show --stat --oneline HEAD
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: clipboard-latin-comparison
+          path: |
+            swift-version.log
+            rust-version.log
+            comparison.log
+            rust-tests.log
+          retention-days: 7
