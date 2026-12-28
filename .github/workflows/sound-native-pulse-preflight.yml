@@ -52,6 +52,7 @@ jobs:
           [dependencies]
           alsa = "=0.9.1"
           cpal = "=0.16.0"
+          mio = {version = "=1.2.2", features = ["os-poll", "net"]}
           pulseaudio = {version = "=0.3.2", default-features = false}
           safer-ffi = {version = "=0.1.13", default-features = false, features = ["std"]}
           TOML
