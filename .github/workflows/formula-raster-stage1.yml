@@ -1,0 +1,156 @@
+name: Formula raster crate exact comparison and publish
+on:
+  push:
+    branches: [qa/studio-snapshot-native-r3]
+    paths: ['.github/workflows/formula-raster-stage1.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'ymiletsgo-design/telegram-macos' && github.actor == 'ymiletsgo-design'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: true
+      - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
+        with:
+          swift-version: swift-6.4.4-release
+          swift-build: 6.4.4-RELEASE
+      - name: Materialize exact product stage
+        run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD~1)" = 75c3aac0c3a61f8adae86f46a33c40814915636d
+          base=3e1b50169ec15662c1c4951030ade8192da9988b
+          target=refs/heads/port/formula-raster-crate-v1
+          test -z "$(git ls-remote origin "$target")"
+          git config core.autocrlf false
+          git fetch --no-tags --depth=1 https://github.com/TelegramMessenger/telegram-macos.git "$base"
+          git checkout --detach "$base"
+          test "$(git rev-parse HEAD)" = "$base"
+          test "$(git rev-parse HEAD:rust/Cargo.lock)" = 2e710bc43afa23e1386042c3f05df81f6ac34f37
+          test "$(git rev-parse HEAD:packages/PlatformServices/Sources/PlatformServices/PlatformFormulaRaster.swift)" = f52f7d9c16ae2ef7120e4b56b86cfa0efe5009f4
+          test "$(git rev-parse HEAD:packages/PlatformServices/Sources/PathRaster/PathRaster.swift)" = 0683912d90c5b4c4252d0292b83cbd04614bb109
+          test "$(git rev-parse HEAD:rust/path-raster/src)" = 36eb319786216b7b40b99c34ecc461c39d842787
+          base64 -d <<'PATCH' | gzip -d > "$RUNNER_TEMP/formula-stage1.patch"
+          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
+          PATCH
+          echo "6b4b53bf789170076006f8e3f60d6d5925be08ceee810aa378507ca5cc5716ff  $RUNNER_TEMP/formula-stage1.patch" | sha256sum --check
+          git apply --index --whitespace=error --check "$RUNNER_TEMP/formula-stage1.patch"
+          git apply --index --whitespace=error "$RUNNER_TEMP/formula-stage1.patch"
+          git diff --cached --check
+          test "$(git diff --cached --name-only | LC_ALL=C sort | sha256sum | cut -d' ' -f1)" = 6eec0072349b6996ebca185197d6f02058296bbc73f3d59f42faeef4a5849a2a
+          test "$(git rev-parse :rust/Cargo.lock)" = 0c7f72e9f95695e4a156ab8a95cf35bdd922c7ce
+          test "$(git rev-parse :rust/formula-raster/Cargo.toml)" = c3881446f251cc341d0e610f4a1e9d715be2d853
+          test "$(git rev-parse :rust/formula-raster/compare.py)" = e6b63f6ea8ac3fba036d8453fa2e8f8103b5c295
+          test "$(git rev-parse :rust/formula-raster/examples/compare.rs)" = 741c0564f0c06fb6ab589793d6406c0e537c90ed
+          test "$(git rev-parse :rust/formula-raster/src/lib.rs)" = 54409316a58394d0838380ac8545ddcc6cfb40e9
+          test "$(git rev-parse :rust/formula-raster/tests/raster.rs)" = 84d61bc87320270bd5266aa4f0df3ce6fc070925
+          git diff --cached --stat
+      - name: Independent old Swift reference and native Rust tests
+        run: |
+          set -euxo pipefail
+          swift_bin="$HOME/swift-6.4.4-RELEASE-ubuntu24.04/usr/bin"
+          test -x "$swift_bin/swiftc"
+          export PATH="$swift_bin:$PATH"
+          swiftc --version | tee swift-version.log
+          grep -E '^Swift version 6[.]4[.]4([[:space:]]|$)' swift-version.log
+          rustup toolchain install 1.96.1 --profile minimal
+          export RUSTUP_TOOLCHAIN=1.96.1
+          rustc --version | tee rust-version.log
+          python3 rust/formula-raster/compare.py | tee formula-comparison.log
+          grep -F '5000 cases, original refusals 415 0 mismatches, SHA256 aa7ceb80744d14c224c91c30a237140318ead525e3ca841536435ce842190f0c' formula-comparison.log
+      - name: Publish only compared crate to the fork branch
+        run: |
+          set -euxo pipefail
+          target=refs/heads/port/formula-raster-crate-v1
+          test "$(git rev-parse HEAD)" = 3e1b50169ec15662c1c4951030ade8192da9988b
+          test -z "$(git ls-remote origin "$target")"
+          test -z "$(git diff --name-only)"
+          git diff --cached --check
+          test "$(git diff --cached --name-only | LC_ALL=C sort | sha256sum | cut -d' ' -f1)" = 6eec0072349b6996ebca185197d6f02058296bbc73f3d59f42faeef4a5849a2a
+          git config user.name "$GITHUB_ACTOR"
+          git config user.email "$GITHUB_ACTOR_ID+$GITHUB_ACTOR@users.noreply.github.com"
+          git commit -m 'Port formula raster compositing to safe Rust' -m 'Stage one only, 5000 exact Swift comparisons, 415 identical refusals and three regression tests on Linux. No Swift caller changes.'
+          git push origin "HEAD:$target"
+          test "$(git ls-remote origin "$target" | cut -f1)" = "$(git rev-parse HEAD)"
+          git show --stat --oneline HEAD
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: formula-raster-stage1-comparison
+          path: |
+            swift-version.log
+            rust-version.log
+            formula-comparison.log
+          retention-days: 7
