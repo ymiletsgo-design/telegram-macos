@@ -1,0 +1,114 @@
+name: H264 R5 native package tests (same R4 product patch)
+on:
+  push:
+    branches: [qa/h264-wav-news-b9]
+    paths: ['.github/workflows/h264-r5-native.yml']
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      QA_MODE: h264
+    steps:
+      - run: |
+          git config --global core.autocrlf false
+          git config --global core.symlinks true
+          git config --global url."https://github.com/".insteadOf "git@github.com:"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ymiletsgo-design/telegram-macos
+          ref: ${{ github.sha }}
+          fetch-depth: 12
+          persist-credentials: false
+      - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
+        with:
+          swift-version: swift-6.4.4-release
+          swift-build: 6.4.4-RELEASE
+      - name: Materialize exact R3 source, dependency and Rust test scripts
+        run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD~1)" = e438f57df1ac9e9b7a092e93196f6d2958c0f72b
+          test "$(git diff-tree --no-commit-id --name-only -r HEAD)" = .github/workflows/h264-r5-native.yml
+          dir="$RUNNER_TEMP/h264-r5"
+          mkdir "$dir"
+          git fetch --no-tags --depth=1 https://github.com/ymiletsgo-design/telegram-macos.git 81accf002aa55523049b7a336a6ba193495aea86
+          git show 81accf002aa55523049b7a336a6ba193495aea86:.github/workflows/module-full-app-qa.yml > "$dir/r3.yml"
+          echo "b0305fb3ca5d79f67f9aed3b8d1340674a8fb23c1af57eedfea316396529009d  $dir/r3.yml" | sha256sum --check
+          python -B - "$dir" <<'PY'
+          import pathlib,sys
+          root=pathlib.Path(sys.argv[1]); old=(root/'r3.yml').read_text()
+          names={
+            'deps':'Toolchain and native Linux dependencies',
+            'source':'Exact upstream base and QA payload verification',
+            'apply':'Apply a single verified switch and test native Rust crate'
+          }
+          for key,name in names.items():
+            section=old.split('      - name: '+name+'\n',1)[1].split('\n      - ',1)[0]
+            block=section.split('        run: |\n',1)[1].removesuffix('\n')
+            assert all(not l or l.startswith('          ') for l in block.split('\n')),name
+            script='\n'.join(l[10:] for l in block.split('\n'))+'\n'
+            if key=='source':
+              assert script.count('c7d4bca08ffb2cc430920b9c4096c4a650593616')==1
+              script=script.replace('c7d4bca08ffb2cc430920b9c4096c4a650593616','e438f57df1ac9e9b7a092e93196f6d2958c0f72b')
+            (root/(key+'.sh')).write_text('set -euo pipefail\n'+script)
+          PY
+          for script in "$dir"/*.sh; do bash -n "$script"; done
+      - name: Install original toolchain
+        run: bash "$RUNNER_TEMP/h264-r5/deps.sh"
+      - name: Check linker flag with the exact relocation before building
+        run: |
+          set -euxo pipefail
+          mkdir "$RUNNER_TEMP/link-probe"
+          cd "$RUNNER_TEMP/link-probe"
+          printf 'int table[2]={1,2}; int f(void){return table[1];}\n' > a.c
+          printf 'extern int f(void); int run(void){return f();}\n' > b.c
+          clang-18 -fno-pic -c a.c
+          llvm-ar-18 rcs libavutil.a a.o
+          clang-18 -fPIC -c b.c
+          if clang-18 -shared -fuse-ld=lld-18 b.o libavutil.a -o bad.so > bad.log 2>&1; then exit 91; fi
+          grep 'R_X86_64_PC32' bad.log
+          clang-18 -shared -fuse-ld=lld-18 b.o -Wl,--exclude-libs=libavcodec.a:libavutil.a:libavformat.a:libswresample.a:libvpx.a:libopus.a:libdav1d.a:libopenh264.a libavutil.a -o good.so
+          readelf -Ws good.so | grep -E 'LOCAL.* table$'
+          python -c 'import ctypes; assert ctypes.CDLL("./good.so").run()==2'
+          cat bad.log > "$GITHUB_WORKSPACE/link-probe.log"
+      - name: Exact candidate and Rust crate
+        run: |
+          bash "$RUNNER_TEMP/h264-r5/source.sh"
+          bash "$RUNNER_TEMP/h264-r5/apply.sh"
+          echo 'c430d2795f2f1fdada10448ae43600dbbf8f70f8c8aac828b9f1a51d84524095  qa-modules/h264.patch' | sha256sum --check
+          test "$(git -C packages/Loom rev-parse HEAD)" = af3bd481c37cbe598feece9143d63f98a56c7a41
+          git diff --check
+      - name: Build original native bridge and official FFmpeg only
+        run: |
+          set -euxo pipefail
+          git clone -q --filter=blob:none --single-branch --branch loom-macos-pin https://github.com/TelegramMessenger/Telegram-iOS.git submodules/telegram-ios
+          git -C submodules/telegram-ios checkout --detach c97d9c5c6f13121ee7a07d28bc79cea30e3a5c77
+          git -C submodules/telegram-ios submodule update --init --depth 1 -- third-party/mtproto-engine third-party/td/td submodules/ffmpeg third-party/opus
+          python -B core-xprojects/calls/calls.py core-xprojects/ffmpeg/build --ffmpeg --jobs 3 2>&1 | tee ffmpeg-build.log
+          bash rust/app/build.sh 2>&1 | tee bridge-build.log
+          sha256sum rust/app/build/libloom_bridge.a core-xprojects/ffmpeg/build/x64/lib/*.a > native-shas.txt
+      - name: All nine original MediaEncodeTests with private FFmpeg archive symbols
+        run: |
+          set -euxo pipefail
+          export TELEGRAM_RUST_STANDALONE=1
+          export LD_LIBRARY_PATH="$PWD/rust/app/build:${LD_LIBRARY_PATH:-}"
+          timeout 25m swift test --package-path packages/MediaDecodeXPC --configuration release --manifest-cache none --jobs 3 -Xswiftc -use-ld=lld -Xlinker -z -Xlinker nostart-stop-gc -Xlinker -lfreetype -Xlinker -lfontconfig -Xlinker --exclude-libs=libavcodec.a:libavutil.a:libavformat.a:libswresample.a:libvpx.a:libopus.a:libdav1d.a:libopenh264.a --filter MediaEncodeTests 2>&1 | tee media-native-tests.log
+          grep -E 'Executed 9 tests?, with 0 failures' media-native-tests.log
+          test "$(grep -Ec 'Test Case .*MediaEncodeTests.*passed' media-native-tests.log)" = 9
+          git diff --check
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: h264-r5-native-evidence
+          path: |
+            swift-version.log
+            link-probe.log
+            crate-tests.log
+            qa-product.diff
+            ffmpeg-build.log
+            bridge-build.log
+            native-shas.txt
+            media-native-tests.log
+          retention-days: 7
