@@ -17,7 +17,7 @@ jobs:
       - name: Record actual runner and fetch the exact official sources
         run: |
           set -euxo pipefail
-          test "$(git rev-parse HEAD~1)" = 787869ef5c20fa96ebe5bdf2f147ee3ff1124b8d
+          test "$(git rev-parse HEAD~1)" = ede5dd4e5d0a75e3c855de8d36c4a89ec2a70902
           evidence="$GITHUB_WORKSPACE/hostcost-evidence"
           mkdir "$evidence"
           sw_vers | tee "$evidence/system.txt"
@@ -30,9 +30,9 @@ jobs:
           cd "$RUNNER_TEMP"
           git init Loom
           git -C Loom remote add origin https://github.com/TelegramMessenger/Loom.git
-          git -C Loom fetch --no-tags --depth=1 origin f0a3c85c164ff38917ae6817cc2b88c70731ea52
+          git -C Loom fetch --no-tags --depth=1 origin 455f311dfa823e9831fb87555fb30e21db0af5d4
           git -C Loom checkout --detach FETCH_HEAD
-          test "$(git -C Loom rev-parse HEAD)" = f0a3c85c164ff38917ae6817cc2b88c70731ea52
+          test "$(git -C Loom rev-parse HEAD)" = 455f311dfa823e9831fb87555fb30e21db0af5d4
           test -z "$(git -C Loom status --porcelain)"
           git -C Loom rev-parse HEAD | tee "$evidence/loom-pin.txt"
           xcrun -f metal || xcodebuild -downloadComponent MetalToolchain
