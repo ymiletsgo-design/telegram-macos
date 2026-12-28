@@ -1058,6 +1058,7 @@ dependencies = [
  "telegram-speech-features",
  "telegram-sticker-colors",
  "telegram-sticker-frames",
+ "telegram-studio-snapshot",
  "telegram-subject-cutout",
  "telegram-svg",
  "telegram-text-paste",

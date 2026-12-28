@@ -613,5 +613,6 @@
   "NewsRules -> TelegramRust": "Sticky avatar placement and feed diffing run in the crates news-avatars and news-changes in the one Rust library of the app",
   "CurrencyFormat -> TelegramRust": "Prices are written by the crate currency-format in the one Rust library of the app",
   "PlatformLinux -> TelegramRust": "Desktop notifications of Linux follow the rules of the crate notification-store in the one Rust library of the app",
+  "StudioCore -> TelegramRust": "Saved studio snapshots are decoded and validated by the crate studio-snapshot in the one Rust library of the app",
   "DeviceNameTests -> LoomDesktopHost": "links the window library whose symbols the engine provides; TelegramRust keeps its own link settings only outside the window library"
 }

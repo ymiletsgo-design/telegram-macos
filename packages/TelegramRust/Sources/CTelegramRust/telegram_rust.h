@@ -431,6 +431,9 @@ TELEGRAM_RUST_RAW_FILL(telegram_news_avatars_scroll);
 TELEGRAM_RUST_RAW_FILL(telegram_news_avatars_suspend);
 TELEGRAM_RUST_RAW_FILL(telegram_news_changes);
 TELEGRAM_RUST_RAW_FILL(telegram_album_grid);
+TELEGRAM_RUST_RAW_FILL(telegram_studio_snapshot_meta);
+TELEGRAM_RUST_RAW_FILL(telegram_studio_snapshot_ranges);
+TELEGRAM_RUST_RAW_FILL(telegram_studio_snapshot_plan);
 
 TELEGRAM_RUST_FILL(telegram_currency_digits);
 TELEGRAM_RUST_FILL(telegram_currency_price);

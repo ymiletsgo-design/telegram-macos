@@ -94,6 +94,7 @@ mod heif_canvas;
 mod language_model;
 
 mod update_feed;
+mod studio_snapshot;
 
 pub use loom_bridge;
 
