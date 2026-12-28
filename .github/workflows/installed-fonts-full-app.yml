@@ -1,0 +1,109 @@
+name: Installed font catalog full app and real font tests
+on:
+  push:
+    branches: [qa/studio-snapshot-native-r3]
+    paths: ['.github/workflows/installed-fonts-full-app.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  native:
+    if: github.repository == 'ymiletsgo-design/telegram-macos' && github.actor == 'ymiletsgo-design'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 210
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        include:
+          - lane: installed-fonts
+            sha: c9c9e54455f2f48b8455bfde0e8e83028fced246
+            crate: telegram-installed-fonts
+            package: packages/PlatformServices
+            filter: InstalledFonts|OpenType|Font
+    steps:
+      - name: Git source byte settings
+        run: |
+          git config --global core.autocrlf false
+          git config --global core.symlinks true
+          git config --global url."https://github.com/".insteadOf "git@github.com:"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ymiletsgo-design/telegram-macos
+          ref: ${{ matrix.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
+        with:
+          swift-version: swift-6.4.4-release
+          swift-build: 6.4.4-RELEASE
+      - name: Verify exact branch candidate and scoped crate tests
+        env:
+          SHA: ${{ matrix.sha }}
+          CRATE: ${{ matrix.crate }}
+        run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD)" = "$SHA"
+          test -z "$(git status --porcelain)"
+          git show --stat --oneline HEAD | tee candidate.log
+      - name: Official toolchain and native dependencies
+        run: |
+          set -euxo pipefail
+          swift_bin="$HOME/swift-6.4.4-RELEASE-ubuntu24.04/usr/bin"
+          test -x "$swift_bin/swift" && test -x "$swift_bin/plutil"
+          echo "$swift_bin" >> "$GITHUB_PATH"
+          export PATH="$swift_bin:$PATH"
+          swift --version | tee swift-version.log
+          grep -E '^Swift version 6[.]4[.]4([[:space:]]|$)' swift-version.log
+          printf '"LoomProbe" = "portable plist";\n' > "$RUNNER_TEMP/plutil-probe.strings"
+          plutil -convert binary1 -o "$RUNNER_TEMP/plutil-probe.bplist" "$RUNNER_TEMP/plutil-probe.strings"
+          python -c 'import pathlib, plistlib, sys; data = pathlib.Path(sys.argv[1]).read_bytes(); assert data.startswith(b"bplist00"); assert plistlib.loads(data) == {"LoomProbe": "portable plist"}' "$RUNNER_TEMP/plutil-probe.bplist"
+          sudo apt-get update -q
+          sudo apt-get install -y -q xdotool clang-18 lld-18 llvm-18 cmake ninja-build meson nasm gperf make perl pkg-config libasound2-dev libpulse-dev libpipewire-0.3-dev libglib2.0-dev libgbm-dev libdrm-dev libegl-dev libgl-dev zlib1g-dev libx11-dev libxcomposite-dev libxdamage-dev libxext-dev libxfixes-dev libxrandr-dev libxtst-dev libfontconfig-dev libfreetype-dev libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libwebkit2gtk-4.1-dev mesa-vulkan-drivers weston xvfb wayland-utils ffmpeg pulseaudio pulseaudio-utils dbus-x11 imagemagick iproute2 util-linux x11-utils python3-gi python3-cryptography gir1.2-atspi-2.0 at-spi2-core
+          /usr/bin/python3 -c 'import gi; gi.require_version("Atspi","2.0"); from gi.repository import Atspi,Gio,GLib'
+      - name: Build full Telegram from exact candidate
+        run: |
+          set -euxo pipefail
+          git submodule update --init --depth 1 -- packages/Loom third-party/widget-sandbox third-party/twidget submodules/libprisma submodules/tlottie submodules/tinyasr submodules/tg_owt submodules/tgcalls
+          test "$(git -C packages/Loom rev-parse HEAD)" = "$(git rev-parse HEAD:packages/Loom)"
+          git -C packages/Loom rev-parse HEAD | tee loom-pin.log
+          test -z "$(git -C packages/Loom status --porcelain)"
+          git clone -q --filter=blob:none --single-branch --branch loom-macos-pin https://github.com/TelegramMessenger/Telegram-iOS.git submodules/telegram-ios
+          git -C submodules/telegram-ios checkout --detach c97d9c5c6f13121ee7a07d28bc79cea30e3a5c77
+          git -C submodules/telegram-ios submodule update --init --depth 1 -- third-party/mtproto-engine third-party/td/td submodules/ffmpeg third-party/opus
+          python -B tools/engine/stage.py "$RUNNER_TEMP/engine"
+          python -B packages/TelegramHost/build.py --engine "$RUNNER_TEMP/engine" --jobs 3 > full-app-build.log 2>&1 || { tail -180 full-app-build.log; df -h .; exit 1; }
+          test -x packages/TelegramHost/.build/debug/Telegram
+          sha256sum packages/TelegramHost/.build/debug/Telegram | tee app.sha256
+          ldd packages/TelegramHost/.build/debug/Telegram | tee app-ldd.log
+      - name: Original targeted native package test suite
+        env:
+          CRATE: ${{ matrix.crate }}
+          PACKAGE: ${{ matrix.package }}
+          FILTER: ${{ matrix.filter }}
+        run: |
+          set -euxo pipefail
+          export TELEGRAM_ENGINE="$RUNNER_TEMP/engine"
+          export TELEGRAM_RUST_STANDALONE=1
+          export LOOM_HOST_LIBRARY="$PWD/packages/Loom/Devkit/gpui/target/release"
+          export LD_LIBRARY_PATH="$PWD/rust/app/build:$LOOM_HOST_LIBRARY:$PWD/packages/TelegramHost/.build/debug:${LD_LIBRARY_PATH:-}"
+          export CLIENT_CALLS_LIBRARY="$PWD/core-xprojects/calls/build/x64/lib"
+          export VOICE_OPUS_LIBRARY="$PWD/core-xprojects/calls/build/x64"
+          cargo test --manifest-path rust/Cargo.toml --release --locked -p "$CRATE" 2>&1 | tee rust-tests.log
+          common=(--configuration release --manifest-cache none --jobs 3 -Xswiftc -use-ld=lld -Xlinker -z -Xlinker nostart-stop-gc -Xlinker -lfreetype -Xlinker -lfontconfig)
+          swift test --package-path "$PACKAGE" "${common[@]}" --filter "$FILTER" 2>&1 | tee native-tests.log
+          grep -E 'Executed [1-9][0-9]* tests?, with 0 failures|Test run with [1-9][0-9]* tests? passed' native-tests.log
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: full-app-${{ matrix.lane }}
+          path: |
+            candidate.log
+            swift-version.log
+            loom-pin.log
+            full-app-build.log
+            app.sha256
+            app-ldd.log
+            rust-tests.log
+            native-tests.log
+          retention-days: 7
