@@ -1,4 +1,4 @@
-name: H264 R5 native package tests (same R4 product patch)
+name: H264 stock comparison - nine original native package tests
 on:
   push:
     branches: [qa/h264-wav-news-b9]
@@ -29,7 +29,7 @@ jobs:
       - name: Materialize exact R3 source, dependency and Rust test scripts
         run: |
           set -euxo pipefail
-          test "$(git rev-parse HEAD~1)" = 359078e431a5481c3d77f260c61f3f0228d07c5c
+          test "$(git rev-parse HEAD~1)" = 5d9e1c0b472e4582d05ff79afaa3094b5f6054c6
           test "$(git diff-tree --no-commit-id --name-only -r HEAD)" = .github/workflows/h264-r5-native.yml
           dir="$RUNNER_TEMP/h264-r5"
           mkdir "$dir"
@@ -51,7 +51,7 @@ jobs:
             script='\n'.join(l[10:] for l in block.split('\n'))+'\n'
             if key=='source':
               assert script.count('c7d4bca08ffb2cc430920b9c4096c4a650593616')==1
-              script=script.replace('c7d4bca08ffb2cc430920b9c4096c4a650593616','359078e431a5481c3d77f260c61f3f0228d07c5c')
+              script=script.replace('c7d4bca08ffb2cc430920b9c4096c4a650593616','5d9e1c0b472e4582d05ff79afaa3094b5f6054c6')
             (root/(key+'.sh')).write_text('set -euo pipefail\n'+script)
           PY
           for script in "$dir"/*.sh; do bash -n "$script"; done
@@ -89,13 +89,16 @@ jobs:
           readelf -Ws good.so | grep -E 'LOCAL.* table$'
           python -c 'import ctypes; assert ctypes.CDLL("./good.so").run()==2'
           readelf -Ws good.so >> "$GITHUB_WORKSPACE/link-probe.log"
-      - name: Exact candidate and Rust crate
+      - name: Exact unmodified upstream stock and Rust crate
         run: |
+          set -euxo pipefail
           bash "$RUNNER_TEMP/h264-r5/source.sh"
-          bash "$RUNNER_TEMP/h264-r5/apply.sh"
-          echo 'c430d2795f2f1fdada10448ae43600dbbf8f70f8c8aac828b9f1a51d84524095  qa-modules/h264.patch' | sha256sum --check
+          git submodule update --init --depth 1 -- packages/Loom
           test "$(git -C packages/Loom rev-parse HEAD)" = af3bd481c37cbe598feece9143d63f98a56c7a41
-          git diff --check
+          git diff --exit-code
+          (cd rust && cargo fetch --locked && cargo test --offline --locked --release -p telegram-h264-units) | tee crate-tests.log
+          git diff --exit-code
+          git diff > qa-product.diff
       - name: Build original native bridge and official FFmpeg only
         run: |
           set -euxo pipefail
@@ -117,7 +120,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: h264-r5-native-evidence
+          name: h264-stock-native-evidence
           path: |
             swift-version.log
             link-probe.log
