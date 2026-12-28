@@ -1,0 +1,122 @@
+name: SoundQueue R6 native Pulse isolation diagnostic
+on:
+  push:
+    branches: [qa/sound-queue-full-app-v6]
+    paths: ['.github/workflows/sound-native-pulse-preflight.yml']
+permissions:
+  contents: read
+jobs:
+  native-pulse:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 8
+          persist-credentials: false
+      - name: Compile exact original native modules and original live regression
+        run: |
+          set -euxo pipefail
+          BASE=12545a9330c16e1170771d6798eac72c7e9e70b9
+          git cat-file -e "$BASE^{commit}" || git fetch --depth=1 origin "$BASE"
+          test "$(git rev-parse "$BASE^{commit}")" = "$BASE"
+          sudo apt-get update -q
+          sudo apt-get install -y -q libasound2-dev pkg-config pulseaudio pulseaudio-utils iproute2 util-linux
+          rustc --version
+          rustup update stable --no-self-update
+          d="$RUNNER_TEMP/native-pulse-probe"
+          mkdir -p "$d/src/linux_output" "$GITHUB_WORKSPACE/native-pulse-evidence"
+          for f in linux_output.rs linux_output/live.rs linux_microphone.rs retime.rs sound.rs; do
+            git show "$BASE:tools/engine/native/src/$f" > "$d/src/$f"
+          done
+          cd "$d/src"
+          sha256sum -c <<'HASHES'
+          f405345c92dbff5e8a6c31240b20f8acf72317102be50239902ca925a969a005  linux_output.rs
+          5dba24d070bfb364859eb328f0a44defe95e368f89b97adb9febfffd9767664e  linux_output/live.rs
+          0279dc00dfb2e8de50dbe59bae160b92eef1caaafa2eb3688e504532232a66c5  linux_microphone.rs
+          6becf558d12b597f993aaedd7008c89ec8238a0de8c674870335affd904cf21c  retime.rs
+          8c9b06350487a92677f016d1ce5427c24c2061bb23885d544e1bf5d5e101f297  sound.rs
+          HASHES
+          cat > lib.rs <<'RUST'
+          mod linux_microphone;
+          mod linux_output;
+          mod retime;
+          mod sound;
+          RUST
+          cd "$d"
+          cat > Cargo.toml <<'TOML'
+          [package]
+          name = "native-pulse-probe"
+          version = "0.1.0"
+          edition = "2024"
+          [dependencies]
+          alsa = "=0.9.1"
+          cpal = "=0.16.0"
+          pulseaudio = {version = "=0.3.2", default-features = false}
+          safer-ffi = {version = "=0.1.13", default-features = false, features = ["std"]}
+          TOML
+          cargo +stable test --no-run --message-format=json > "$GITHUB_WORKSPACE/native-pulse-evidence/build.jsonl"
+          python3 - "$GITHUB_WORKSPACE/native-pulse-evidence/build.jsonl" <<'PY'
+          import json, pathlib, sys
+          rows=[json.loads(line) for line in pathlib.Path(sys.argv[1]).read_text().splitlines()]
+          exes=[x['executable'] for x in rows if x.get('reason')=='compiler-artifact' and x.get('executable') and x.get('profile',{}).get('test') and x['target']['name']=='native_pulse_probe']
+          assert len(exes)==1,exes
+          pathlib.Path('probe-path').write_text(exes[0])
+          PY
+          cp Cargo.lock "$GITHUB_WORKSPACE/native-pulse-evidence/diagnostic-Cargo.lock"
+      - name: Compare original native live test with ordinary and isolated Pulse configurations
+        run: |
+          set -eu
+          evidence="$GITHUB_WORKSPACE/native-pulse-evidence"
+          probe="$(cat "$RUNNER_TEMP/native-pulse-probe/probe-path")"
+          # Dedicated runner-local Pulse server and new disposable authentication cookie.
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP/native-pulse-runtime"
+          export XDG_CONFIG_HOME="$RUNNER_TEMP/native-pulse-config"
+          mkdir -m 700 "$XDG_RUNTIME_DIR" "$XDG_CONFIG_HOME" "$XDG_CONFIG_HOME/pulse"
+          umask 077
+          dd if=/dev/urandom of="$XDG_CONFIG_HOME/pulse/cookie" bs=256 count=1 status=none
+          pulseaudio --start --exit-idle-time=-1
+          export PULSE_SERVER="unix:$XDG_RUNTIME_DIR/pulse/native"
+          test -S "$XDG_RUNTIME_DIR/pulse/native"
+          pactl load-module module-null-sink sink_name=nul rate=48000 channels=2 format=s16le
+          pactl set-default-sink nul
+          export SOUND_MONITOR=nul.monitor SOUND_SECONDS=2
+          "$probe" --list | grep 'linux_output::live::live_1_the_monitor_hears_exactly_what_was_sent'
+          test_name=linux_output::live::live_1_the_monitor_hears_exactly_what_was_sent
+          set +e
+          timeout 35s "$probe" "$test_name" --exact --ignored --nocapture > "$evidence/baseline.log" 2>&1
+          base_status=$?
+          set -e
+          printf 'baseline=%s\n' "$base_status" | tee "$evidence/result.txt"
+          for mode in no-cookie isolated-cookie; do
+            home="$RUNNER_TEMP/native-pulse-home-$mode"
+            config="$RUNNER_TEMP/native-pulse-config-$mode"
+            mkdir -m 700 "$home" "$config" "$config/pulse"
+            if [ "$mode" = isolated-cookie ]; then
+              install -m 600 "$XDG_CONFIG_HOME/pulse/cookie" "$config/pulse/cookie"
+            fi
+            set +e
+            timeout 40s sudo -n /usr/bin/unshare -n -- /usr/bin/setpriv --reuid "$(id -u)" --regid "$(id -g)" --init-groups --no-new-privs --inh-caps=-all --ambient-caps=-all --bounding-set=-all /usr/bin/env -i HOME="$home" PATH="$PATH" XDG_CONFIG_HOME="$config" XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" PULSE_SERVER="$PULSE_SERVER" SOUND_MONITOR=nul.monitor SOUND_SECONDS=2 /bin/sh -c '
+              set -eu
+              test "$(id -u)" != 0
+              test "$(awk '\''/^CapEff:/{print $2}'\'' /proc/self/status)" = 0000000000000000
+              test "$(awk '\''/^NoNewPrivs:/{print $2}'\'' /proc/self/status)" = 1
+              test "$(ip route | wc -l)" = 0
+              test "$(ip -o link show | wc -l)" = 1
+              printf "uid=%s netns=%s\n" "$(id -u)" "$(readlink /proc/self/ns/net)"
+              pactl info || true
+              exec "$@"
+            ' probe "$probe" "$test_name" --exact --ignored --nocapture > "$evidence/$mode.log" 2>&1
+            status=$?
+            set -e
+            printf '%s=%s\n' "$mode" "$status" | tee -a "$evidence/result.txt"
+          done
+          # This is a diagnostic: baseline and isolated-cookie must work; no-cookie result distinguishes cause.
+          grep -qx 'baseline=0' "$evidence/result.txt"
+          grep -qx 'isolated-cookie=0' "$evidence/result.txt"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: sound-native-pulse-diagnostic
+          path: native-pulse-evidence/**
+          retention-days: 7
