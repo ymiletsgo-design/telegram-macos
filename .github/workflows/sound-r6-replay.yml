@@ -1,4 +1,4 @@
-name: SoundQueue R7 actual music message playback and original native tests
+name: SoundQueue R8 actual music message playback and original native tests
 on:
   push:
     branches: [qa/sound-queue-full-app-v6]
@@ -33,7 +33,7 @@ jobs:
       - name: Materialize exact R5 scripts and checked R6 playback probe
         run: |
           set -euxo pipefail
-          test "$(git rev-parse HEAD~1)" = f057fa2c6d4af025bb8f55af02e10a460ee9f685
+          test "$(git rev-parse HEAD~1)" = b6ee46c0be8cebfc3d64290c5237408d00192490
           dir="$RUNNER_TEMP/sound-r6"
           mkdir "$dir"
           git show fa7b8d9be200bc68d0fbd7f7ff566bf86a52ba71:.github/workflows/sound-full-app-qa.yml > "$dir/r5.yml"
@@ -56,9 +56,9 @@ jobs:
             script='\n'.join(l[10:] for l in block.split('\n'))+'\n'
             if key=='source':
               assert script.count('37d5d401f490890efa271c832d3fdf6e7f9693c0')==1
-              script=script.replace('37d5d401f490890efa271c832d3fdf6e7f9693c0','f057fa2c6d4af025bb8f55af02e10a460ee9f685')
+              script=script.replace('37d5d401f490890efa271c832d3fdf6e7f9693c0','b6ee46c0be8cebfc3d64290c5237408d00192490')
               before="p=='.github/workflows/sound-full-app-qa.yml'"
-              after="p in ('.github/workflows/sound-full-app-qa.yml','.github/workflows/sound-native-pulse-preflight.yml','.github/workflows/sound-r6-replay.yml')"
+              after="p in ('.github/workflows/sound-full-app-qa.yml','.github/workflows/sound-native-pulse-preflight.yml','.github/workflows/sound-r6-replay.yml','.github/workflows/sound-wayland-pointer-preflight.yml')"
               assert script.count(before)==1
               script=script.replace(before,after)
             (root/(key+'.sh')).write_text('set -euo pipefail\n'+script)
@@ -125,12 +125,21 @@ jobs:
           p.write_text(s.replace("def main():",icon+"\n\ndef main():").replace(before,after))
           PY
           echo "beb6e2a9e3eb45063daf6a123a048cdedf8ea621e5e928302b7ca5e4fa1b5430  qa-sound/run-r5.py" | sha256sum --check
+          python3 -B - <<'PY'
+          from pathlib import Path
+          p=Path('qa-sound/run-r5.py'); s=p.read_text()
+          before="                current=playing_control(current_tree() or []); assert current is not None\n                # Accessibility reports the full outgoing row, not its visible bubble.\n                component=current.get_component_iface(); assert component is not None\n                rect=component.get_extents(Atspi.CoordType.SCREEN)\n                bounds=(rect.x,rect.y,rect.width,rect.height)\n                ids=capture(['xdotool','search','--onlyvisible','--name','^Alice Cooper$']).split()\n                assert len(ids)==1, ('ambiguous visible sample window',ids)\n                win=ids[0]\n                assert capture(['xdotool','getwindowname',win]).strip()=='Alice Cooper'\n                owner=subprocess.run(['xdotool','getwindowpid',win],capture_output=True,text=True)\n                if owner.returncode==0: assert int(owner.stdout.strip())==pid, ('wrong window PID',owner.stdout,pid)\n                geo=dict(line.split('=',1) for line in capture(['xdotool','getwindowgeometry','--shell',win]).splitlines() if '=' in line)\n                window=tuple(int(geo[k]) for k in ('X','Y','WIDTH','HEIGHT'))\n                shot=evidence/'press-target.png'; screenshot(shot)\n                width,height=map(int,capture(['identify','-format','%w %h',shot]).split())\n                rgb=run(['convert',shot,'-depth','8','rgb:-'],stdout=subprocess.PIPE).stdout\n                (x,y),icon=music_icon(rgb,width,height,bounds,window)\n                (evidence/'action.json').write_text(json.dumps({'pid':pid,'role':current.get_role_name(),'name':name(current),'actions':action_names(current),'music_bounds':bounds,'window_geometry':window,'window_pid':owner.stdout.strip(),'icon':icon,'actual_pointer_click':[x,y]}))\n                run(['xdotool','mousemove','--sync',x,y,'click','1'])\n"
+          after="                rows=current_tree() or []\n                current=playing_control(rows); assert current is not None\n                frames=[n for n,_ in rows if n.get_role_name()=='frame' and name(n)=='Alice Cooper' and n.get_process_id()==pid]\n                assert len(frames)==1, ('ambiguous visible sample frame',len(frames))\n                assert any(n==current and frames[0] in parents for n,parents in rows), 'music row not in sample frame'\n                component=current.get_component_iface(); assert component is not None\n                rect=component.get_extents(Atspi.CoordType.SCREEN)\n                bounds=(rect.x,rect.y,rect.width,rect.height)\n                # The target is a real Wayland client; X11 exposes only Weston output.\n                outputs=__import__('re').findall(r'x11 output (\\d+)x(\\d+), window id (\\d+)',Path('weston.log').read_text())\n                assert len(outputs)==1, ('ambiguous compositor outputs',outputs)\n                w,h,win=map(int,outputs[0])\n                geo=dict(line.split('=',1) for line in capture(['xdotool','getwindowgeometry','--shell',win]).splitlines() if '=' in line)\n                window=tuple(int(geo[k]) for k in ('X','Y','WIDTH','HEIGHT'))\n                assert 'IsViewable' in capture(['xwininfo','-id',win]), 'Weston output is not viewable'\n                shot=evidence/'press-target.png'; screenshot(shot)\n                width,height=map(int,capture(['identify','-format','%w %h',shot]).split())\n                assert window==(0,0,width,height)==(0,0,w,h),(window,width,height,w,h)\n                rgb=run(['convert',shot,'-depth','8','rgb:-'],stdout=subprocess.PIPE).stdout\n                (x,y),icon=music_icon(rgb,width,height,bounds,window)\n                run(['xdotool','windowfocus','--sync',win])\n                assert int(capture(['xdotool','getwindowfocus']).strip())==win\n                run(['xdotool','mousemove','--sync',x,y])\n                pointer=dict(line.split('=',1) for line in capture(['xdotool','getmouselocation','--shell']).splitlines() if '=' in line)\n                assert (int(pointer['X']),int(pointer['Y']),int(pointer['WINDOW']))==(x,y,win),pointer\n                (evidence/'action.json').write_text(json.dumps({'pid':pid,'frame':name(frames[0]),'role':current.get_role_name(),'name':name(current),'actions':action_names(current),'music_bounds':bounds,'window_geometry':window,'compositor_window':win,'icon':icon,'pointer':pointer,'actual_pointer_click':[x,y]}))\n                run(['xdotool','click','1'])\n"
+          assert s.count(before)==1
+          p.write_text(s.replace(before,after))
+          PY
+          echo "fe963c1edbc5f8d038bba8756469726863ff08f5df0ba32ae9f54ba31e626cee  qa-sound/run-r5.py" | sha256sum --check
           python3 -B -m py_compile qa-sound/run-r5.py
           bash "$RUNNER_TEMP/sound-r6/ui.sh"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: sound-${{ matrix.input }}-r7-full-app-evidence
+          name: sound-${{ matrix.input }}-r8-full-app-evidence
           path: |
             swift-version.log
             loom-pin.log
