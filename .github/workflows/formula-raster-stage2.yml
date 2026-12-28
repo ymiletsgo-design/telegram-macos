@@ -1,0 +1,201 @@
+name: Formula raster direct bridge full app QA
+on:
+  push:
+    branches: [qa/studio-snapshot-native-r3]
+    paths: ['.github/workflows/formula-raster-stage2.yml']
+permissions:
+  contents: read
+jobs:
+  native:
+    if: github.repository == 'ymiletsgo-design/telegram-macos' && github.actor == 'ymiletsgo-design'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 210
+    steps:
+      - name: Git source byte settings
+        run: |
+          git config --global core.autocrlf false
+          git config --global core.symlinks true
+          git config --global url."https://github.com/".insteadOf "git@github.com:"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ymiletsgo-design/telegram-macos
+          ref: da276d76f6687bd0a552eb0a82015af7be5ec821
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
+        with:
+          swift-version: swift-6.4.4-release
+          swift-build: 6.4.4-RELEASE
+      - name: Exact candidate materialization
+        run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD)" = da276d76f6687bd0a552eb0a82015af7be5ec821
+          test "$(git rev-parse HEAD~1)" = 3e1b50169ec15662c1c4951030ade8192da9988b
+          test "$(git rev-parse HEAD:packages/PlatformServices/Sources/PlatformServices/PlatformFormulaRaster.swift)" = f52f7d9c16ae2ef7120e4b56b86cfa0efe5009f4
+          test "$(git rev-parse HEAD:packages/TelegramRust/Sources/CTelegramRust/telegram_rust.h)" = 44d41b0fac8ee7d7f85c59ac0845b721a814b6fc
+          test "$(git rev-parse HEAD:rust/Cargo.lock)" = 0c7f72e9f95695e4a156ab8a95cf35bdd922c7ce
+          test "$(git rev-parse HEAD:rust/app/Cargo.toml)" = daac6429c2ecdc4f815f93d92e3d7324ca362edc
+          test ! -e rust/app/src/formula_raster.rs
+          test "$(git rev-parse HEAD:rust/app/src/lib.rs)" = 9db6038f24815fe7819e36376d937644784e9fe5
+          test "$(git rev-parse HEAD:rust/formula-raster/src/lib.rs)" = 54409316a58394d0838380ac8545ddcc6cfb40e9
+          test ! -e rust/formula-raster/src/packed.rs
+          test ! -e rust/formula-raster/tests/packed.rs
+          test "$(git rev-parse HEAD:rust/formula-raster/compare.py)" = e6b63f6ea8ac3fba036d8453fa2e8f8103b5c295
+          base64 -d <<'PATCH' | gzip -d > "$RUNNER_TEMP/formula-stage2.patch"
+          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
+          PATCH
+          echo "f639d1a296d59edc8daa646240bc22e1c14d9e52283f961c967c90ffe41161b3  $RUNNER_TEMP/formula-stage2.patch" | sha256sum --check
+          git apply --index --whitespace=error --check "$RUNNER_TEMP/formula-stage2.patch"
+          git apply --index --whitespace=error "$RUNNER_TEMP/formula-stage2.patch"
+          git diff --cached --check
+          test "$(git diff --cached --name-only | LC_ALL=C sort | sha256sum | cut -d' ' -f1)" = ccccc14a9eb3afddcfb4a6820a1a9838d066c433ba858d73f658f962ecf03749
+          git diff --cached --stat
+      - name: Official toolchain and native dependencies
+        run: |
+          set -euxo pipefail
+          swift_bin="$HOME/swift-6.4.4-RELEASE-ubuntu24.04/usr/bin"
+          test -x "$swift_bin/swift" && test -x "$swift_bin/plutil"
+          echo "$swift_bin" >> "$GITHUB_PATH"
+          export PATH="$swift_bin:$PATH"
+          swift --version | tee swift-version.log
+          grep -E '^Swift version 6[.]4[.]4([[:space:]]|$)' swift-version.log
+          printf '"LoomProbe" = "portable plist";\n' > "$RUNNER_TEMP/plutil-probe.strings"
+          plutil -convert binary1 -o "$RUNNER_TEMP/plutil-probe.bplist" "$RUNNER_TEMP/plutil-probe.strings"
+          python -c 'import pathlib, plistlib, sys; data = pathlib.Path(sys.argv[1]).read_bytes(); assert data.startswith(b"bplist00"); assert plistlib.loads(data) == {"LoomProbe": "portable plist"}' "$RUNNER_TEMP/plutil-probe.bplist"
+          sudo apt-get update -q
+          sudo apt-get install -y -q xdotool clang-18 lld-18 llvm-18 cmake ninja-build meson nasm gperf make perl pkg-config libasound2-dev libpulse-dev libpipewire-0.3-dev libglib2.0-dev libgbm-dev libdrm-dev libegl-dev libgl-dev zlib1g-dev libx11-dev libxcomposite-dev libxdamage-dev libxext-dev libxfixes-dev libxrandr-dev libxtst-dev libfontconfig-dev libfreetype-dev libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libwebkit2gtk-4.1-dev mesa-vulkan-drivers weston xvfb wayland-utils ffmpeg pulseaudio pulseaudio-utils dbus-x11 imagemagick iproute2 util-linux x11-utils python3-gi python3-cryptography gir1.2-atspi-2.0 at-spi2-core
+          /usr/bin/python3 -c 'import gi; gi.require_version("Atspi","2.0"); from gi.repository import Atspi,Gio,GLib'
+      - name: Reproduce the original Swift reference before build
+        run: |
+          set -euxo pipefail
+          rustup toolchain install 1.96.1 --profile minimal
+          export RUSTUP_TOOLCHAIN=1.96.1
+          python3 rust/formula-raster/compare.py | tee formula-comparison.log
+          grep -F '5000 cases, original refusals 415 0 mismatches, SHA256 aa7ceb80744d14c224c91c30a237140318ead525e3ca841536435ce842190f0c' formula-comparison.log
+      - name: Build full Telegram from exact candidate
+        run: |
+          set -euxo pipefail
+          git submodule update --init --depth 1 -- packages/Loom third-party/widget-sandbox third-party/twidget submodules/libprisma submodules/tlottie submodules/tinyasr submodules/tg_owt submodules/tgcalls
+          test "$(git -C packages/Loom rev-parse HEAD)" = "$(git rev-parse HEAD:packages/Loom)"
+          git -C packages/Loom rev-parse HEAD | tee loom-pin.log
+          test -z "$(git -C packages/Loom status --porcelain)"
+          git clone -q --filter=blob:none --single-branch --branch loom-macos-pin https://github.com/TelegramMessenger/Telegram-iOS.git submodules/telegram-ios
+          git -C submodules/telegram-ios checkout --detach c97d9c5c6f13121ee7a07d28bc79cea30e3a5c77
+          git -C submodules/telegram-ios submodule update --init --depth 1 -- third-party/mtproto-engine third-party/td/td submodules/ffmpeg third-party/opus
+          python -B tools/engine/stage.py "$RUNNER_TEMP/engine"
+          python -B packages/TelegramHost/build.py --engine "$RUNNER_TEMP/engine" --jobs 3 > full-app-build.log 2>&1 || { tail -180 full-app-build.log; df -h .; exit 1; }
+          test -x packages/TelegramHost/.build/debug/Telegram
+          sha256sum packages/TelegramHost/.build/debug/Telegram | tee app.sha256
+          ldd packages/TelegramHost/.build/debug/Telegram | tee app-ldd.log
+      - name: Existing real formula raster and native text renderer tests
+        run: |
+          set -euxo pipefail
+          export TELEGRAM_ENGINE="$RUNNER_TEMP/engine"
+          export TELEGRAM_RUST_STANDALONE=1
+          export LOOM_HOST_LIBRARY="$PWD/packages/Loom/Devkit/gpui/target/release"
+          export LD_LIBRARY_PATH="$PWD/rust/app/build:$LOOM_HOST_LIBRARY:$PWD/packages/TelegramHost/.build/debug:${LD_LIBRARY_PATH:-}"
+          export CLIENT_CALLS_LIBRARY="$PWD/core-xprojects/calls/build/x64/lib"
+          export VOICE_OPUS_LIBRARY="$PWD/core-xprojects/calls/build/x64"
+          cargo test --manifest-path rust/Cargo.toml --release --locked -p telegram-formula-raster 2>&1 | tee formula-rust-tests.log
+          common=(--configuration release --manifest-cache none --jobs 3 -Xswiftc -use-ld=lld -Xlinker -z -Xlinker nostart-stop-gc -Xlinker -lfreetype -Xlinker -lfontconfig)
+          swift test --package-path packages/SwiftMath "${common[@]}" --filter PortableFormulaRasterTests 2>&1 | tee formula-native-tests.log
+          grep -E 'Executed [1-9][0-9]* tests?, with 0 failures' formula-native-tests.log
+          grep -E 'PortableFormulaRasterTests.*testFractionDrawsNumeratorAboveRuleAndWiderDenominatorBelow.*passed' formula-native-tests.log
+          grep -E 'PortableFormulaRasterTests.*testZeroKeepsItsCounterAndLogicalSizeAtBothScales.*passed' formula-native-tests.log
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP/formula-xdg"
+          mkdir -p "$XDG_RUNTIME_DIR"; chmod 700 "$XDG_RUNTIME_DIR"
+          Xvfb :77 -screen 0 1280x900x24 > xvfb.log 2>&1 &
+          export DISPLAY=:77
+          weston --backend=x11-backend.so --socket=formula-wayland --idle-time=0 --width=1280 --height=900 > weston.log 2>&1 &
+          export WAYLAND_DISPLAY=formula-wayland
+          for i in $(seq 1 50); do test -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" && break; sleep 1; done
+          test -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY"
+          swift test --package-path packages/TelegramHost "${common[@]:2}" --configuration debug --filter FormulaTextTests 2>&1 | tee formula-host-tests.log
+          grep -E 'Executed [1-9][0-9]* tests?, with 0 failures' formula-host-tests.log
+          grep -E 'FormulaTextTests.*testWordsInAFormulaLookLikeTheSameWordsInAMessage.*passed' formula-host-tests.log
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: formula-raster-stage2-full-app
+          path: |
+            swift-version.log
+            loom-pin.log
+            full-app-build.log
+            app.sha256
+            app-ldd.log
+            formula-comparison.log
+            formula-rust-tests.log
+            formula-native-tests.log
+            formula-host-tests.log
+            xvfb.log
+            weston.log
+          retention-days: 7
