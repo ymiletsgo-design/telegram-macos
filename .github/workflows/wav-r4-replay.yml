@@ -1,4 +1,4 @@
-name: WAV real app QA R6 with synchronous observer witness
+name: WAV real app QA R7 actual pointer install and playback
 on:
   push:
     branches: [qa/h264-wav-news-b9]
@@ -29,7 +29,7 @@ jobs:
       - name: Materialize exact previous verified QA scripts
         run: |
           set -euxo pipefail
-          test "$(git rev-parse HEAD~1)" = e0f73e4bcaf4a50bd4ee477d1eab28857d6e1a3f
+          test "$(git rev-parse HEAD~1)" = fb058665f552b52534eb2a4db367b08c79a0e843
           dir="$RUNNER_TEMP/wav-r4"
           mkdir "$dir"
           git show feacd18fffcd328626bdb132dcb61e14284abba6:.github/workflows/module-full-app-qa.yml > "$dir/r3.yml"
@@ -52,13 +52,15 @@ jobs:
             script='\n'.join(l[10:] for l in block.split('\n'))+'\n'
             if key=='source':
               assert script.count('81accf002aa55523049b7a336a6ba193495aea86')==1
-              script=script.replace('81accf002aa55523049b7a336a6ba193495aea86','e0f73e4bcaf4a50bd4ee477d1eab28857d6e1a3f')
+              script=script.replace('81accf002aa55523049b7a336a6ba193495aea86','fb058665f552b52534eb2a4db367b08c79a0e843')
             (root/(key+'.sh')).write_text('set -euo pipefail\n'+script)
           PY
           for script in "$dir"/*.sh; do bash -n "$script"; done
 
       - name: Original toolchain
-        run: bash "$RUNNER_TEMP/wav-r4/deps.sh"
+        run: |
+          bash "$RUNNER_TEMP/wav-r4/deps.sh"
+          sudo apt-get install -y -q xdotool
       - name: Exact upstream and QA inputs
         run: bash "$RUNNER_TEMP/wav-r4/source.sh"
       - name: Original checked product, actual native Rust tests and QA-only observers
@@ -188,6 +190,13 @@ jobs:
            if __name__=='__main__':main()
           PATCH
           echo "518bef5894b851e55f806d59551d64aec8807497024208da9cb92480379d2450  qa-modules/probe.py" | sha256sum --check
+          python3 -B - <<'PYCODE'
+          import base64,gzip,pathlib,hashlib
+          data=gzip.decompress(base64.b64decode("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"))
+          assert hashlib.sha256(data).hexdigest()=="66fedb9ac91975749686e73d08c8a47659c840d41ca7040f8e69f678c8510541"
+          pathlib.Path("qa-modules/probe.py").write_bytes(data)
+          PYCODE
+          python3 -m py_compile qa-modules/probe.py
           bash "$RUNNER_TEMP/wav-r4/ui.sh"
       - name: Original native package regression tests
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
@@ -195,7 +204,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: wav-r6-integration-evidence
+          name: wav-r7-integration-evidence
           path: |
             swift-version.log
             crate-tests.log
