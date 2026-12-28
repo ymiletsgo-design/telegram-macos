@@ -1,0 +1,228 @@
+name: WAV real app QA R10 verify exact QA parent and playback
+on:
+  push:
+    branches: [qa/h264-wav-news-b9]
+    paths: ['.github/workflows/wav-r10-replay.yml']
+permissions:
+  contents: read
+jobs:
+  app:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 210
+    env:
+      QA_MODE: wav
+    steps:
+      - run: |
+          git config --global core.autocrlf false
+          git config --global core.symlinks true
+          git config --global url."https://github.com/".insteadOf "git@github.com:"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ymiletsgo-design/telegram-macos
+          ref: ${{ github.sha }}
+          fetch-depth: 12
+          persist-credentials: false
+      - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
+        with:
+          swift-version: swift-6.4.4-release
+          swift-build: 6.4.4-RELEASE
+      - name: Materialize exact previous verified QA scripts
+        run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD~1)" = bbb5d567b039838232017c473c965a16147489d4
+          dir="$RUNNER_TEMP/wav-r4"
+          mkdir "$dir"
+          git show feacd18fffcd328626bdb132dcb61e14284abba6:.github/workflows/module-full-app-qa.yml > "$dir/r3.yml"
+          echo "6b7feadf9be28c060d7cf2f044f95445114c5438cbae535d02d7459be004f476  $dir/r3.yml" | sha256sum --check
+          python -B - "$dir" <<'PY'
+          import pathlib,sys
+          root=pathlib.Path(sys.argv[1]); old=(root/'r3.yml').read_text()
+          names={
+            'deps':'Toolchain and native Linux dependencies',
+            'source':'Exact upstream base and QA payload verification',
+            'apply':'Apply exact product switch and portable helper wiring, native crate tests',
+            'build':'Public engine and full Telegram build',
+            'ui':'Actual signed plugin review, decoded payload and sound sink',
+            'tests':'Run existing native package tests through switched application and helpers'
+          }
+          for key,name in names.items():
+            section=old.split('      - name: '+name+'\n',1)[1].split('\n      - ',1)[0]
+            block=section.split('        run: |\n',1)[1].removesuffix('\n')
+            assert all(not l or l.startswith('          ') for l in block.split('\n')),name
+            script='\n'.join(l[10:] for l in block.split('\n'))+'\n'
+            if key=='source':
+              assert script.count('81accf002aa55523049b7a336a6ba193495aea86')==1
+              script=script.replace('81accf002aa55523049b7a336a6ba193495aea86','945c493dbebde8c93dd840829384ac6175d5a679')
+            (root/(key+'.sh')).write_text('set -euo pipefail\n'+script)
+          PY
+          for script in "$dir"/*.sh; do bash -n "$script"; done
+
+      - name: Original toolchain
+        run: |
+          bash "$RUNNER_TEMP/wav-r4/deps.sh"
+          sudo apt-get install -y -q xdotool
+      - name: Exact upstream and QA inputs
+        run: bash "$RUNNER_TEMP/wav-r4/source.sh"
+      - name: Original checked product, actual native Rust tests and QA-only observers
+        run: |
+          set -euo pipefail
+          bash "$RUNNER_TEMP/wav-r4/apply.sh"
+          python3 -B - <<'PY'
+          from pathlib import Path
+          p=Path('packages/TelegramHost/Sources/TelegramStart/StartPlugins.swift'); s=p.read_text()
+          before='String(contentsOfFile: URL(fileURLWithPath: path).appendingPathComponent("test-public-key.txt"), encoding: .utf8)'
+          after='String(contentsOfFile: URL(fileURLWithPath: path).appendingPathComponent("test-public-key.txt").path, encoding: .utf8)'
+          assert s.count(before)==1 and s.count(after)==0
+          s=s.replace(before,after)
+          old_marker='print("WAV_QA_FILE_OPEN_REQUESTED")'
+          new_marker='FileHandle.standardError.write(Data("WAV_QA_FILE_OPEN_REQUESTED\\n".utf8))'
+          assert s.count(old_marker)==1 and s.count(new_marker)==0
+          p.write_text(s.replace(old_marker,new_marker))
+          PY
+          git diff -- packages/TelegramHost/Sources/TelegramStart/StartPlugins.swift > qa-only-fixture.diff
+          cat > "$RUNNER_TEMP/wav-r4/typecheck.swift" <<'SWIFT'
+          import Foundation
+          func readFixture(_ path: String) -> String? {
+              try? String(contentsOfFile: URL(fileURLWithPath: path).appendingPathComponent("test-public-key.txt").path, encoding: .utf8)
+          }
+          SWIFT
+          swiftc -typecheck "$RUNNER_TEMP/wav-r4/typecheck.swift" 2>&1 | tee fixture-typecheck.log
+          cat > "$RUNNER_TEMP/wav-r4/witness.swift" <<'SWIFT'
+          import Foundation
+          FileHandle.standardError.write(Data("WAV_QA_FILE_OPEN_REQUESTED\n".utf8))
+          Thread.sleep(forTimeInterval: 3)
+          SWIFT
+          swiftc "$RUNNER_TEMP/wav-r4/witness.swift" -o "$RUNNER_TEMP/wav-r4/witness"
+          "$RUNNER_TEMP/wav-r4/witness" > witness-preflight.log 2>&1 &
+          witness=$!
+          sleep 1
+          kill -0 "$witness"
+          grep -Fx WAV_QA_FILE_OPEN_REQUESTED witness-preflight.log
+          wait "$witness"
+          test "$(git hash-object core-xprojects/calls/CMakeLists.txt)" = b75e9823210c2a497cf30c086039b3a73cc3ef9d
+          python3 -B - <<'PY'
+          from pathlib import Path
+          p=Path('core-xprojects/calls/CMakeLists.txt'); s=p.read_text()
+          before='add_custom_target(check COMMAND probe COMMAND engine_probe COMMAND group_probe)'
+          after='add_custom_target(check\n'
+          cmake='$'+'{CMAKE_COMMAND}'
+          for target in ['probe','engine_probe','group_probe']:
+            after+=f'    COMMAND {cmake} -E echo "QA_CALLS_START {target}"\n    COMMAND timeout --signal=TERM --kill-after=10s 180s $<TARGET_FILE:{target}>\n    COMMAND {cmake} -E echo "QA_CALLS_PASS {target}"\n'
+          after+='    VERBATIM)'
+          assert s.count(before)==1
+          p.write_text(s.replace(before,after))
+          PY
+          git diff -- core-xprojects/calls/CMakeLists.txt > qa-only-calls-watchdog.diff
+          git diff --check
+      - name: Full application build including all bounded original calls checks
+        id: build
+        run: |
+          bash "$RUNNER_TEMP/wav-r4/build.sh"
+          for target in probe engine_probe group_probe; do grep -q "QA_CALLS_PASS $target" full-app-build.log; done
+      - name: Actual signed plugin review, real decoded payload and sound sink
+        run: |
+          echo "5654b8328db0baa702426ab778069875ce1a0dbc9da094ccad346e99b0dc0c10  qa-modules/probe.py" | sha256sum --check
+          patch -p1 <<'PATCH'
+          --- a/qa-modules/probe.py
+          +++ b/qa-modules/probe.py
+          @@ -80,6 +80,7 @@
+            args=[str(app),'--sample',str(fixtures),'--root',str(root/'profile'),'--size','1400x850','--night']
+            args+=['--open','chat.screen','--peer','7770002']
+            logpath=ev/'app.log'
+          + keeper=None
+            with logpath.open('wb') as out:
+             proc=subprocess.Popen(prefix+['/bin/sh','-c',check,'qa']+args,cwd=app.parent,env=env,stdout=out,stderr=subprocess.STDOUT,start_new_session=True)
+             try:
+          @@ -134,16 +135,31 @@
+              rows=nodes();snap(rows,ev/'installed-tree.json');shot(ev/'installed.png');click(op)
+              play=wait(lambda:find(nodes(),{'Play QA signal'}),'real plugin Play QA signal button',45)
+              rows=nodes();snap(rows,ev/'plugin-page-tree.json');shot(ev/'plugin-page.png')
+          +   # Silence alone keeps the null sink awake; the fixture tone must come from the app.
+          +   with open('/dev/zero','rb') as zeros, (ev/'keeper.log').open('wb') as err:
+          +    keeper=subprocess.Popen(['pacat','--playback','--raw','--device=moduleqa','--format=s16le','--rate=48000','--channels=2','--latency-msec=50','--process-time-msec=20','--client-name=QA-silence-keeper','--stream-name=QA-silence-keeper'],stdin=zeros,stderr=err,start_new_session=True)
+              def capture(label,seconds,trigger=None):
+               pcm=ev/(label+'.pcm')
+               with pcm.open('wb') as out,(ev/(label+'.pulse.log')).open('wb') as error:
+          -     rec=subprocess.Popen(['parec','--raw','--device=moduleqa.monitor','--format=s16le','--rate=48000','--channels=2'],stdout=out,stderr=error,start_new_session=True)
+          +     rec=subprocess.Popen(['parec','--raw','--device=moduleqa.monitor','--format=s16le','--rate=48000','--channels=2','--latency-msec=50','--process-time-msec=20'],stdout=out,stderr=error,start_new_session=True)
+                try:
+          -      time.sleep(.35);assert rec.poll() is None
+          +      deadline=time.monotonic()+10
+          +      while pcm.stat().st_size<48000:
+          +       assert keeper.poll() is None and rec.poll() is None and time.monotonic()<deadline,'monitor produced no live samples'
+          +       time.sleep(.1)
+                 if trigger:
+          -       trigger();time.sleep(.6)
+          -       (ev/(label+'.sink-inputs.txt')).write_text(run(['pactl','list','sink-inputs'],stdout=subprocess.PIPE,text=True).stdout)
+          -       time.sleep(seconds-.6)
+          +       trigger(); deadline=time.monotonic()+seconds
+          +       observed=[]; attributable=False
+          +       while time.monotonic()<deadline:
+          +        streams=json.loads(run(['pactl','-f','json','list','sink-inputs'],stdout=subprocess.PIPE,text=True).stdout)
+          +        observed.append(streams)
+          +        for stream in streams:
+          +         props=stream.get('properties',{})
+          +         if props.get('application.name')=='QA-silence-keeper' or props.get('media.name')=='QA-silence-keeper':continue
+          +         if str(props.get('application.process.id',''))==str(pid):attributable=True
+          +        time.sleep(.1)
+          +       (ev/(label+'.sink-inputs.json')).write_text(json.dumps(observed,indent=2))
+          +       assert attributable,'no actual Telegram PID sink stream during playback'
+                 else:time.sleep(seconds)
+                finally:stop(rec)
+               assert pcm.stat().st_size>=48000*4
+          @@ -152,7 +168,7 @@
+               (ev/(label+'.verification.json')).write_text(result.stdout)
+              capture('before',2)
+              capture('play',4,lambda:click(play))
+          -   assert (ev/'play.sink-inputs.txt').read_text().strip(),'no active real sink input'
+          +   assert (ev/'play.sink-inputs.json').is_file()
+              capture('after',2)
+              shot(ev/'after-play.png')
+              (ev/'result.json').write_text(json.dumps({'app_pid':pid,'payload_sha256':hashlib.sha256(data).hexdigest(),'result':'real signed package review, installed PCM identical to old Swift decoder, visible plugin button, real sink tone and quiet controls'},indent=2))
+          @@ -160,5 +176,7 @@
+             finally:
+              try:
+               rows=nodes();snap(rows,ev/'final-tree.json');shot(ev/'final.png')
+          -   finally:stop(proc)
+          +   finally:
+          +    stop(proc)
+          +    if keeper is not None:stop(keeper)
+           if __name__=='__main__':main()
+          PATCH
+          echo "518bef5894b851e55f806d59551d64aec8807497024208da9cb92480379d2450  qa-modules/probe.py" | sha256sum --check
+          python3 -B - <<'PYCODE'
+          import base64,gzip,pathlib,hashlib
+          data=gzip.decompress(base64.b64decode("H4sIAAAAAAACA807a3PbNrbf/SvQtLsgY0qWFNuJZTP3qrGSeNZxXNtp2vH6cigSkrimSJakLGnT/Pd7HgBFPZw0ndud65lEJHAAnHNw3gC//25vWuR7gyjZU8mDyBblOE2e7Tx58uRK/TaNciXKsRK58mNR+JMsVg0/CNJpUgo/y4SfhNAXpHko/KCcAtCHM6EeolAlgWqKC/WgchHEfjQRvihmURmMxcwvhJqrPIgKFYphnk5EUfp5OYXp4jRRTVh7J5pkaQ5r5KPMzwtl3sd+MY6jgXn9V5Em5jktdmiuzC8RROjmS3g1IEU0Svy4epsOsjwNVFGYljKaVCuNop1R1MyZBx6QUURpYsleWWSRdGSn2ZI2L0hgWVpEZZovzLIE57yJUufNOeC7E6qhyKeJFUxC5+nT+xkQVtjdHWBeOc2TGi5NhLotytya22KY5mIuokTAsDsnGKvg3r3Jp2o5Bc9clGlmZThfNBRZM0vj2LJFVIgL4Ce0AnOa91EcZyMLeqPQYU40r8/e3PSv3tkAUeaLbtac+VFpIRvSaem2W9ih5oHK6txq3nB/f54Ba8Lu43P/4+z83D7Ws2pU6XnozMYLpwDBScLC3W8h5ioJXVy5OUmTtEyTKLDsXQ2yI2bjKFZivf8EBnU18vAjHtyhhTgjGx66mrcPSyJwL5r9PE/zbubDvgs9L7W/86PkVZqUal42AVN/GgPSzahUuV/i3r/240LZZiChUsRKZVazA2vmPoizuALFgA5awpIXqZC7QGlFenxvJY6fBK5lI8kg9rCht9xm3+3Qfnu437mfjJTVacEfAiI9QDQP0HRBa5KGygH9UElZuNQHW59Z9vEiUnG40g3QOHlEk6NWgu5ZvAqCNUeq9ALgReiRcgN+tK4Ixu5av196URKquRUZTgfjLi8OFgE2xLKCsVl2l2Z3YLbtHCpzpWhzVFiIn3piAIuHUvMLLAryPUFMfDchHLjNi4Z+oHCr9R7f+vXexJ8oQK9GMRHKMImGKoDGO0TfFwo2VtzeaV1K/IywLhw0Jbg4/jZnOYiCh9JhodlphtNJVli3n2Sexkp2GT185uVtR+Kv6eA2AQhJ6QgJswd5lCEeBqLWVAPUuMpuxQxHat7K7m22MTfRnCHNGuruMzUlZkewi6i7c1RSTMG2+UUQRS5Jt4M7m5RuxzaGZZyWlmEDWSbJBg5MYGMG0OkMnvI0pQZYaOLjU5aMJHHvzj4GdVFgEImHICaoU0XpFdG/1cs2iDdsLQNEIHV6BcQhGi5WpvzbvZ7RwS1gK1iUIdqpmmm6PLvs4/zYbr9sHzAVQ0BUb6lAZpHl/V7058DUeCHARoqHqIgGYAkKNfFh8UALH8CnIkjBv0WJXyox9ON4gKK+IwAtMMiFe5toBnsVa1GqrM19R8Rgh4EBgV+oYRqHaKQT8QmB6m00H7TRhIjvZ3K0lQjQG8+PHFVeoZCtYCpLsGGFRc6neY1dN4tMNa/fvv94dvEGLQxgFqvE0sgDi7rb1NKfDKLRNJ0WAucEoQY7hi6JmbdUOz3NbYsUSb+xOqHnYe4DRiWwzRtMSzDbVj4aOLMoLMfOWEWjccl7cQNBxkT5KJChuDpEGxWpGfp72h4YoMQgnipxxrMJnk0kys8pQhmk8D5p4lxX6l8qgIAAmnNDQCGsMh2NYhSBYOyDKVWxIn4SM0H1lAI3OwaHrmyYBeTeJa6yUV4srQjKKWP+tHnYsp36+9Ehm83Kby+HEMlPm50Oj9CvL/QAEbnW4ik17s7tp8+Oc2fkDFzg1W3UjXaf3WlT22mduPmJ+/yAsG4/g9fRids+4vdO6+DEHZy4nQN+HzXyl+6LFj0PGqOX7v5BFwhr+iEY6bmzsIk6sLguGD/tCqEfESrAIrsIyw6lTMPUvcXGu+MMnA0/GkodYg/CEC1kglKgElthod02LOVY84b+dRa7bf5ttDX5FLeYIYgCLp2rSfqgLGpnFIyH0U2AyWoLTDUH5DIUyKUhBCN4vKDm9nqz7wycwAndSZRY88J28HeBv/6c3+EX3jFQcMZu0PCBlrAx2G2zT+4cwAbMTtyDA2ZyB/g/PnEPmf2oaLCK/dKdPYW9PjzoErMrN6kXx13QNhBHEIztum3HkmqegZCCRtRN1BY1kA6Pgok0QfQObDjWmgqr7Qb23l7HsQa7IT7YjoFhNZ2A6bDI27km6m728tF0Asb4Et9yC2M5kB3P182WxFhPhd4wmsMqSjolmBsXQ+5NUDDRo9yffBGGHckXAPRCxReBTP6xAuS7EJ0iGQhYoF4z7q7fXCUCxK5IY5A7+xhTHOjXmNc7EFHowZ96s0EPusxjvVs9QEeVHS07aJrJfRghi9WDeazEAiJssPXTCHzDdy5LGmDWjArAOUb3gi0WNrGT35O9aRilpxA8h+pa5Q8RMMNewlcTW0z6nnzw4yhsxmkKGd50FCV1aPY2aQ06Bflt0BCAU/OoKImhg2nhQsbThF+PfNMiCSxs+HFasB/qX1+fvb+wjwEC/B34BAKRaT5q+u32AgHB1e/B+x6+7w3oHbuHYJ/Bs95DotM8BbDmZQ5Y5GWEsiCvFYgNBfE/+3nkoxBYRfFgS6c2OfpDmu+s6Cc+aFK4PmYgHYwrIFp10H05LQdMFj7Zx+xSo4QSGchVHtwwCkoLdgaeozxNtKO4J5sn375/14eVfjl94532bnpe7f3V+4vXZ29WWnqv3va5gaxh6KJA7N0fh0uhSB5u7+9c9MEhr38rz0+987Mfr3pXv3qXvZu3kruXUmDvyq7cBVAUHmsD3IGARM9088b7qed97P3svT775ebDVR/mkm15vN57enalV2FJsDXE5Yfz6753fXbxDxw4ScNprH7z5Y64V2B3K27oZU/Pri/Pe79q4q8+XNycvevT3I782Pv1vHdx6q3CaLnxbn69xHmAjDfnXu8cgK+96/evbz72rrD99McP1xUsPvdOT6/gFZdmDPtXP/ev/sy+OFvYB4i+wZ9XgMo5PGxy0VnjnVPnFDA/yxWYCfdWFtMwxWg3Qek35ZhpUox9NKrc3mjUOyE2yfLogdpzBaZBOrgvNUthc9dotWtUdaEsN0Z5Os0KmiVJG4maNXBWboiScSPws8JtgKZSC4aFIFhrrZSzRcmoATiZ1npNCYEiebd7O5Sf7j+7n1iWP8ulvqCYoDulF+iGwIJrHbmUEmYVDTXdAcSScigk8PPy7NT9W/HPBB4v+jcX1+blw7L9jX6U4skPPzyB/6xc+WEcJfdiD5MFYGA83EuKvUSVNvVHoWhMl48j+0l9yVe9y/7r19WqF5fm8er9h5t+hcE57Ox1tbDlz+6F3PufV37WHw67e59oQvFDB4ivYVGQYeKl9YiL9ELNLnEr/tCoKAOPNIX85HcxC0QjrlobqSCaIY+bLTt3SlWUdZq/c0VL/P3vwrR/I94weu1vy2TfQpIr2vUZtpC3hvCjpNJUv/8uwEuV4uj5jpqrAAb89xOQrB0sL2Isy2aTtIJrnKwxxoWzJlFogs1knDGcQfcoeRRksyDm7f1Wa/7ioMX6hCmBvONFdkHJGw30m9CH+UeTMw6CzJTK4eH58+fAuQ4OidMR5rquetiTaNDhnaypApfnUmYFGVE5NnBNnNiSs4EEZw0J05RCeOTrSm5MUGxzdm8lm5ExYhBIri06Eqz23S4i7AQzCI0qX+Kgx4N/JuWGf/io8ry+wvXNKWiDQ9VcD4wJ5KUFlk0pW7drdTpKC3WWb5kMIBmm7FTjZpHF4GilK502Z8MxWgZDLWoyF2IUpquFK3OVxT7FODQS5EAVmFtDstskbLD0PLZQkSXHMzA3TWmb7EMa7ZUU60AfItQ11QugcK2saiJr3g74q+oYw/RWGtMk775z06JpjI8lN6yPRqgaBkYMvKi7bs1Xgd6sA7Fd34oHmy4El+tqKldnBbNGYO21drZxPMNaF7OMB9HqmiuY41ZAl4gtIZdFoUsVYLP7jnxQeTSMIMeh8qIWi3IhbSMoVFIxUhK6HInpihnGg1aL6V6r9oVbapo8h0jc8PGCJhdbayUWLd0ecth1gYJu0gxi5ede4IPaYPzONMcQCFtc5NVbYaqTd4YWE/xTJcXRpwshqbRG7nvRC3C5aBCBJC9EOsBiRgFWBDLANPZLTNJBybHmUWCNCI9hogS3vNjjjLkQmZ+ouGjqCa8U6J3w8RAnbKRJvHBEgIG+AouK1U4s8vE5DE6qsComNNGOSOgIxxdBHFHZSxMCIQDaRg8LuGZvxOPKQuzERMwaag34BIz8zGkGhbiOkGx7iSA01xCf87R5OitcLQXLHQKcsaO7robYaRiLyyNghQKN0p0WDrc3x1MBGPscML+0UbuygXQ2se4r7Wq/EWanQpDEus4WMPSGy8E0RysqQBEaRQB2OBQI0RVylwSh3WHCqNy6XLWJddTN9WglLmdKfep2o2KFOarwV4QHF5HOYQuzSi14kELnRbnULma6h7JRmeI6w4/R7Lp/wPRqgYdpXPl+OEQb3OOTwmtI3br69A8pT0nOUoYR+jhRagvP2W2ysDYK6mBjSK7ZAkkITrB81xU9ZBuIHUhoRrNsK73Wa7S073X9xAYWG8C+Vr40vK7zqGK5wV9LLTpxQixgvKRztMJ2fXhKc0gnhlA6BI3s/sWUYh0fqABcMTg3RJECoz7z2QpaRDALacBUASS1xf5Axe7mCnUn8yeK0N9cvO5fXJ/dnP3cBxNBKG0R0WGOhWn3dkjED5fbjLs63MJeGsDsHdYIhJ4e8EWJVylWF+oAG17grs4HKtwREli5q2R47rrsSbiP6uTVyYyundbOZUgwHTnL02Rk5IoxpbXQnMAOJqXelOrdHIeZs5aqo27/tMAHpVt10yygzLi+5vsrPOtgvr+66vcvWE8CgIDI08Lhzfku/VCxGguK9LbgRi6EY3WRxkGYmE3LwvU8PjXyPAsMBlh9PJGBTNHK5bzd1mDC+me4a8/pf0fw4RKEA9wsHfIecgYBf5pQQGzXrNFq6IO7oZemQqp+JpCZM3ZgbncCRh6CFNMHW2Mfj5SJQEGxtwShqO64TXRKNQ/TMk0x2QUuMrYwfoK+lqL6YqwwFYaeP35ktRG+mjAVWphCXsgtpyAbdK4Aa0I2bdeLT7/A+lg6+Xh2SoWKt/2zN29vpOaRMUmYXFiSzEBD7pJmNbUxt6RAEoDDcTrDuq9xRcfaQfEMBqPlWU7F1S8d5M3E3yDrMJPcPcKSJc9WmbO21ZofrtVyWqvHSqbNGduOxWArANRjon+2da7UZXW5GtCgKpsu8bH3s7hEK/xT778kLDJ/xATPa87G6LTOKPXplglvRgOX+QU2EIKtcskc4FuoshKTtBd4zjoadBvy7itCxLPS+Y4zSOfu187fGF67CGveYGUHhXAW5rm9PMf1B4XFsKgyJ5DxsrVbNgPwSWe/5Vg82OFmLXzgW1d5S5xnuX2XUrXrPWfJl7G/wCsBfJ1EZ0k814ZZwyMot8J7t8LPqfDfrZA7Rp6sJ22tk/kJMYVWaZ0sTpg55oKTNncvW8sGBni5TqeDfGdbu2YmWAaHaTDl+hrWvtk+4EnD+iH4FvPCQ7/FmvBxM6gCTLAVp0k6LShnqGEEBCBGdKL2J80hTYsBBUdClTX8VmX/kiU0RxjIMsL1FgzfHZ+u6vdf194h/jh9/xEa0TgAmch826FOmtL6NpOo04FHboZ8khAkyC7eiJI0lezSDwaQFElQ3RRvcbBX1X7UWUqbU5OzO0dyxcjDRtnVBk2y0MmuFj6ZDoArDyrU2i67IO0OkwQr4dY6kgiG6KZLD5/t7eLKYxzI6++qZIHtVpUmrCRl34trzGw4tk9MHmmsJt9dMLG/Oco09hAS/lhp1aJzf4oMmzu1XI9scM32Ph7//snLEatx80ZaqN/pKknufKo8xWei/ntxk0ejkeK7CDpDwPog1fx09RJTb+EPgfWiKnqs36kENj2Q1hDx20/cynQajC06d/PSe765w3exGCdORZmTVbrCM615IOLV+lHyEddTlqmLnrahvdZq8rJtC5aOdNVb/t9sDQfUm/tQ9wqPs2OYq2K8zo1VKZUmH9cmBsUOj3Fen533vfeX/Qvvqv/Th/71Tf9U/sG6JF2lo4xLI2VXySVzs1sJ+X+aoVqHIUbRTNEYGhEBlQ3iFFJillwtTtqGCG0lnrHMlH4OuLhyED4/Gh68eN5qq6PDwQs1CIb+83B//9mLg4NWOGyFg+f7gxft1jPVGR62B+1Bxx++CDoHvh8Oh35nv1mOfK4ncq2JymxdXeXD+ypUauPT91GcDixeeDML4GsRJ5AD0NOKJuvbD5Qi4vNq4k/3Yf1FnPqhKe0AFo5RBuBTSMfrIe2IhuTblT7ybgQYYiawf8DaxBdQ69esupXPkQa8EUb+KEmLMgq0d3n82iHfLsyaVECSdAIBb6s37D4vr7vUmCWfMn9tvi1cHfTf1a7/HdO1MNoBv/RdTR+L+GBRGqtfYzXCgaA+bx0ctg9JMPVl7WYx9jsHhwwA7mweRiPI4ijb3m/v+8+fDwdHz14cgTAEB+qo1Q5C/6DVPjg82m8fdvaPWi+GnUOljsJQHR2ErfDwcDg4aAUHh2GnQzJCLKz2RdOmGce40tJGnNCWepk/Utv92P9Tf0NR8eeKCL6m4U0gZP4qGY9YlBXi/hoivo7EJdEhlL6Q8R9iJmUazMw0c2sCoa/ZpVn98rwQyGa2AjW+O3KaRL9NlcDZTIBD50bGQtQ4LICQMkpGRWURNh2sChsDBYSoxoQyocrPruO94umOH0FOOzquNtdQJO92zM4IIQ0XaIaKFRVxKHeGuLROHC9W0SUmKpkuzd0mbdvo0UK9Ss8WXFZoqWFUpyXN+IQJ0ka37liXl38tG5ZcSys/g98ji63JWe2uYqINshi8gehtI2xjlY3gBMJlMLowF3/0Qoe7fKqTTGMM15J74c/8e3VMjVWkjLCTaUFFPrU8tcGjWgop8FiYj4P3QrCL/1Y53izJ9dEwvhYOW0w+TtaltNUTZIhfWPD1kfPGKfKtzPyAyjmNBnIc70TzXRR/Rr+wdhQot7oLhG1cAnKL9mGsNHCp3P0XeBCJr8HYT/Dcyu3Qawy9SbBoTAoVuPpQXWPRQCfKHR09NqabKWhe3J96jYJ522D8OQMtYZ8nj0FQZholLjNIH23Dvy8cZtfPwSxO7fTnKk7JyUD9XC8LJlRxI0CspwUTaQposGXwunmK71grI6YQn/B2bdkvE09gcWL7fkHHl7YIv6vBT5j+0q2623KBgJD/Ep+X9waI6XSSrja/FWq3NAhfZEaOrkZDJ4S/mcjELloNtpxXAsO2NW98hGRQwnIKsRBPQMNpoPC8UcTRgzkkKqRZu/71UFsTiY5HC06Fo37HM47HCa8+kuI/UwJwb++OhV/CFGDF0L1ypmjAHvmiyixToSBYcQqXwk+MAgtdosrw8wmq7cJ/FK46EgNzieFoct+IEqysf0PRx67WNDSYu9IahyUA+ntuRJeru5c44w5k+E0UtvP9x6x2YfTT5+VMFAQjNIPBguBOOAWnEBujlE17IXiXzaiJgsj9S/BdDGGiZKpW1sX7G4+sbTiF1/cgVLL5skcWhXZ3ZU+Rf9WcW8VKrFiR2s58pYBl9qD+UdCq6tQRcSTI+vpp9OXZKXsyvVXhNIdYQVQeQ89HVeEa7lqg9XLgVCGAWHTpI0fQyZUkb1PLX7KZerqvI7dQuVK74ZqGcbInaZdKc3OlmMalLsVXFxj1B7H6/MmjVMnzgGdgtTmalXR3ytOeoJktpO0AWmgD+f6+dBCLP6AGOxu7xXUiLRJbtotxrquPcUiSQ0npdFabkfcQz+iYpcux07fFSxyN6b1eC5hqcZldzxAp4sC1twhg/WJ6DVOqNxj8zc0IbqWYg4+kdpY5NLHii2nzJ1Qxb1mX1Wmtxxmq7H4tY3X0KrLLQaOumIAhvIdAUFdMnFqQfPnqnb7RhIfrZSrSOBTXs2hY6vJB7lTFUB2Bcsjp6E+uUXlK43l+m0aqrL5okp/XNPPx6zc7Sy3aqbtTNn3fflmnW79OQqczO2J1Cf1JMgyu0lG2hPVAmFWa2+0dAPFIozwPTKjn4Qcpnie7/GHKzv8CRtAm0qk+AAA="))
+          assert hashlib.sha256(data).hexdigest()=="baaa2df33bc33adf2dee201ec417ae441ae310c6ab374ba82c8b443aea1f1803"
+          pathlib.Path("qa-modules/probe.py").write_bytes(data)
+          PYCODE
+          python3 -m py_compile qa-modules/probe.py
+          bash "$RUNNER_TEMP/wav-r4/ui.sh"
+      - name: Original native package regression tests
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: bash "$RUNNER_TEMP/wav-r4/tests.sh"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: wav-r10-integration-evidence
+          path: |
+            swift-version.log
+            crate-tests.log
+            loom-pin.log
+            qa-product.diff
+            qa-only-observer.diff
+            qa-only-calls-watchdog.diff
+            qa-only-fixture.diff
+            fixture-typecheck.log
+            witness-preflight.log
+            full-app-build.log
+            app.sha256
+            audio-helper.sha256
+            app-ldd.log
+            '*-native-tests.log'
+            swift-stat.log
+            xvfb.log
+            weston.log
+            module-qa.log
+            module-evidence/**
+          retention-days: 7
