@@ -29,7 +29,7 @@ jobs:
       - name: Materialize exact R3 source, dependency and Rust test scripts
         run: |
           set -euxo pipefail
-          test "$(git rev-parse HEAD~1)" = e438f57df1ac9e9b7a092e93196f6d2958c0f72b
+          test "$(git rev-parse HEAD~1)" = 359078e431a5481c3d77f260c61f3f0228d07c5c
           test "$(git diff-tree --no-commit-id --name-only -r HEAD)" = .github/workflows/h264-r5-native.yml
           dir="$RUNNER_TEMP/h264-r5"
           mkdir "$dir"
@@ -51,7 +51,7 @@ jobs:
             script='\n'.join(l[10:] for l in block.split('\n'))+'\n'
             if key=='source':
               assert script.count('c7d4bca08ffb2cc430920b9c4096c4a650593616')==1
-              script=script.replace('c7d4bca08ffb2cc430920b9c4096c4a650593616','e438f57df1ac9e9b7a092e93196f6d2958c0f72b')
+              script=script.replace('c7d4bca08ffb2cc430920b9c4096c4a650593616','359078e431a5481c3d77f260c61f3f0228d07c5c')
             (root/(key+'.sh')).write_text('set -euo pipefail\n'+script)
           PY
           for script in "$dir"/*.sh; do bash -n "$script"; done
@@ -62,17 +62,33 @@ jobs:
           set -euxo pipefail
           mkdir "$RUNNER_TEMP/link-probe"
           cd "$RUNNER_TEMP/link-probe"
-          printf 'int table[2]={1,2}; int f(void){return table[1];}\n' > a.c
+          cat > a.S <<'ASM'
+          .data
+          .globl table
+          .type table,@object
+          table: .long 1,2
+          .size table,8
+          .text
+          .globl f
+          .type f,@function
+          f: movl table+4(%rip),%eax
+          ret
+          .section .note.GNU-stack,"",@progbits
+          ASM
           printf 'extern int f(void); int run(void){return f();}\n' > b.c
-          clang-18 -fno-pic -c a.c
+          clang-18 -c a.S
+          readelf -r a.o | tee "$GITHUB_WORKSPACE/link-probe.log"
+          grep R_X86_64_PC32 "$GITHUB_WORKSPACE/link-probe.log"
           llvm-ar-18 rcs libavutil.a a.o
           clang-18 -fPIC -c b.c
-          if clang-18 -shared -fuse-ld=lld-18 b.o libavutil.a -o bad.so > bad.log 2>&1; then exit 91; fi
+          test -x /usr/bin/ld.lld-18
+          if clang-18 -shared -fuse-ld=/usr/bin/ld.lld-18 b.o libavutil.a -o bad.so > bad.log 2>&1; then exit 91; fi
+          cat bad.log | tee -a "$GITHUB_WORKSPACE/link-probe.log"
           grep 'R_X86_64_PC32' bad.log
-          clang-18 -shared -fuse-ld=lld-18 b.o -Wl,--exclude-libs=libavcodec.a:libavutil.a:libavformat.a:libswresample.a:libvpx.a:libopus.a:libdav1d.a:libopenh264.a libavutil.a -o good.so
+          clang-18 -shared -fuse-ld=/usr/bin/ld.lld-18 b.o -Wl,--exclude-libs=libavcodec.a:libavutil.a:libavformat.a:libswresample.a:libvpx.a:libopus.a:libdav1d.a:libopenh264.a libavutil.a -o good.so
           readelf -Ws good.so | grep -E 'LOCAL.* table$'
           python -c 'import ctypes; assert ctypes.CDLL("./good.so").run()==2'
-          cat bad.log > "$GITHUB_WORKSPACE/link-probe.log"
+          readelf -Ws good.so >> "$GITHUB_WORKSPACE/link-probe.log"
       - name: Exact candidate and Rust crate
         run: |
           bash "$RUNNER_TEMP/h264-r5/source.sh"
