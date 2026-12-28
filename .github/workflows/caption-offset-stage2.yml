@@ -1,0 +1,167 @@
+name: Caption offsets direct bridge full app QA
+on:
+  push:
+    branches: [qa/studio-snapshot-native-r3]
+    paths: ['.github/workflows/caption-offset-stage2.yml']
+permissions:
+  contents: read
+jobs:
+  native:
+    if: github.repository == 'ymiletsgo-design/telegram-macos' && github.actor == 'ymiletsgo-design'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 210
+    steps:
+      - name: Git source byte settings
+        run: |
+          git config --global core.autocrlf false
+          git config --global core.symlinks true
+          git config --global url."https://github.com/".insteadOf "git@github.com:"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ymiletsgo-design/telegram-macos
+          ref: 6c4bc203684d9737e455fb0a5f46a2bc62876b33
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
+        with:
+          swift-version: swift-6.4.4-release
+          swift-build: 6.4.4-RELEASE
+      - name: Exact caption candidate materialization
+        run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD)" = 6c4bc203684d9737e455fb0a5f46a2bc62876b33
+          test "$(git rev-parse HEAD~1)" = 0959e5424902443c9a1a0aef311d446c4337516c
+          test "$(git rev-parse HEAD:packages/InputTextView/Package.swift)" = 5e75080a2126fcf38014b17e53f29200e4ccb7d1
+          test "$(git rev-parse HEAD:packages/InputTextView/Sources/InputTextView/LoomCaptionSpans.swift)" = bdb9d26c8f532383c58adf0b0291f6a775892044
+          test "$(git rev-parse HEAD:packages/TelegramRust/Sources/CTelegramRust/telegram_rust.h)" = 44d41b0fac8ee7d7f85c59ac0845b721a814b6fc
+          test "$(git rev-parse HEAD:rust/Cargo.lock)" = a6d8d2e09933121467838a39e9de510f941fbf81
+          test "$(git rev-parse HEAD:rust/app/Cargo.toml)" = daac6429c2ecdc4f815f93d92e3d7324ca362edc
+          test ! -e rust/app/src/caption_offsets.rs
+          test "$(git rev-parse HEAD:rust/app/src/lib.rs)" = 9db6038f24815fe7819e36376d937644784e9fe5
+          base64 -d <<'PATCH' | gzip -d > "$RUNNER_TEMP/caption-stage2.patch"
+          H4sIAAAAAAACA7UZ2W7jOPLdX8HOQ0Ma24rsOEqiHD2ZTGYQoK9NMj0PgSHQEh1zo2tEKsd097csFtgP3E/YKpKyJVnupBtY
+          P1gWWRfrLjri8zkZDm+5JHQ7p+EdvWVi+yLNS3nNHuUnzh62P+plRzzwuSSzF4H1eBqxR7LL9nbdfddxvN1d13NnZOS63mTS
+          Gw6HL+TX6/f7L+X5889k6LmDPdJX3/Bq0MgxMZBWj9Q/EcsZCJqGnAmf3DQ38bN1RnPJsxQ5bg069t8xIYDuFYtZiIAANFwD
+          uuThAil8pEKys6xgANV/CRQpSiE72Dp5kUVlKK2UJswHKRdUvssidv2UMwFo5txrO/YLaJ3m+WlK4yfJwyap1kaYpRHHI/sk
+          5fFLKH9If2X3PGRXOWPhokG7tQXUohd45lVWFuHa6tssS4zZrnKaiucc93uoGL+eRbODaOw5jhvSaObuvMivv4vPN93+uyhh
+          VIxGA4/04VtFBU/yrJDkYybkLHvsVe9XsuDprVi+X4NP3xY0uV6whK2tooP2+q3FS3DXHukREImlAgQhbaHIZ+0neTmLeUiE
+          LMBByFkWZwXuobATbzDeIf3J3mC0j+I+Tww/97QAak8xiyCQTVSias5TyeXTFFLAzbQJHYKwWQLQn2hcsjZEzCSJuMhj+sQi
+          2Ht/9a6UdBYzrSZLqIdPCiay+J5FjgRm9ir4kUPBAD0E7aUS08v7q0ua3laclpDzrCBcsoTwVD2FU7B7VggWWTacsJFObkta
+          RCSkghHnTMl/nmT/5EARMR0JUT7QPwtk5cTZAyt+yco0IifHxKoL5MSQZ5yE5hYcjT4q0Wzy5g1x7Y4cRupUyzyvqB4dE6G8
+          0YlZeisXA/KqBsjFeZLLJ8JiEPgzpgzJ05KRr00GDbFojjnZMsqyVtRse5U00Tocvd+cXDjzGBIdzYGL0uXwhNxcpNKbTAGu
+          mWwRl6HWfKIgDgmff1ulQJSZtRH5Wp2mWnLhOP3mcWRZpIa/1WkNe0DWdldahV1FvOaONY2h/EpfiyyOWAESbP33X//591bT
+          oxRNdKmGcuuetXJvx8CcP9JQxk8Wh5yu8AfkgcuFX2dn10WZl2lIErRYZAUkm88Fk0qrNhoAnm3/1VEhyhgNl/DUSuij5Q4M
+          Kpy74Ux2E3njscjDghWMVEoOKWYIcmSotmXQJlIy9I8rmCOyigKrMLHQpjisoBsacUo5H3lOCJaTAGJw1AGajNe8XrmJFqXp
+          2loLbxUN0oqwFSQqMyuljgLj7RjiDKTF1ORikQahfBMiWsKfyE4tkHRC0ftVtH75QqRJ6EGo022gDy6sP7Tb1gUEq6lQNI8l
+          m/0Bea3FGxgxV1s2OT4m1+dvz3+/PH0XXP5xdR38+uH9uQmtZjgJFs8dnnJpCUz6kEj1WyPzDsA78KROmhUJjS18u+J/Mxt1
+          AMXF1w+hgJ3wVlUce4poAK/S89Q+NDbpDLu1NN32KzScinB0bR0Tm2JfhXonWC0JrLSArC3Veejkbq9KBUvLhBVUqpDWYaB1
+          faM7FbA26ZPxlLyG1PUKk9Uzcd+Rd6ssoNOMXU93L5Xs83oKrlQFDmW1RZ7WdNS1D0caTe1mx6k9WVM9MtjrdYe0xdAJ5Xh5
+          7irYfU1qQHTU+YbiUC+3eKs8mBX8lkODbKnkp9sE09LsY+fV39vT/dfLGpqaitFBq7pomcTsJFmaQUCEWBcbCKqU4dGcX+Aw
+          d/8oM8ks8P6Y5gIbGNvfSPOvChYj5a81RHszq1rltAKIKh6zi8j21zOvNlOjKKF5KE9FZ83vsGG/m+Ymvx9rv3/GFyp/QMnB
+          HagQWcjRe9+xiNMb9X0RqVFGaR0ipfopHLXrnMVZGf0G+BAL0IUaHUyB1ptlh6wgEaabe9VTrHzp5Q4R1kyAne9yOqjZ5lSC
+          W85KsKuWrpJSW0xNcoOqOVIPZfPuWaze9C9HkrPG6rKM4BzrLOoTzfdjm9lrMokmo5nrOLujUbjjbZq9foB+a+b6AQoY6zsH
+          Exy28KGivVnlLk//DE7fX/15fmktkROYz+PggRdsDq8smJU8juzDXgfqbxdv325GTJikP4KX00IiXslTuTMO5Kr8iwUtWBTE
+          PL0TgXI0YSGUNwEoHqlbACHJfcYj8lPwPkvTMo6rdkBA/QUwVfQHbZiqMzBApuE77PXXhWj3IP9fAVraa2oOHCOVQUKLuzIP
+          WBqCIr8LJWLdKF1uofJvIGBMZgIwGkGI/rZ9RovbDLvTO3Db1ooJFupF+9GYOU60T+cHkdcMljaODoD2qrpAcCeuukLAp3Lr
+          +tUZtp+Qp7Yq0YeQPbmQNJXDJDO3YvXtkMbxMOePkJLXdtJ7KoYwXGd3eJMFub6+qfxgaPygjQquKodQrsok7diT+IX+27WV
+          Z4IbOdfVDHnWqAOyaFwpqLlq1B1RGnqTseN4473JiI461N3Cq6m8taPUvjMeQB3Dxy4qfSl1DEcpwbOGKpRB/59JTtWssOU4
+          283dLSx1S8wyj6CqDedM3Wo00GpbTZyUPYhhwSgMO0Oo22kbsb3fxF6MvcmwhI5dtPFWO4jR7/U3mbqN2PYEwO62myjC7Vb6
+          cApR13g3RA+OpFsBVGFlRm1kV38cx92fz+cH2rrbEbvfxrzStugG+mhdd+CCbQdjF0wLeQ/ak00pz/c/X0BPVM3J4ushaisv
+          Z2Se4hBhLZtUb2LGMJ+8vin3p9XoBa8JzIm4pNrTWZbFVVeOjcdVljBDxcarD2/i+7J4CuZFllTrTnZnLfsxM73OKbweEhSo
+          IgWDWZgVkRjgaCsVNTUXUhGEixIKie8fjScnlm1w+Jy8QkiYPwOGAygwgRFUIwFreIUGzkyQ+h22DROzcALTzdERGbvrkq0E
+          01Pb8RIV3gvLVldgX/Tal/qgos7yoE8Cw+ESsXGQ/ZM1lUCBqWmk3dlB6xYutH5Rt0EM9f5JQllVnG7GU7yZccnxiT7AAA4G
+          v2VRws8Af9a4NJgoC6KXAD7k3gLH/k1cXBywIH1/A2Q0rW6hyFczin61HZwGWCjh4B+Ugx59YuFRcHKysubSmZS27ep+7nm3
+          UUiYPRCnKvXVpeJrQ+2bVNQwqm00IJoSTKPV1YOyWMBw1A0gFKzxxHb+5rlhWbO7pnDjOPtTOG+uY0DXYes1QjtKvZClVzqz
+          7cM1AvuOM/I2kQDlP0tg5DlOB761tJmlpVH/PbEIwoK092pzlo0BMrLtbrYmTNDPev1vZdOYzzoyqF41CfIgmnnuDhx/5+Bg
+          NvZmG6pgDa8jZ5od9Z+eaqg9009DQsabQx4AJPRR6lVf9weC0SJcHOI/ELiMVz3QmacCzojvraRqkOv9mVmCdrd8DBKeMLOg
+          25LAtCWHus/XHdHOxPyrEsMsH8wKHt0y35+B/VjxCud5PcBBLYlX6X0pGbj68rfva1k74Dva8CZmB0AVFA1CLRUAkbVKA+mw
+          U4aO1hfn5Nqq7+vl59F1G7yGrpc70SsT5wW75+whgLY/ZBQ7n9aO75utw97/AEkCmB3dHgAA
+          PATCH
+          echo "52da2abb938d1fa957769a195e1b7504ab18db0ca04848fbf84434dbf41a2969  $RUNNER_TEMP/caption-stage2.patch" | sha256sum --check
+          git apply --index --whitespace=error --check "$RUNNER_TEMP/caption-stage2.patch"
+          git apply --index --whitespace=error "$RUNNER_TEMP/caption-stage2.patch"
+          git diff --cached --check
+          test "$(git diff --cached --name-only | LC_ALL=C sort | sha256sum | cut -d' ' -f1)" = 48a75d9b7ccff1232917a84daaafa816f43664c7791e672ad1e59d9d8cc6848f
+          git diff --cached --stat
+      - name: Official toolchain and native dependencies
+        run: |
+          set -euxo pipefail
+          swift_bin="$HOME/swift-6.4.4-RELEASE-ubuntu24.04/usr/bin"
+          test -x "$swift_bin/swift" && test -x "$swift_bin/plutil"
+          echo "$swift_bin" >> "$GITHUB_PATH"
+          export PATH="$swift_bin:$PATH"
+          swift --version | tee swift-version.log
+          grep -E '^Swift version 6[.]4[.]4([[:space:]]|$)' swift-version.log
+          printf '"LoomProbe" = "portable plist";\n' > "$RUNNER_TEMP/plutil-probe.strings"
+          plutil -convert binary1 -o "$RUNNER_TEMP/plutil-probe.bplist" "$RUNNER_TEMP/plutil-probe.strings"
+          python -c 'import pathlib, plistlib, sys; data = pathlib.Path(sys.argv[1]).read_bytes(); assert data.startswith(b"bplist00"); assert plistlib.loads(data) == {"LoomProbe": "portable plist"}' "$RUNNER_TEMP/plutil-probe.bplist"
+          sudo apt-get update -q
+          sudo apt-get install -y -q xdotool clang-18 lld-18 llvm-18 cmake ninja-build meson nasm gperf make perl pkg-config libasound2-dev libpulse-dev libpipewire-0.3-dev libglib2.0-dev libgbm-dev libdrm-dev libegl-dev libgl-dev zlib1g-dev libx11-dev libxcomposite-dev libxdamage-dev libxext-dev libxfixes-dev libxrandr-dev libxtst-dev libfontconfig-dev libfreetype-dev libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libwebkit2gtk-4.1-dev mesa-vulkan-drivers weston xvfb wayland-utils ffmpeg pulseaudio pulseaudio-utils dbus-x11 imagemagick iproute2 util-linux x11-utils python3-gi python3-cryptography gir1.2-atspi-2.0 at-spi2-core
+          /usr/bin/python3 -c 'import gi; gi.require_version("Atspi","2.0"); from gi.repository import Atspi,Gio,GLib'
+      - name: Reproduce the original Swift reference before build
+        run: |
+          set -euxo pipefail
+          rustup toolchain install 1.96.1 --profile minimal
+          export RUSTUP_TOOLCHAIN=1.96.1
+          python3 rust/caption-offsets/compare.py | tee caption-comparison.log
+          grep -F '5000 cases, zero mismatches; cases d17263c5498d4a90858e9abde9e8fbdfe36c93baf6ed2a49f80ce9b44624b37a answers 56b0a312f67618c199f255f38286146e8d4bec1a34adec895f1ad66d6615ef12' caption-comparison.log
+      - name: Build full Telegram from exact candidate
+        run: |
+          set -euxo pipefail
+          git submodule update --init --depth 1 -- packages/Loom third-party/widget-sandbox third-party/twidget submodules/libprisma submodules/tlottie submodules/tinyasr submodules/tg_owt submodules/tgcalls
+          test "$(git -C packages/Loom rev-parse HEAD)" = "$(git rev-parse HEAD:packages/Loom)"
+          git -C packages/Loom rev-parse HEAD | tee loom-pin.log
+          test -z "$(git -C packages/Loom status --porcelain)"
+          git clone -q --filter=blob:none --single-branch --branch loom-macos-pin https://github.com/TelegramMessenger/Telegram-iOS.git submodules/telegram-ios
+          git -C submodules/telegram-ios checkout --detach c97d9c5c6f13121ee7a07d28bc79cea30e3a5c77
+          git -C submodules/telegram-ios submodule update --init --depth 1 -- third-party/mtproto-engine third-party/td/td submodules/ffmpeg third-party/opus
+          python -B tools/engine/stage.py "$RUNNER_TEMP/engine"
+          python -B packages/TelegramHost/build.py --engine "$RUNNER_TEMP/engine" --jobs 3 > full-app-build.log 2>&1 || { tail -180 full-app-build.log; df -h .; exit 1; }
+          test -x packages/TelegramHost/.build/debug/Telegram
+          sha256sum packages/TelegramHost/.build/debug/Telegram | tee app.sha256
+          ldd packages/TelegramHost/.build/debug/Telegram | tee app-ldd.log
+      - name: Native caption remapping route and existing span tests
+        run: |
+          set -euxo pipefail
+          export TELEGRAM_ENGINE="$RUNNER_TEMP/engine"
+          export TELEGRAM_RUST_STANDALONE=1
+          export LOOM_HOST_LIBRARY="$PWD/packages/Loom/Devkit/gpui/target/release"
+          export LD_LIBRARY_PATH="$PWD/rust/app/build:$LOOM_HOST_LIBRARY:$PWD/packages/TelegramHost/.build/debug:${LD_LIBRARY_PATH:-}"
+          export CLIENT_CALLS_LIBRARY="$PWD/core-xprojects/calls/build/x64/lib"
+          export VOICE_OPUS_LIBRARY="$PWD/core-xprojects/calls/build/x64"
+          cargo test --manifest-path rust/Cargo.toml --release --locked -p telegram-caption-offsets 2>&1 | tee caption-rust-tests.log
+          common=(--configuration release --manifest-cache none --jobs 3 -Xswiftc -use-ld=lld -Xlinker -z -Xlinker nostart-stop-gc -Xlinker -lfreetype -Xlinker -lfontconfig)
+          base64 -d <<'PROBE' | gzip -d > "$RUNNER_TEMP/caption-route-test.swift"
+          H4sIAAAAAAACA61UXW/TMBR976+46lMiWdbSdTxU9IGFVkKaxlgrhMQQctOb4tWxO9vhq8pvQUj8QH4C10loG+gQQ/ghsa3r
+          c84999o9/OhRO2k0XBhTpGLjaZ4aTbt+thHazdF5B9se0MhLnYGnjUvh5Xtso5/nuUN/bUqPUdxGhqHQQ2aUsTCGKyV8bmyR
+          hnVkcTmCE54wWFlEHeYDBgtVYpiexh0ITxIJoS9uym0yfTQcVDSZTk6m1aL/O5ej0INM6hR4zeqigDRqwhgoqde7RWaWuFvc
+          lcbTagtvQeodQxhzAngp8cO5Mtn6RQh7KryIJGWTsJZ/BFxq6aNCSN1C8mxVK4gZuI3ICHu4T7FiUOolWtKDF6SJALwtkcHG
+          YkdfTfpQWYO/kyVdWjvQMB8R2S2JC64eMbp1OHwZUANJL5GYX3fUNjqs0CviSDh/PGTgP21owdPSeVNMCnMrI+dltkZ7JULS
+          WioGuVT4jHIaDuKY3Q85JMizHeS5UcuD6DcEQ809k58D+dneneb/sy3IZFb7HJgPs3+Vzp84h9ZP7kqhotoI3nwLsYlueMg9
+          5reGqrmMyNm++P7l29dF/wjEnMxuEcLVEN7xjLRRgei+gfRY/FpomUMmHALP9kZRGUJoC0EHLfrS6maztgTGY7icXYdpRB0i
+          QrnqhlWoV/4dNUkMVYenhciFcnisB/5HCgsqzL9qP91rTx6qvXkp6vet28Hto9ekc2/F26O86fE/VLcbXgi7Dt6Umk4lTXjV
+          q3o/AAjXzjuABQAA
+          PROBE
+          echo "2f56ac6e78f712438788341d6943e553901427a6f03dc1ea52c5875c44ced9f4  $RUNNER_TEMP/caption-route-test.swift" | sha256sum --check
+          target=packages/InputTextView/Tests/InputTextViewModelTests/LoomCaptionContentSpansTests.swift
+          sed -i '1i import TelegramCore' "$target"
+          cat "$RUNNER_TEMP/caption-route-test.swift" >> "$target"
+          git diff -- "$target" > qa-only-native-caption-probe.diff
+          swift test --package-path packages/InputTextView "${common[@]}" --filter LoomCaptionContentSpansTests 2>&1 | tee caption-native-tests.log
+          grep -E 'Executed [1-9][0-9]* tests?, with 0 failures' caption-native-tests.log
+          grep -E 'LoomCaptionContentSpansTests.*testNativeCaptionOffsetRoute.*passed' caption-native-tests.log
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: caption-offset-stage2-full-app
+          path: |
+            swift-version.log
+            loom-pin.log
+            full-app-build.log
+            app.sha256
+            app-ldd.log
+            caption-comparison.log
+            caption-rust-tests.log
+            caption-native-tests.log
+            qa-only-native-caption-probe.diff
+          retention-days: 7
