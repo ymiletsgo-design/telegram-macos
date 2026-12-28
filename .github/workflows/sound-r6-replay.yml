@@ -1,4 +1,4 @@
-name: SoundQueue R6 actual music message playback and original native tests
+name: SoundQueue R7 actual music message playback and original native tests
 on:
   push:
     branches: [qa/sound-queue-full-app-v6]
@@ -33,7 +33,7 @@ jobs:
       - name: Materialize exact R5 scripts and checked R6 playback probe
         run: |
           set -euxo pipefail
-          test "$(git rev-parse HEAD~1)" = d35b1f486fd4781005f38b96ffca6b9d716bdb0b
+          test "$(git rev-parse HEAD~1)" = f057fa2c6d4af025bb8f55af02e10a460ee9f685
           dir="$RUNNER_TEMP/sound-r6"
           mkdir "$dir"
           git show fa7b8d9be200bc68d0fbd7f7ff566bf86a52ba71:.github/workflows/sound-full-app-qa.yml > "$dir/r5.yml"
@@ -56,7 +56,7 @@ jobs:
             script='\n'.join(l[10:] for l in block.split('\n'))+'\n'
             if key=='source':
               assert script.count('37d5d401f490890efa271c832d3fdf6e7f9693c0')==1
-              script=script.replace('37d5d401f490890efa271c832d3fdf6e7f9693c0','d35b1f486fd4781005f38b96ffca6b9d716bdb0b')
+              script=script.replace('37d5d401f490890efa271c832d3fdf6e7f9693c0','f057fa2c6d4af025bb8f55af02e10a460ee9f685')
               before="p=='.github/workflows/sound-full-app-qa.yml'"
               after="p in ('.github/workflows/sound-full-app-qa.yml','.github/workflows/sound-native-pulse-preflight.yml','.github/workflows/sound-r6-replay.yml')"
               assert script.count(before)==1
@@ -115,11 +115,22 @@ jobs:
           p.write_text(''.join(lines))
           PY
           echo "9e61d22d1745347cfb855f91d165d9e9dab229f4758aacb06a3f631a350a2190  qa-sound/run-r5.py" | sha256sum --check
+          python3 -B - <<'PY'
+          from pathlib import Path
+          p=Path("qa-sound/run-r5.py"); s=p.read_text()
+          icon="def music_icon(rgb, width, height, bounds, window):\n    \"\"\"Find one visible blue circular music control within the selected accessible outgoing row.\"\"\"\n    rx,ry,rw,rh=bounds; wx,wy,ww,wh=window\n    assert len(rgb)==width*height*3\n    assert 180<=rw<=1200 and 35<=rh<=120 and rx>=0 and ry>=0,(bounds,window)\n    assert 0<=wx<width and 0<=wy<height and 0<ww<=width and 0<wh<=height,window\n    # AT-SPI reports the whole row in window-local coordinates. X11 frame/client\n    # decoration may shift its vertical origin by up to 45 px; identify the unique\n    # icon from the fresh image instead of assuming the bubble begins at row.x.\n    left=max(0,wx,wx+rx+rw//2);right=min(width,wx+ww,wx+rx+rw+8)\n    top=max(0,wy,wy+ry-45);bottom=min(height,wy+wh,wy+ry+rh+45)\n    assert left<right and top<bottom,(bounds,window)\n    hot=set()\n    for y in range(top,bottom):\n        for x in range(left,right):\n            at=(y*width+x)*3;r,g,b=rgb[at:at+3]\n            if 35<=r<=65 and 140<=g<=175 and 220<=b<=255 and g-r>=80 and b-g>=60: hot.add((x,y))\n    matches=[]\n    while hot:\n        seed=hot.pop(); todo=[seed]; points=[seed]\n        while todo:\n            x,y=todo.pop()\n            for point in ((x+1,y),(x-1,y),(x,y+1),(x,y-1)):\n                if point in hot: hot.remove(point);todo.append(point);points.append(point)\n        xs=[p[0] for p in points];ys=[p[1] for p in points];a,b,c,d=min(xs),min(ys),max(xs),max(ys)\n        w,h=c-a+1,d-b+1\n        if 28<=w<=52 and 28<=h<=52 and abs(w-h)<=5 and 500<=len(points)<=1700:\n            matches.append((a,b,c,d,len(points)))\n    assert len(matches)==1,('expected exactly one visible round music button',matches,bounds,window)\n    a,b,c,d,n=matches[0];return ((a+c)//2,(b+d)//2),matches[0]\n"
+          before="                # R5 screenshot shows the local music button at the left of the visible bubble.\n                # Click that actual button rather than invoking a generic message-panel action.\n                component=current.get_component_iface(); assert component is not None\n                rect=component.get_extents(Atspi.CoordType.SCREEN)\n                assert 180<=rect.width<=550 and 35<=rect.height<=120 and rect.x>=0 and rect.y>=0, ('unexpected music bounds',rect.x,rect.y,rect.width,rect.height)\n                width,height=map(int,capture(['identify','-format','%w %h',evidence/'before.png']).split())\n                x,y=rect.x+30,rect.y+rect.height//2\n                assert x<width and y<height and rect.x+rect.width<=width and rect.y+rect.height<=height\n                (evidence/'action.json').write_text(json.dumps({'pid':pid,'role':current.get_role_name(),'name':name(current),'actions':action_names(current),'music_bounds':[rect.x,rect.y,rect.width,rect.height],'actual_pointer_click':[x,y]}))\n                run(['xdotool','mousemove','--sync',x,y,'click','1'])\n"
+          after="                # Accessibility reports the full outgoing row, not its visible bubble.\n                component=current.get_component_iface(); assert component is not None\n                rect=component.get_extents(Atspi.CoordType.SCREEN)\n                bounds=(rect.x,rect.y,rect.width,rect.height)\n                ids=capture(['xdotool','search','--onlyvisible','--name','^Alice Cooper$']).split()\n                assert len(ids)==1, ('ambiguous visible sample window',ids)\n                win=ids[0]\n                assert capture(['xdotool','getwindowname',win]).strip()=='Alice Cooper'\n                owner=subprocess.run(['xdotool','getwindowpid',win],capture_output=True,text=True)\n                if owner.returncode==0: assert int(owner.stdout.strip())==pid, ('wrong window PID',owner.stdout,pid)\n                geo=dict(line.split('=',1) for line in capture(['xdotool','getwindowgeometry','--shell',win]).splitlines() if '=' in line)\n                window=tuple(int(geo[k]) for k in ('X','Y','WIDTH','HEIGHT'))\n                shot=evidence/'press-target.png'; screenshot(shot)\n                width,height=map(int,capture(['identify','-format','%w %h',shot]).split())\n                rgb=run(['convert',shot,'-depth','8','rgb:-'],stdout=subprocess.PIPE).stdout\n                (x,y),icon=music_icon(rgb,width,height,bounds,window)\n                (evidence/'action.json').write_text(json.dumps({'pid':pid,'role':current.get_role_name(),'name':name(current),'actions':action_names(current),'music_bounds':bounds,'window_geometry':window,'window_pid':owner.stdout.strip(),'icon':icon,'actual_pointer_click':[x,y]}))\n                run(['xdotool','mousemove','--sync',x,y,'click','1'])\n"
+          assert s.count(before)==1 and s.count("def main():")==1
+          p.write_text(s.replace("def main():",icon+"\n\ndef main():").replace(before,after))
+          PY
+          echo "beb6e2a9e3eb45063daf6a123a048cdedf8ea621e5e928302b7ca5e4fa1b5430  qa-sound/run-r5.py" | sha256sum --check
+          python3 -B -m py_compile qa-sound/run-r5.py
           bash "$RUNNER_TEMP/sound-r6/ui.sh"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: sound-${{ matrix.input }}-r6-full-app-evidence
+          name: sound-${{ matrix.input }}-r7-full-app-evidence
           path: |
             swift-version.log
             loom-pin.log
