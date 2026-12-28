@@ -1,0 +1,101 @@
+name: StudioSnapshot AG01 exact native comparison (fork QA only)
+on:
+  push:
+    branches: [qa/studio-snapshot-native-r3]
+    paths: ['.github/workflows/studio-ag01-native.yml']
+permissions:
+  contents: read
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, macos-15-intel, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Git source byte settings
+        run: |
+          git config --global core.autocrlf false
+          git config --global core.symlinks true
+          git config --global url."https://github.com/".insteadOf "git@github.com:"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: e392f4a46a19f8ffea467967f4b0039254400d6b
+          path: candidate
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
+        with:
+          swift-version: swift-6.4.4-release
+          swift-build: 6.4.4-RELEASE
+      - name: Exact toolchains and source preimages
+        run: |
+          set -euxo pipefail
+          case "$(uname -s)" in
+            Darwin) swift_bin="$HOME/Library/Developer/Toolchains/swift-6.4.4-RELEASE.xctoolchain/usr/bin";;
+            Linux) swift_bin="$HOME/swift-6.4.4-RELEASE-ubuntu24.04/usr/bin";;
+            *) swift_bin="";;
+          esac
+          if [ -n "$swift_bin" ]; then
+            test -x "$swift_bin/swiftc"
+            export PATH="$swift_bin:$PATH"
+            echo "$swift_bin" >> "$GITHUB_PATH"
+          fi
+          swiftc --version | tee swift-version.log
+          grep -E '^(Apple )?Swift version 6[.]4[.]4([[:space:]]|$)' swift-version.log
+          rustup toolchain install 1.96.1 --profile minimal
+          export RUSTUP_TOOLCHAIN=1.96.1
+          echo RUSTUP_TOOLCHAIN=1.96.1 >> "$GITHUB_ENV"
+          rustc --version --verbose | tee rust-version.log
+          tr -d '\r' < rust-version.log | grep -E '^release: 1[.]96[.]1$'
+          cd candidate
+          test "$(git rev-parse HEAD)" = e392f4a46a19f8ffea467967f4b0039254400d6b
+          test "$(git rev-parse HEAD~1)" = 709465853debdf13953686a573f8898d08355b04
+          test "$(git rev-parse HEAD~1:packages/AssistantStudio/Sources/StudioCore/StudioSnapshot.swift)" = f16deaa131d8bd1bcca7ccf818e31f2e2a46a29d
+          test "$(git rev-parse HEAD:packages/AssistantStudio/Sources/StudioCore/StudioSnapshot.swift)" = 45c32d921279003d1994259ceab0fb4e5f3a4e86
+          test "$(git rev-parse HEAD:rust/studio-snapshot/src/lib.rs)" = 7a6ce493e12c57b823af13faf130c93713412d2a
+          test "$(git rev-parse HEAD:packages/AssistantStudio/Sources/StudioCore/DraftStore.swift)" = 7de0a3779383561155f9d70f89cdc52a1d6c21af
+          git show HEAD~1:packages/AssistantStudio/Sources/StudioCore/StudioSnapshot.swift > ../reference-exact.swift
+          git submodule update --init --depth 1 -- packages/Loom
+          test "$(git -C packages/Loom rev-parse HEAD)" = "$(git rev-parse HEAD:packages/Loom)"
+          git diff --check HEAD~1 HEAD
+      - name: Existing crate tests plus sparse transport and real Rust app library
+        run: |
+          set -euxo pipefail
+          cd candidate
+          cargo fetch --manifest-path rust/Cargo.toml --locked
+          cargo test --release --locked --offline --manifest-path rust/Cargo.toml -p telegram-studio-snapshot | tee ../rust-tests.log
+          bash rust/app/build.sh
+          ls -lah rust/app/build
+          swift package --package-path packages/AssistantStudio dump-package > ../studio-package.json
+      - name: Compare exact old Swift to real app bridge and measure native time and memory
+        run: |
+          set -euxo pipefail
+          export PYTHONUTF8=1
+          python_bin=python3
+          command -v "$python_bin" || python_bin=python
+          "$python_bin" --version
+          "$python_bin" qa-studio-native/native-diff.py --repo candidate --reference reference-exact.swift --out native-studio | tee native-studio.log
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: studio-snapshot-ag01-native-${{ matrix.os }}
+          path: |
+            swift-version.log
+            rust-version.log
+            rust-tests.log
+            studio-package.json
+            native-studio.log
+            native-studio/environment.txt
+            native-studio/benchmark.json
+            native-studio/mismatch-*.bin
+          retention-days: 7
+
