@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   profile:
-    runs-on: macos-latest
+    runs-on: macos-26-intel
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -17,7 +17,7 @@ jobs:
       - name: Record actual runner and fetch the exact official sources
         run: |
           set -euxo pipefail
-          test "$(git rev-parse HEAD~1)" = 9319694484ca2ecb1741414953d10f3d0b5f998f
+          test "$(git rev-parse HEAD~1)" = 787869ef5c20fa96ebe5bdf2f147ee3ff1124b8d
           evidence="$GITHUB_WORKSPACE/hostcost-evidence"
           mkdir "$evidence"
           sw_vers | tee "$evidence/system.txt"
