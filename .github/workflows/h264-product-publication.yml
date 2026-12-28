@@ -1,0 +1,82 @@
+name: Publish verified H264 product-only branch
+on:
+  push:
+    branches: [qa/h264-wav-news-b9]
+    paths: ['.github/workflows/h264-product-publication.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'ymiletsgo-design/telegram-macos' && github.actor == 'ymiletsgo-design'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 12
+          persist-credentials: true
+      - name: Publish only the validated product tree
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD~1)" = fbbd3356d66c4ab61968d4ae041ca93812dbd15c
+          test "$(git diff-tree --no-commit-id --name-only -r HEAD)" = .github/workflows/h264-product-publication.yml
+          target=refs/heads/port/h264-units-rust-switch-r5
+          base=c93c5c017d9592664a4e1dce2a8a4c65c4cc5fa1
+          tree=2fcbf1fa2bfa28169bc3cb00135787ebb6f2702d
+          test -z "$(git ls-remote origin "$target")"
+          git fetch --no-tags --depth=1 https://github.com/TelegramMessenger/telegram-macos.git "$base"
+          git checkout --detach "$base"
+          test "$(git rev-parse HEAD)" = "$base"
+          base64 -d <<'PAYLOAD' | gzip -d > "$RUNNER_TEMP/h264-product.patch"
+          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
+          abFSNJQJbyg4V/wN1b22BrckAAA=
+          PAYLOAD
+          echo "919b6f6b0285e2218fabc51901883baed184aee1c653bd81bcda1a9e58124d4c  $RUNNER_TEMP/h264-product.patch" | sha256sum --check
+          git apply --index --whitespace=error --check "$RUNNER_TEMP/h264-product.patch"
+          git apply --index --whitespace=error "$RUNNER_TEMP/h264-product.patch"
+          git diff --cached --check
+          test "$(git diff --cached --name-only | LC_ALL=C sort | sha256sum | cut -d' ' -f1)" = 397a084e416f6640fb513e7a1471c1880e7c28ed33768bc0d0e994dad3833d9e
+          test "$(git write-tree)" = "$tree"
+          git config user.name "$GITHUB_ACTOR"
+          git config user.email "$GITHUB_ACTOR_ID+$GITHUB_ACTOR@users.noreply.github.com"
+          git commit -m 'Switch H264 Annex B packet configuration and samples to Rust' -m 'AI-assisted. Linux actual full application editor export (90 decoded frames), safe original native suite comparison and product-only rebase. No QA file changes; see PR for the known stock test failure and exact runs.'
+          test "$(git rev-parse HEAD^{tree})" = "$tree"
+          test -z "$(git status --porcelain)"
+          git push origin "HEAD:$target"
+          test "$(git ls-remote origin "$target" | cut -f1)" = "$(git rev-parse HEAD)"
+          git show --stat --oneline HEAD
