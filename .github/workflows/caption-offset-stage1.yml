@@ -1,0 +1,139 @@
+name: Caption UTF-16 offsets exact comparison and publish
+on:
+  push:
+    branches: [qa/studio-snapshot-native-r3]
+    paths: ['.github/workflows/caption-offset-stage1.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'ymiletsgo-design/telegram-macos' && github.actor == 'ymiletsgo-design'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: true
+      - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
+        with:
+          swift-version: swift-6.4.4-release
+          swift-build: 6.4.4-RELEASE
+      - name: Materialize exact scoped crate
+        run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD~1)" = b390b161026163b933ae5384a7f8e91f68d71ac9
+          base=0959e5424902443c9a1a0aef311d446c4337516c
+          target=refs/heads/port/caption-offsets-crate-v1
+          test -z "$(git ls-remote origin "$target")"
+          git config core.autocrlf false
+          git fetch --no-tags --depth=1 https://github.com/TelegramMessenger/telegram-macos.git "$base"
+          git checkout --detach "$base"
+          test "$(git rev-parse HEAD)" = "$base"
+          test "$(git rev-parse HEAD:rust/Cargo.lock)" = 2e710bc43afa23e1386042c3f05df81f6ac34f37
+          test "$(git rev-parse HEAD:packages/InputTextView/Sources/InputTextView/LoomCaptionSpans.swift)" = bdb9d26c8f532383c58adf0b0291f6a775892044
+          base64 -d <<'PATCH' | gzip -d > "$RUNNER_TEMP/caption-stage1.patch"
+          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
+          AA==
+          PATCH
+          echo "65addff01d531040e097f2a1e2586edf49d500809fcc9fcdab9983dd66cf89b5  $RUNNER_TEMP/caption-stage1.patch" | sha256sum --check
+          git apply --index --whitespace=error --check "$RUNNER_TEMP/caption-stage1.patch"
+          git apply --index --whitespace=error "$RUNNER_TEMP/caption-stage1.patch"
+          git diff --cached --check
+          test "$(git diff --cached --name-only | LC_ALL=C sort | sha256sum | cut -d' ' -f1)" = 24926bcb56cd7abdaaf80e823f5ad613ccb39af5552a34094ca4160c08a73dcd
+          test "$(git rev-parse :rust/Cargo.lock)" = a6d8d2e09933121467838a39e9de510f941fbf81
+          test "$(git rev-parse :rust/caption-offsets/Cargo.toml)" = 2557bb804144fc8026ca69478b41b1f43ad5d245
+          test "$(git rev-parse :rust/caption-offsets/compare.py)" = 1a9d62477b9ab62d840077a9f53594c641b0a359
+          test "$(git rev-parse :rust/caption-offsets/examples/compare.rs)" = 3658514e9ce9effa4e49dce8344ee2f423d5ce88
+          test "$(git rev-parse :rust/caption-offsets/src/lib.rs)" = e0f91f8118b45de6bbd4cb568ebf34d712444a39
+          test "$(git rev-parse :rust/caption-offsets/tests/offsets.rs)" = 00cb6301fc8527b2424448b90fcfe4c3e862eab6
+          git diff --cached --stat
+      - name: Independent old Swift reference and native Rust tests
+        run: |
+          set -euxo pipefail
+          swift_bin="$HOME/swift-6.4.4-RELEASE-ubuntu24.04/usr/bin"
+          test -x "$swift_bin/swiftc"
+          export PATH="$swift_bin:$PATH"
+          swiftc --version | tee swift-version.log
+          grep -E '^Swift version 6[.]4[.]4([[:space:]]|$)' swift-version.log
+          rustup toolchain install 1.96.1 --profile minimal
+          export RUSTUP_TOOLCHAIN=1.96.1
+          rustc --version | tee rust-version.log
+          python3 rust/caption-offsets/compare.py --reference packages/InputTextView/Sources/InputTextView/LoomCaptionSpans.swift | tee caption-comparison.log
+          grep -F '5000 cases, zero mismatches; cases d17263c5498d4a90858e9abde9e8fbdfe36c93baf6ed2a49f80ce9b44624b37a answers 56b0a312f67618c199f255f38286146e8d4bec1a34adec895f1ad66d6615ef12' caption-comparison.log
+      - name: Publish only compared crate to the fork branch
+        run: |
+          set -euxo pipefail
+          target=refs/heads/port/caption-offsets-crate-v1
+          test "$(git rev-parse HEAD)" = 0959e5424902443c9a1a0aef311d446c4337516c
+          test -z "$(git ls-remote origin "$target")"
+          test -z "$(git diff --name-only)"
+          git diff --cached --check
+          test "$(git diff --cached --name-only | LC_ALL=C sort | sha256sum | cut -d' ' -f1)" = 24926bcb56cd7abdaaf80e823f5ad613ccb39af5552a34094ca4160c08a73dcd
+          git config user.name "$GITHUB_ACTOR"
+          git config user.email "$GITHUB_ACTOR_ID+$GITHUB_ACTOR@users.noreply.github.com"
+          git commit -m 'Port caption UTF-16 range remapping to safe Rust' -m 'Stage one only, exact original Swift 5000 comparisons and 10000 deterministic Rust reference cases; no caller changes.'
+          git push origin "HEAD:$target"
+          test "$(git ls-remote origin "$target" | cut -f1)" = "$(git rev-parse HEAD)"
+          git show --stat --oneline HEAD
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: caption-offset-stage1-comparison
+          path: |
+            swift-version.log
+            rust-version.log
+            caption-comparison.log
+          retention-days: 7
