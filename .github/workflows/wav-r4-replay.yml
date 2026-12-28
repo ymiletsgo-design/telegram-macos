@@ -1,0 +1,183 @@
+name: WAV real app QA R4 with bounded original calls checks
+on:
+  push:
+    branches: [qa/h264-wav-news-b9]
+    paths: ['.github/workflows/wav-r4-replay.yml']
+permissions:
+  contents: read
+jobs:
+  app:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 210
+    env:
+      QA_MODE: wav
+    steps:
+      - run: |
+          git config --global core.autocrlf false
+          git config --global core.symlinks true
+          git config --global url."https://github.com/".insteadOf "git@github.com:"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ymiletsgo-design/telegram-macos
+          ref: ${{ github.sha }}
+          fetch-depth: 12
+          persist-credentials: false
+      - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
+        with:
+          swift-version: swift-6.4.4-release
+          swift-build: 6.4.4-RELEASE
+      - name: Materialize exact previous verified QA scripts
+        run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD~1)" = 39c32b74c8d5e6eceb8ea4bf8fade73444d72771
+          dir="$RUNNER_TEMP/wav-r4"
+          mkdir "$dir"
+          git show feacd18fffcd328626bdb132dcb61e14284abba6:.github/workflows/module-full-app-qa.yml > "$dir/r3.yml"
+          echo "6b7feadf9be28c060d7cf2f044f95445114c5438cbae535d02d7459be004f476  $dir/r3.yml" | sha256sum --check
+          python -B - "$dir" <<'PY'
+          import pathlib,sys
+          root=pathlib.Path(sys.argv[1]); old=(root/'r3.yml').read_text()
+          names={
+            'deps':'Toolchain and native Linux dependencies',
+            'source':'Exact upstream base and QA payload verification',
+            'apply':'Apply exact product switch and portable helper wiring, native crate tests',
+            'build':'Public engine and full Telegram build',
+            'ui':'Actual signed plugin review, decoded payload and sound sink',
+            'tests':'Run existing native package tests through switched application and helpers'
+          }
+          for key,name in names.items():
+            section=old.split('      - name: '+name+'\n',1)[1].split('\n      - ',1)[0]
+            block=section.split('        run: |\n',1)[1].removesuffix('\n')
+            assert all(not l or l.startswith('          ') for l in block.split('\n')),name
+            script='\n'.join(l[10:] for l in block.split('\n'))+'\n'
+            if key=='source':
+              assert script.count('81accf002aa55523049b7a336a6ba193495aea86')==1
+              script=script.replace('81accf002aa55523049b7a336a6ba193495aea86','39c32b74c8d5e6eceb8ea4bf8fade73444d72771')
+            (root/(key+'.sh')).write_text('set -euo pipefail\n'+script)
+          PY
+          for script in "$dir"/*.sh; do bash -n "$script"; done
+
+      - name: Original toolchain
+        run: bash "$RUNNER_TEMP/wav-r4/deps.sh"
+      - name: Exact upstream and QA inputs
+        run: bash "$RUNNER_TEMP/wav-r4/source.sh"
+      - name: Original checked product, actual native Rust tests and QA-only observers
+        run: |
+          bash "$RUNNER_TEMP/wav-r4/apply.sh"
+          test "$(git hash-object core-xprojects/calls/CMakeLists.txt)" = b75e9823210c2a497cf30c086039b3a73cc3ef9d
+          python3 -B - <<'PY'
+          from pathlib import Path
+          p=Path('core-xprojects/calls/CMakeLists.txt'); s=p.read_text()
+          before='add_custom_target(check COMMAND probe COMMAND engine_probe COMMAND group_probe)'
+          after='add_custom_target(check\n'
+          cmake='$'+'{CMAKE_COMMAND}'
+          for target in ['probe','engine_probe','group_probe']:
+            after+=f'    COMMAND {cmake} -E echo "QA_CALLS_START {target}"\n    COMMAND timeout --signal=TERM --kill-after=10s 180s $<TARGET_FILE:{target}>\n    COMMAND {cmake} -E echo "QA_CALLS_PASS {target}"\n'
+          after+='    VERBATIM)'
+          assert s.count(before)==1
+          p.write_text(s.replace(before,after))
+          PY
+          git diff -- core-xprojects/calls/CMakeLists.txt > qa-only-calls-watchdog.diff
+          git diff --check
+      - name: Full application build including all bounded original calls checks
+        id: build
+        run: |
+          bash "$RUNNER_TEMP/wav-r4/build.sh"
+          for target in probe engine_probe group_probe; do grep -q "QA_CALLS_PASS $target" full-app-build.log; done
+      - name: Actual signed plugin review, real decoded payload and sound sink
+        run: |
+          echo "5654b8328db0baa702426ab778069875ce1a0dbc9da094ccad346e99b0dc0c10  qa-modules/probe.py" | sha256sum --check
+          patch -p1 <<'PATCH'
+          --- a/qa-modules/probe.py
+          +++ b/qa-modules/probe.py
+          @@ -80,6 +80,7 @@
+            args=[str(app),'--sample',str(fixtures),'--root',str(root/'profile'),'--size','1400x850','--night']
+            args+=['--open','chat.screen','--peer','7770002']
+            logpath=ev/'app.log'
+          + keeper=None
+            with logpath.open('wb') as out:
+             proc=subprocess.Popen(prefix+['/bin/sh','-c',check,'qa']+args,cwd=app.parent,env=env,stdout=out,stderr=subprocess.STDOUT,start_new_session=True)
+             try:
+          @@ -134,16 +135,31 @@
+              rows=nodes();snap(rows,ev/'installed-tree.json');shot(ev/'installed.png');click(op)
+              play=wait(lambda:find(nodes(),{'Play QA signal'}),'real plugin Play QA signal button',45)
+              rows=nodes();snap(rows,ev/'plugin-page-tree.json');shot(ev/'plugin-page.png')
+          +   # Silence alone keeps the null sink awake; the fixture tone must come from the app.
+          +   with open('/dev/zero','rb') as zeros, (ev/'keeper.log').open('wb') as err:
+          +    keeper=subprocess.Popen(['pacat','--playback','--raw','--device=moduleqa','--format=s16le','--rate=48000','--channels=2','--latency-msec=50','--process-time-msec=20','--client-name=QA-silence-keeper','--stream-name=QA-silence-keeper'],stdin=zeros,stderr=err,start_new_session=True)
+              def capture(label,seconds,trigger=None):
+               pcm=ev/(label+'.pcm')
+               with pcm.open('wb') as out,(ev/(label+'.pulse.log')).open('wb') as error:
+          -     rec=subprocess.Popen(['parec','--raw','--device=moduleqa.monitor','--format=s16le','--rate=48000','--channels=2'],stdout=out,stderr=error,start_new_session=True)
+          +     rec=subprocess.Popen(['parec','--raw','--device=moduleqa.monitor','--format=s16le','--rate=48000','--channels=2','--latency-msec=50','--process-time-msec=20'],stdout=out,stderr=error,start_new_session=True)
+                try:
+          -      time.sleep(.35);assert rec.poll() is None
+          +      deadline=time.monotonic()+10
+          +      while pcm.stat().st_size<48000:
+          +       assert keeper.poll() is None and rec.poll() is None and time.monotonic()<deadline,'monitor produced no live samples'
+          +       time.sleep(.1)
+                 if trigger:
+          -       trigger();time.sleep(.6)
+          -       (ev/(label+'.sink-inputs.txt')).write_text(run(['pactl','list','sink-inputs'],stdout=subprocess.PIPE,text=True).stdout)
+          -       time.sleep(seconds-.6)
+          +       trigger(); deadline=time.monotonic()+seconds
+          +       observed=[]; attributable=False
+          +       while time.monotonic()<deadline:
+          +        streams=json.loads(run(['pactl','-f','json','list','sink-inputs'],stdout=subprocess.PIPE,text=True).stdout)
+          +        observed.append(streams)
+          +        for stream in streams:
+          +         props=stream.get('properties',{})
+          +         if props.get('application.name')=='QA-silence-keeper' or props.get('media.name')=='QA-silence-keeper':continue
+          +         if str(props.get('application.process.id',''))==str(pid):attributable=True
+          +        time.sleep(.1)
+          +       (ev/(label+'.sink-inputs.json')).write_text(json.dumps(observed,indent=2))
+          +       assert attributable,'no actual Telegram PID sink stream during playback'
+                 else:time.sleep(seconds)
+                finally:stop(rec)
+               assert pcm.stat().st_size>=48000*4
+          @@ -152,7 +168,7 @@
+               (ev/(label+'.verification.json')).write_text(result.stdout)
+              capture('before',2)
+              capture('play',4,lambda:click(play))
+          -   assert (ev/'play.sink-inputs.txt').read_text().strip(),'no active real sink input'
+          +   assert (ev/'play.sink-inputs.json').is_file()
+              capture('after',2)
+              shot(ev/'after-play.png')
+              (ev/'result.json').write_text(json.dumps({'app_pid':pid,'payload_sha256':hashlib.sha256(data).hexdigest(),'result':'real signed package review, installed PCM identical to old Swift decoder, visible plugin button, real sink tone and quiet controls'},indent=2))
+          @@ -160,5 +176,7 @@
+             finally:
+              try:
+               rows=nodes();snap(rows,ev/'final-tree.json');shot(ev/'final.png')
+          -   finally:stop(proc)
+          +   finally:
+          +    stop(proc)
+          +    if keeper is not None:stop(keeper)
+           if __name__=='__main__':main()
+          PATCH
+          echo "518bef5894b851e55f806d59551d64aec8807497024208da9cb92480379d2450  qa-modules/probe.py" | sha256sum --check
+          bash "$RUNNER_TEMP/wav-r4/ui.sh"
+      - name: Original native package regression tests
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: bash "$RUNNER_TEMP/wav-r4/tests.sh"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: wav-r4-integration-evidence
+          path: |
+            swift-version.log
+            crate-tests.log
+            loom-pin.log
+            qa-product.diff
+            qa-only-observer.diff
+            qa-only-calls-watchdog.diff
+            full-app-build.log
+            app.sha256
+            audio-helper.sha256
+            app-ldd.log
+            '*-native-tests.log'
+            swift-stat.log
+            xvfb.log
+            weston.log
+            module-qa.log
+            module-evidence/**
+          retention-days: 7
