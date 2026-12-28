@@ -1,0 +1,242 @@
+name: Switch storage media row ordering to Rust native comparison and publish
+on:
+  push:
+    branches: [qa/studio-snapshot-native-r3]
+    paths: ['.github/workflows/storage-order-switch.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'ymiletsgo-design/telegram-macos' && github.actor == 'ymiletsgo-design'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: true
+      - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
+        with:
+          swift-version: swift-6.4.4-release
+          swift-build: 6.4.4-RELEASE
+      - name: Materialize exact scoped switch
+        run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD~1)" = 08859a18f96413c853dd6a6d7bb64721d8b0471a
+          base=305c19c867e9b97c1903f8ed35cf1012b4de74ae
+          target=refs/heads/port/storage-order-switch-v1
+          test -z "$(git ls-remote origin "$target")"
+          git config core.autocrlf false
+          git fetch --no-tags --depth=1 https://github.com/TelegramMessenger/telegram-macos.git "$base"
+          git checkout --detach "$base"
+          test "$(git rev-parse HEAD)" = "$base"
+          test "$(git rev-parse HEAD:packages/DataUsageUI/Package.swift)" = 2484ae0d0fc8b01d13443087a854bf2185223e27
+          test "$(git rev-parse HEAD:packages/DataUsageUI/Sources/DataUsageUI/StorageUsagePage.swift)" = 387f761ad2b5792954c07d74e76de98057c6ad35
+          test "$(git rev-parse HEAD:packages/DataUsageUI/Sources/DataUsageUI/StorageUsageSnapshot.swift)" = 82725ca8d2e632fe2b99673fa832e8a37cb31384
+          test "$(git rev-parse HEAD:packages/TelegramRust/Sources/CTelegramRust/telegram_rust.h)" = 44d41b0fac8ee7d7f85c59ac0845b721a814b6fc
+          test "$(git rev-parse HEAD:rust/Cargo.lock)" = 2e710bc43afa23e1386042c3f05df81f6ac34f37
+          test "$(git rev-parse HEAD:rust/app/Cargo.toml)" = daac6429c2ecdc4f815f93d92e3d7324ca362edc
+          test "$(git rev-parse HEAD:rust/app/src/lib.rs)" = 9db6038f24815fe7819e36376d937644784e9fe5
+          test ! -e rust/app/src/storage_order.rs
+          test "$(git rev-parse HEAD:rust/storage-usage/src/lib.rs)" = 12c2f1811f32fd4977291cb57e844dda809d4eba
+          test ! -e rust/storage-usage/tests/row_order_wire.rs
+          base64 -d <<'PATCH' | gzip -d > "$RUNNER_TEMP/switch.patch"
+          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
+          PATCH
+          echo "c43394f9b08a9a4661a8e2934ed6ce333e2621b3849cc6887f6b27b5abbdaef2  $RUNNER_TEMP/switch.patch" | sha256sum --check
+          git apply --index --whitespace=error --check "$RUNNER_TEMP/switch.patch"
+          git apply --index --whitespace=error "$RUNNER_TEMP/switch.patch"
+          git diff --cached --check
+          test "$(git diff --cached --name-only | LC_ALL=C sort | sha256sum | cut -d' ' -f1)" = cc825034c6ae99dbfd77a3317c8f35d56d157497974bb3982327c3ae44901274
+          test "$(git rev-parse :packages/DataUsageUI/Package.swift)" = 7f0bbdd85cd05c2d02f9d6d205d1424b7621fb65
+          test "$(git rev-parse :packages/DataUsageUI/Sources/DataUsageUI/StorageUsagePage.swift)" = 7aed822d5abf731623ef528c7cf883ee9cc8a628
+          test "$(git rev-parse :packages/DataUsageUI/Sources/DataUsageUI/StorageUsageSnapshot.swift)" = 3a636a9c454110781f5b2f048e2e3bccf218fd60
+          test "$(git rev-parse :packages/TelegramRust/Sources/CTelegramRust/telegram_rust.h)" = 1c5168c1d434e2908524d4d3c1ef6cc79bcba893
+          test "$(git rev-parse :rust/Cargo.lock)" = 20f93ec12b58a10f1ef7d12e8e5184dd5827c924
+          test "$(git rev-parse :rust/app/Cargo.toml)" = 063ef7c7462dce12592023227f74ba6434972579
+          test "$(git rev-parse :rust/app/src/lib.rs)" = a2eca786e2503b9eb8a34be94931854da2db17e5
+          test "$(git rev-parse :rust/app/src/storage_order.rs)" = 9495313086df306b0d31240a384890faac65cf87
+          test "$(git rev-parse :rust/storage-usage/src/lib.rs)" = 6dfc3d18962aaefcfe7bc810e3ea551b212574a4
+          test "$(git rev-parse :rust/storage-usage/tests/row_order_wire.rs)" = 663ec37e296e02bcf180d3ac0039040350a8d50e
+          git diff --cached --stat
+      - name: Native crate and old versus new Swift boundary comparison
+        run: |
+          set -euxo pipefail
+          swift_bin="$HOME/swift-6.4.4-RELEASE-ubuntu24.04/usr/bin"
+          test -x "$swift_bin/swiftc"
+          export PATH="$swift_bin:$PATH"
+          swiftc --version | tee swift-version.log
+          grep -E '^Swift version 6[.]4[.]4([[:space:]]|$)' swift-version.log
+          rustup toolchain install 1.96.1 --profile minimal
+          export RUSTUP_TOOLCHAIN=1.96.1
+          rustc --version | tee rust-version.log
+          dir="$RUNNER_TEMP/native-boundary"
+          mkdir -p "$dir/CTelegramRust"
+          base64 -d <<'ASSET0' | gzip -d > "$dir/compare.swift"
+          H4sIAAAAAAACA41WWW/bOBB+16/gGmkgNrRWspyjtpV2N8kuAmwP5HhyDEOxaJeATQkknaOu//vODCU7yabBPpgaDufiNwetFlVp
+          HPurXOoid6rUgfKckys5lzOTLy6W1gXWmeXEsW9SmvOid1Iuqtzkt3PJVnPpmLa9c+3STh83qsDNQbdvHRicsOlST9ggzHuXcj4V
+          t/Th7eM/y3K+yiNt2W8Zu8XvR0bbgd/1YKcK2qlivW4i+CytzWfytSDyhbRVPpE+FuHjAKLyQfvYA/Y8rPl329vYFObprglSTRlI
+          RRv7LMuYecZoRCDe+gyolZFuaTQd+BAGZkOu5dzKpxLKn+JVXx5t/AyeeQVMNqhclPeEgdKFfMBrUyZuH520dTLqzGwutw4+KT1X
+          WoZa3knDPR72Xk3dV1NIE46ZKe9tbwimR4DEEMyM2CogbmShQiRcke3EEXnBJO4kNf1xyz7ecnvIBVyIBd91tMir8CaimHnwekAG
+          iu/teAB6CknZs0XlHhvghqN1wO5yA5BUS5cNrwmGUcj7xIiMtNLcyZMcoFTuMSQbE+gC9z7lAZuWhqEu2fb1pYrMQNx9bzHKq0rq
+          IvR2w1vlvuXOSaN7xt+X89clr6konyqoYptUzgeDtPPzLVlV8F/ZhlNfXtBAYGj/8Od/DlSxFyZwtA9GaoTKpdtAlHZGoZGVhBbR
+          s14sCJHeFhyAZrbMTcFcPR3G1pUGKmqMMuOSUhULCs6vNahHYtf7Ef5Ts7s8y67O/jn7++KPz+OL68ur8enXL2eMWmCau3x+Zkxp
+          Qgy1TmytDrWzQpdYB+FOzEe+jrAn8E5WyqLnL58lnTTwxQRIjZnGjoAKgnWFYhkubPc9O0gPukl60OmkR92Dww9pHO+z3T2W9GvP
+          6ClE4ePjtMPf1dBqxBHrw6of0G1DX2csY56KFkqLmsofRDsRsUhEEsfND9fBoBuLdkhfPiJrCzs7P/XmICe1ubTTmEOKzB02Jrsd
+          r0h5Pn0WSLvO+F6y8Y9VJoh9wNvJKMB6d0blc6z5OIoGFBn2F43WjM7eATPLYujvZD+O9xDOLkjxHlIfYu6FMStZiDY0xzTBdASj
+          AcMhFfoBpYQfTQTZELWJqktsJJ4OqnA71z0mJO/Jpwq/Pnw2/8PmrQpR8ohz1K0xI+WabrShTQK2pjHzZDjiHTnOvO188qwVq4yC
+          OmktlF3kbvK9JQg6oXlfPigXJpxhjdZSHmX5kE/w/XLqTrJL9MLuLMN3l9XdhaAyai5oSzbJrbSC/ZCmZI0faVucsqgxg0PIi8Dc
+          0BKPmkS+nptXMuNru8lw7GF6LSdbLFMv5BmKvwX7VrR2kngnfiZVRk5KXSj8NxK+BD3LXkBeD2sKSbApp+uHLdJria06F2ELVVti
+          Y4ADLjgsnFpg59ZPRDYcCVaombQui6Fs0bpq2iJN/GMAfyKMy04VgADgX4GBSAOIPFpWaO1LrktLt7D08sJrs5y7bOpD7kMxqeNs
+          f0WOmxn+f4y1yS9f9318e5k3PIzxtfP3oLcZnrm6wm4IGA4tDBRnC1moXI+1hS2JD70SVfvvnRFvbn4TeoK3qP7Xwb8gy4LhKQoA
+          AA==
+          ASSET0
+          echo "fb4cb6dec9c24ab06de115bd88c56b4e46d3ebf89cd1e7ef6587da521911af3f  $dir/compare.swift" | sha256sum --check
+          base64 -d <<'ASSET1' | gzip -d > "$dir/lib.rs"
+          H4sIAAAAAAACA51VbW/aMBD+zq+wNAkFLUNtN02VoUyspdpUViqg24eqikJ8AauJnTlOWTr1v+9sJwSoqKbyJfHlXp577jlT5EBy
+          zSj92yL4C0VJ6VCUvj1FMkkg0lyKnNJvYb76EWbuS16KqI4xv6GKfDIOn8qxjB58ciN5LsVIKal8Ml1b48Y31DLlJnpoX24/f/LJ
+          RDFQXCyfnRs+nnutli4zIFeQaXJGqvL9wrhjuT4rBUGk5D2ZgWDmgZgGAwzLdah5RK5GN3O6AdV3MPom3WCACesPlApYe+4rpQzi
+          sEh0p1dnGQ9nmGUDFQM37y7yCH1bEVKkycXkekRJ8fEEvY56lXE6urydjS5q+3Ftvxx+Hzfmk02Syj8YXs9+jabYgJTpV8XZEoYi
+          X4My0PdMlEKa6dKrQju7Jd6SyUWazt7dKciUd965x1czpEfwzhMpwCfnMit9cgGLYokjD5XmYTL67ZPRb3TOigUKSxWRflnX6YYz
+          bB6naQ8JiKVeoSHnT1BpDAcAlh9UQ6vF0yw5lMq1Gwvi0DeRHfJhgPpIYtJode9YQznyd0w1oD2zTd2Ynp1cDT7TMCJ4AMj6RjEv
+          pOntNGrbuRQTEYHXnlucW72vpXrY9bEek8wsY38+8Fv2fICOBDSZyRS8xzApoINzNvkwBSS47k3rCnShxJ7ieq6l3iaTQ4xJ3IvX
+          dlkbB86MknBPujHoaBWEjHnHzU5TOoUk/AOsg0wcN2FpoZEtu9xmVbtrxTX22S3EWoVZIFVg4HpbdwmlXGgZcCFAVfVNgi4XOSjt
+          cWZvBreWDmTldYAnN/pmmq7B5lzpyKy1/2LQi1JD7r0+qJ8Q9YvTweC1YRnBeOhIKZb37aQ6W2ViLtgBPVULtF3QXIxzvN4aHWwz
+          rCBkbyJ4Cdprc9bpRmbzMceXLpNrEYW5xnwSpWUQI1pbwTJDSfuuOL33yaKIY7xYSNvM25gs3oWUyRZKngfrlUwAkTr/LpKBVJ6d
+          OZ7d0SHicePezLEKi/BOCmIl0yBPOE7DRleBblnr2ApxrAB2mNxDZr6zisBNsVqrjeE/OW0CFKQSr1LDqkNnC3URXW421xLaSiVD
+          PGaPelYPBa6vO+PfZ2hV5BP3DEwV3Np/+fy6+tEHAAA=
+          ASSET1
+          echo "ead2a03ceac51d507bc41a8be4e0db4500974272248dd50e04ee0307cfe765dd  $dir/lib.rs" | sha256sum --check
+          base64 -d <<'ASSET2' | gzip -d > "$dir/border.rs"
+          H4sIAAAAAAACA8VZbW/bNhD+7l/BtEFABZqXbUUQyI6BrE2BNJ0NJOk2wDAExqJiYRJlSNTSLPJ/3/FNL7QUJ1mL6YNlkse743N3
+          5B1V5BQtM8Kp5z1+mE3PXfTx7OLz+Qfz9s+m13+cX7noc5omv2ZRcEfPWH5PMxddnX/8ci0o9Z+KNIxYAL8ZpS7KKAk2o0EBYnIe
+          gJABgiehieeFaXZHuSs71oRFSxg9y3Oa8S/sHlhckxAYLAlfrvxC9mw0Mc+AdJqyaRHHLmLwq0fyOFpSdwACBzwjEUfTIrmlmYfe
+          p+sH9LgZDBKyzFI/K2Ka78FMMZojpRTex/uqx+MPzqGDTifoEe3jKFnHmhECnZEmAnbOIQJRwFUz2sNFHv1DUXGCip+OUfHLz6g4
+          foeiExRBM4JmBM0Q3uHxOweUDBm6K0gWjK8mOCRRTAMPAYD3afaXh6Tcj2zGlhQ76IcJulK/Wt0mMNjGDQsWjjOE4Yys/TTzaZxT
+          XK7JQ5ySoNQ8xKPMgPUIaFUNSIVkc+OIVYK2Ue7fr9KYjm8mOCCceOhwmbKcoxsXxZTd8ZWHJAZS1ds0jbWkPUE9hOnCWrCcgwNk
+          ekgc3TEaqE7FBI1PQRSw8bzfzv5EJFdM0Y9IvPw09DyhgdEKJgXjG08bCRxyh3JdCM/WPErZ+GB+s5h0oB2FRrXTU3TUgE9wwtha
+          njPkK8r8PE0oPpgvHEehiIQR7LkGUqmyUVQxwGWJCpaDPcERpW9D1GRp4mfk3l+TjOftSWAnLakBjJ8U3AJH0miEYBTwkT1tjAZG
+          w26cxLwaK3fQg9aeQAvs2r3KBhbVOiWS91nEqX/7wGmOjxrrG+nlaXUDXxByQKrJVpm36RyG7P/D4cVeI/l+R88RbrHDe9K/aRaT
+          dT6+cNFsgiO2LngVU9C3TAvGq5BKC67GheazHdtBTDkCu6BTVOYc1Km4tHmK3xJJimFOeAEHVcTufBIEWBI2O5MixlKU3sK0iByd
+          VqhBU61iCBwy7GhxbmNXuZgIOyQRw4JYramiNu5Vk88EuRbY5DxMyNf2bAeNpToa2zCK4/FF7Y0z81d7pQ222vKb4MgeC/Tnu+/B
+          /GLhIuVls0VlHu2/4uRShhJ6+tJz+H2KKyQVjBo/x637WerLIQHXUXNAaVo5Wz1Sala+caFSe7fqVn2a3sR0LUVoq0GCU1fprDMD
+          zwsIu4vBN8AeJPchbahOjNaymnb41G+SMMpygBrXAaBcW6ceFLqDevhTe9gYCpvwaA72mmf+6VlGEq4ueDRcvdTaKkZGOcXQ99D8
+          YF6cLEboaFEHrpGj8ZcMzNTKDiPLKxLCHmzSecW0vRO3Z+1CXTiXAHKqPflbWOG2CEPI02D9uHIaQzFC08V/tpXBdfpCu+2yl2Tr
+          NvRvyNm2n3VOWObRTCqTqj1/pPPwPLfp7Zi2GbiIZwVtm3q5gtCjPSa+/E4xxldR1hi9/HYROL/8lvbUeiquO4PxaWNKXs82paZu
+          BmhIILNoG0/MfIHpegLVyFZHRK9NsdFNvX2b3LIx1kuQry3iy9eEu3009bgITSDjo8BMmf65XvOyHUFWg9iU4GXT+pBLmoSsBW1t
+          Sq1/NUOeA2U9qwvp58/eBn7nXI1/q1s8Q0juxVm81S8Ok/IAr6God0q0VyW4sqOljejZkl9zfGzxzihkiczcU9QV7qb6J4oEC1UV
+          waXFShJ2A1mqpj2jmtUFYClbXVPMfoKvRTkgdYGtVzaUHNOSHCC9PEWd0e7YpYP99IHTfDajXv1kcQFJtjE2ZL5rXBoT9osFd2Z2
+          VdT1QPk8Hw4XvTSbXetrFZfdRbRyr02/jG5QnH5UwohF+UqcA2ZDb9WLs8XkKWwEB/D9IGW0kdJ1PbrEAGJRNfoE3KxsZdHdB4Ay
+          WnVs9CxEm8lo8ojEBWEFuPGYPnS6eQI/vZE+uX51bWHtzK6G1Rm8yhFa9wUv4jzYNv2gp6n/qguzt3N13Ui/rtOML9qXj7dpFohb
+          RHP3SOS1KtpnJKFeFFDGwX325RED87ORuZGsRO3jt3Pl2CJDS0StQ506UOhX2GQZevP+DYIzXbLFEaQdxfE71yovxanYrC3lobSv
+          r4Xti18L4Sq0DL1aB4hy7SpRraYZaBvnsJmyAAqiRvi+GLS0N4C0O21wWqPbRXg7GHUxbk/rqMplRds+/3egCnk4Tzuh3aqvnwRb
+          +maQLvEqCgBlQGxd3BqhgJS24WALorbYOvGq86q+zEi6ncyF5JK3PicMOrs70qLqM0MrO4qru536AJdNe59VtzSJvBTH9pcLM0Vd
+          QAQ6Tpze8N4JoTLY63Hsy01fgrfJOw30vfc8Fn72Flm2bmS2CpMKLqsa0VB1RGk7OmMwvX8rbe+Lr0b1ZqUyizqunr5aVL6iyxrL
+          R7hKmeS9ssiYxJcqzxv/Tpfj4mQyAZHOEJAQ2WkpiSCHFa8hSMSOSFfMXWnHWaMTKSm5kWM2PqgIjBU/cx3lNvmbldaQCxykWHHy
+          vh5O8SnOwLkLLk3rSDn/AjtL2SUeHAAA
+          ASSET2
+          echo "6a698fc57b3023446efdfc05d5c9e0fcaa6d8f9953a58d86bfab9c9b030278a2  $dir/border.rs" | sha256sum --check
+          base64 -d <<'ASSET3' | gzip -d > "$dir/CTelegramRust/module.modulemap"
+          H4sIAAAAAAACA8vNTynNSVVwDknNSU0vSswNKi0uUahWyEhNTEktUlAqgQrHFwHF9TKUFFIrCvKLShS0FGq5AJNxyjM7AAAA
+          ASSET3
+          echo "e2b19fb6ea679214f1e744c194eb8e510573a0ad1b54d2335ede64e65c1a4f45  $dir/CTelegramRust/module.modulemap" | sha256sum --check
+          cp packages/TelegramRust/Sources/CTelegramRust/telegram_rust.h "$dir/CTelegramRust/"
+          cat > "$dir/bridge.rs" <<'RUST'
+          #![forbid(unsafe_code)]
+          mod storage_order { include!(concat!(env!("GITHUB_WORKSPACE"), "/rust/app/src/storage_order.rs")); }
+          loom_bridge::border! { fill telegram_storage_rows_order = storage_order::map; }
+          RUST
+          rustc --edition=2024 --crate-name telegram_storage_usage --crate-type rlib -O rust/storage-usage/src/lib.rs -L "$dir" -o "$dir/libtelegram_storage_usage.rlib"
+          rustc --edition=2024 --test -O rust/storage-usage/tests/swift.rs --extern telegram_storage_usage="$dir/libtelegram_storage_usage.rlib" -L "$dir" -o "$dir/test0"
+          "$dir/test0" | tee -a rust-tests.log
+          rustc --edition=2024 --test -O rust/storage-usage/tests/row_order_wire.rs --extern telegram_storage_usage="$dir/libtelegram_storage_usage.rlib" -L "$dir" -o "$dir/test1"
+          "$dir/test1" | tee -a rust-tests.log
+          rustc --edition=2024 --crate-name loom_bridge --crate-type rlib -O "$dir/lib.rs" -o "$dir/libloom_bridge.rlib"
+          rustc --edition=2024 --crate-name bridge --crate-type staticlib -O "$dir/bridge.rs" --extern loom_bridge="$dir/libloom_bridge.rlib" --extern telegram_storage_usage="$dir/libtelegram_storage_usage.rlib" -L "$dir" -o "$dir/libbridge.a"
+          swiftc -O -wmo -module-cache-path "$dir/cache" -I "$dir/CTelegramRust" "$dir/compare.swift" "$dir/libbridge.a" -o "$dir/compare"
+          "$dir/compare" | tee comparison.log
+          grep -F '10000 exact native Swift vs Rust storage row ordering cases, zero mismatches' comparison.log
+      - name: Publish compared switch only
+        run: |
+          set -euxo pipefail
+          target=refs/heads/port/storage-order-switch-v1
+          test "$(git rev-parse HEAD)" = 305c19c867e9b97c1903f8ed35cf1012b4de74ae
+          test -z "$(git ls-remote origin "$target")"
+          test -z "$(git diff --name-only)"
+          git diff --cached --check
+          test "$(git diff --cached --name-only | LC_ALL=C sort | sha256sum | cut -d' ' -f1)" = cc825034c6ae99dbfd77a3317c8f35d56d157497974bb3982327c3ae44901274
+          git config user.name "$GITHUB_ACTOR"
+          git config user.email "$GITHUB_ACTOR_ID+$GITHUB_ACTOR@users.noreply.github.com"
+          git commit -m 'Switch storage media row ordering to Rust' -m 'Native extracted Swift parity and Rust boundary validation; full app verification pending.'
+          git push origin "HEAD:$target"
+          test "$(git ls-remote origin "$target" | cut -f1)" = "$(git rev-parse HEAD)"
+          git show --stat --oneline HEAD
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: storage-order-comparison
+          path: |
+            swift-version.log
+            rust-version.log
+            comparison.log
+            rust-tests.log
+          retention-days: 7
