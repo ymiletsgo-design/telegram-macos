@@ -1,0 +1,66 @@
+name: Validate Weston X11 output pointer routing before SoundQueue app replay
+on:
+  push:
+    branches: [qa/sound-queue-full-app-v6]
+    paths: ['.github/workflows/sound-wayland-pointer-preflight.yml']
+permissions:
+  contents: read
+jobs:
+  pointer:
+    if: github.repository == 'ymiletsgo-design/telegram-macos'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Native compositor and pointer tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -q xvfb weston xdotool x11-utils imagemagick
+      - name: Verify the compositor output, not the Wayland client X11 name
+        shell: bash
+        run: |
+          set -euxo pipefail
+          export DISPLAY=:77
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP/sound-pointer"
+          export WAYLAND_DISPLAY=sound-test
+          export XDG_SESSION_TYPE=wayland
+          export LIBGL_ALWAYS_SOFTWARE=1
+          mkdir -m 700 "$XDG_RUNTIME_DIR"
+          Xvfb :77 -screen 0 1280x800x24 > xvfb.log 2>&1 &
+          xv=$!
+          trap 'kill "$xv" 2>/dev/null || true' EXIT
+          for i in {1..50}; do xdpyinfo >/dev/null 2>&1 && break; sleep .2; done
+          xdpyinfo >/dev/null
+          weston --backend=x11-backend.so --socket=sound-test --width=1280 --height=800 --use-pixman --idle-time=0 > weston.log 2>&1 &
+          wp=$!
+          trap 'kill "$wp" "$xv" 2>/dev/null || true' EXIT
+          for i in {1..50}; do test -S "$XDG_RUNTIME_DIR/sound-test" && grep -q 'x11 output .*window id' weston.log && break; sleep .2; done
+          python3 -B - <<'PY'
+          import json,re,subprocess
+          from pathlib import Path
+          def run(*cmd): return subprocess.check_output(cmd,text=True).strip()
+          rows=re.findall(r'x11 output (\d+)x(\d+), window id (\d+)',Path('weston.log').read_text())
+          assert len(rows)==1,rows
+          w,h,win=map(int,rows[0]); assert (w,h)==(1280,800)
+          attrs=dict(l.split('=',1) for l in run('xdotool','getwindowgeometry','--shell',str(win)).splitlines() if '=' in l)
+          x,y,width,height=map(int,(attrs[k] for k in ('X','Y','WIDTH','HEIGHT')))
+          assert (x,y,width,height)==(0,0,w,h),attrs
+          info=run('xwininfo','-id',str(win)); assert 'IsViewable' in info
+          run('xdotool','windowfocus','--sync',str(win)); assert int(run('xdotool','getwindowfocus'))==win
+          run('xdotool','mousemove','--sync','963','459')
+          pointer=dict(l.split('=',1) for l in run('xdotool','getmouselocation','--shell').splitlines() if '=' in l)
+          assert tuple(map(int,(pointer['X'],pointer['Y'])))==(963,459),pointer
+          subprocess.run(['import','-window','root','-format','png','pointer.png'],check=True)
+          assert run('identify','-format','%w %h','pointer.png')=='1280 800'
+          result={'output_window':win,'geometry':[x,y,width,height],'pointer':pointer,'focus':int(run('xdotool','getwindowfocus')),'scope':'native Xvfb/Weston output routing; not Telegram or audio proof'}
+          Path('pointer-result.json').write_text(json.dumps(result,indent=2)); print(json.dumps(result))
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: sound-wayland-pointer-preflight
+          path: |
+            weston.log
+            xvfb.log
+            pointer.png
+            pointer-result.json
+          retention-days: 7
