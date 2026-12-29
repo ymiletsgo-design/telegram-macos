@@ -1,0 +1,51 @@
+name: Call film validation switch
+on:
+  push:
+    branches: [qa/studio-snapshot-native-r3]
+    paths: ['.github/workflows/call-film-validation-r4.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'ymiletsgo-design/telegram-macos' && github.actor == 'ymiletsgo-design'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: true
+      - run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD~1)" = fac4ee304381835471dcef7ad67ece2ae2566481
+          base=162a2d9e8c59e4fdc740cf9700f9c2bc3fe5e021
+          target=refs/heads/port/call-film-validation
+          test -z "$(git ls-remote origin "$target")"
+          git config core.autocrlf false
+          git fetch --depth=1 --no-tags https://github.com/TelegramMessenger/telegram-macos.git "$base"
+          git checkout --detach "$base"
+          base64 -d <<'PATCH' | gzip -d > "$RUNNER_TEMP/call-film-validation-r4.patch"
+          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
+          PATCH
+          printf '%s  %s\n' '4277136c49750f69eb23d157e84029e45ff7973743b24112cc68e8feeb9f963a' "$RUNNER_TEMP/call-film-validation-r4.patch" | sha256sum -c
+          git apply --index --check "$RUNNER_TEMP/call-film-validation-r4.patch"
+          git apply --index "$RUNNER_TEMP/call-film-validation-r4.patch"
+          git diff --cached --check
+          test "$(git rev-parse :packages/CallsMediaIsolation/Sources/CallParts/CallParts.swift)" = 2df479d915b5e639b286f065aab53ec746f1748c
+          test "$(git rev-parse :packages/TelegramRust/Sources/CTelegramRust/telegram_rust.h)" = 109573e665d6b2846b7e6da7db07d410f5741a7e
+          test "$(git rev-parse :rust/app/src/call_film_validation.rs)" = 051b2e85613e590ace4dcb464e9ffeaf1dd64f75
+          test "$(git rev-parse :rust/app/src/lib.rs)" = cc94bdba82b25b9d6a8411aff06a6347452d0cd1
+          test "$(git rev-parse :rust/call-parts/src/lib.rs)" = a2f30132acc48a34c96e5d097f2bad22362c23b4
+          test "$(git rev-parse :rust/call-parts/tests/wire.rs)" = 5207c0756e22a0867f87b923ddbcdb26829176ce
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          dir="$RUNNER_TEMP/call-parts-test"
+          mkdir -p "$dir"
+          cp -a rust/call-parts rust/isolated-payload rust/characters "$dir/"
+          cargo generate-lockfile --manifest-path "$dir/call-parts/Cargo.toml" --offline
+          cargo test --manifest-path "$dir/call-parts/Cargo.toml" --locked --offline --all-targets --release
+          git config user.name "$GITHUB_ACTOR"
+          git config user.email "$GITHUB_ACTOR_ID+$GITHUB_ACTOR@users.noreply.github.com"
+          git commit -m 'Validate bounded call film replies through Rust'
+          git push origin "HEAD:$target"
+          test "$(git ls-remote origin "$target" | cut -f1)" = "$(git rev-parse HEAD)"
