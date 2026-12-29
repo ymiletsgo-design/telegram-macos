@@ -1,0 +1,57 @@
+name: Widget payload validation
+on:
+  push:
+    branches: [qa/studio-snapshot-native-r3]
+    paths: ['.github/workflows/widget-payload-validation.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'ymiletsgo-design/telegram-macos' && github.actor == 'ymiletsgo-design'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: true
+      - run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD~1)" = aacb18168065f2203cd29db9c20f2087727d99d3
+          base=07f5482279826cc15d4bce59707ecc7f0d8cf09a
+          target=refs/heads/port/widget-payload-validation
+          test -z "$(git ls-remote origin "$target")"
+          git config core.autocrlf false
+          git fetch --depth=1 --no-tags https://github.com/TelegramMessenger/telegram-macos.git "$base"
+          git checkout --detach "$base"
+          base64 -d <<'PATCH' | gzip -d > "$RUNNER_TEMP/widget.patch"
+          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
+          PATCH
+          printf '%s  %s\n' '02d5e567a3ef9ad3d4355375edf42b680eb384fb85912b3d62e829488026154e' "$RUNNER_TEMP/widget.patch" | sha256sum -c
+          git apply --index --check "$RUNNER_TEMP/widget.patch"
+          git apply --index "$RUNNER_TEMP/widget.patch"
+          git diff --cached --check
+          test "$(git rev-parse :packages/WidgetRenderXPC/Sources/WidgetRenderContract/WidgetRenderMessages.swift)" = 693ef9096d91b686003175b21b2ae26d5a6692d4
+          test "$(git rev-parse :packages/WidgetRenderXPC/Sources/WidgetRenderContract/WidgetServiceHelper.swift)" = b7a36f7aa6191622bc2f933b79f6d3f82e220a22
+          test "$(git rev-parse :packages/WidgetRenderXPC/Tests/WidgetRenderCoreTests/WidgetRenderMessagesTests.swift)" = a4cf9cea1360bb353b527e7a6a42877733b5dab3
+          test "$(git rev-parse :packages/TelegramRust/Sources/CTelegramRust/telegram_rust.h)" = 91bd9fac5d0ede817320ae176fc42d15e8ea44aa
+          test "$(git rev-parse :rust/app/src/lib.rs)" = c02a8766db10ca69f9eb6f22f521bbb4f3241212
+          test "$(git rev-parse :rust/app/src/widget_transport.rs)" = 552c89292a4b360085f0c15a5081657ab20816c9
+          test "$(git rev-parse :rust/widget-render-wire/compare.py)" = 8cd31f1f142a1617acd00bc0cafeb26db857ce80
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          dir="$RUNNER_TEMP/widget-tests"
+          mkdir -p "$dir"
+          rustc --edition=2024 -O --crate-type rlib --crate-name telegram_isolated_payload rust/isolated-payload/src/lib.rs -o "$dir/libtelegram_isolated_payload.rlib"
+          rustc --edition=2024 -O --crate-type rlib --crate-name telegram_widget_render_wire rust/widget-render-wire/src/lib.rs --extern telegram_isolated_payload="$dir/libtelegram_isolated_payload.rlib" -L "$dir" -o "$dir/libtelegram_widget_render_wire.rlib"
+          export CARGO_MANIFEST_DIR="$PWD/rust/widget-render-wire"
+          for t in rust/widget-render-wire/tests/*.rs; do
+            rustc --edition=2024 -O --test "$t" --extern telegram_widget_render_wire="$dir/libtelegram_widget_render_wire.rlib" -L "$dir" -o "$dir/test"
+            "$dir/test"
+          done
+          PYTHONPYCACHEPREFIX="$RUNNER_TEMP/cache" python3 -m py_compile rust/widget-render-wire/compare.py
+          git config user.name "$GITHUB_ACTOR"
+          git config user.email "$GITHUB_ACTOR_ID+$GITHUB_ACTOR@users.noreply.github.com"
+          git commit -m 'Validate widget payload transport in Rust'
+          git push origin "HEAD:$target"
+          test "$(git ls-remote origin "$target" | cut -f1)" = "$(git rev-parse HEAD)"
