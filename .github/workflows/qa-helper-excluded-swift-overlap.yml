@@ -1,4 +1,4 @@
-name: Guarded Swift helper fingerprint QA
+name: Direct snapshot Swift helper fingerprint QA
 on:
   push:
     branches: [qa/helper-excluded-swift-overlap-20261229]
@@ -8,13 +8,22 @@ permissions:
 jobs:
   probe:
     if: github.repository == 'ymiletsgo-design/telegram-macos' && github.actor == 'ymiletsgo-design'
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
     steps:
+      - name: Git source byte settings
+        run: git config --global core.autocrlf false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: TelegramMessenger/telegram-macos
-          ref: cce58488a99d859130e11c49cac83c8cf4dfa914
+          ref: 143df3eabb247c872f0d40b5d90a38f140a87d82
           fetch-depth: 1
           persist-credentials: false
       - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
@@ -24,7 +33,7 @@ jobs:
       - name: Record revision and prepare real SwiftPM probes
         run: |
           set -euxo pipefail
-          export PATH="$HOME/swift-6.4.4-RELEASE-ubuntu24.04/usr/bin:$PATH"
+          if [ "$RUNNER_OS" = Linux ]; then export PATH="$HOME/swift-6.4.4-RELEASE-ubuntu24.04/usr/bin:$PATH"; fi
           swift --version
           test "$(git rev-parse HEAD:packages/TelegramHost/build.py)" = d256ff21f9c0c61052d6bd0e2ae2249231a4b548
           test "$(git rev-parse HEAD:packages/TelegramHost/linked.py)" = 5bc2cca7b22fdc2299fa4b93937cb898ab33d7bc
@@ -54,15 +63,15 @@ jobs:
            except SystemExit:return False
           def deploy(label,expected='one'):
            calls.clear();build.tracked.cache_clear();start=time.monotonic();result=build.build_helpers(output,2,ready,libraries=());duration=time.monotonic()-start
-           value=shell(output/'Probe');sibling=shell(output/'Sibling');assert value==expected and sibling=='sibling'; print('RESULT '+json.dumps({'version':version,'label':label,'seconds':round(duration,4),'calls':calls.copy(),'value':value,'sibling':sibling,'probe_sha':hashlib.sha256((output/'Probe').read_bytes()).hexdigest()}),flush=True);return calls.copy()
+           value=shell(output/build.PROGRAM('Probe'));sibling=shell(output/build.PROGRAM('Sibling'));assert value==expected and sibling=='sibling'; print('RESULT '+json.dumps({'version':version,'label':label,'seconds':round(duration,4),'calls':calls.copy(),'value':value,'sibling':sibling,'probe_sha':hashlib.sha256((output/build.PROGRAM('Probe')).read_bytes()).hexdigest()}),flush=True);return calls.copy()
           with patch.multiple(build,ROOT=rootrepo,PACKAGE=pkg,GRAMMARS=rootrepo/'grammars.dat',CALL_ENGINE=rootrepo/'core-xprojects/calls/build',HELPERS={'Probe':['Probe','Sibling']},HELPER_LIBRARIES=(),run=run,build_ffmpeg=lambda _:None):
            assert deploy('initial')==['Probe','Sibling']; print('TARGETS',json.dumps(build.LinkedSources.ask(pkg)['targets']),flush=True)
-           for i in range(9):assert deploy('warm')==[]
+           for i in range(9 if build.SYSTEM=="Linux" else 3):assert deploy('warm')==[]
            for i in range(3):
             excluded.write_text(f'windows excluded {i}\n');expected_current=version.startswith('current');assert current()==expected_current,(version,i)
             assert deploy('excluded edit')==([] if expected_current else ['Probe'])
             assert deploy('warm after excluded edit')==[]
-           for i in range(7):
+           for i in range(7 if build.SYSTEM=="Linux" else 3):
             word=f'linked-{i}';source.write_text(f'print("{word}")\n');assert not current();assert deploy('linked edit',word)==['Probe']
            source.write_text('print(value())\n');new=source.with_name('Value.swift');new.write_text('func value() -> String { "three" }\n');assert not current();assert deploy('new source','three')==['Probe']
            source.write_text('print("four")\n');new.unlink();assert not current();assert deploy('removed source','four')==['Probe']
@@ -93,7 +102,7 @@ jobs:
            except SystemExit:return False
           def deploy(label,expected='one'):
            calls.clear();build.tracked.cache_clear();start=time.monotonic();result=build.build_helpers(output,2,ready,libraries=());duration=time.monotonic()-start
-           value=shell(output/'Probe');sibling=shell(output/'Sibling');assert value==expected and sibling=='sibling'; print('RESULT '+json.dumps({'version':version,'label':label,'seconds':round(duration,4),'calls':calls.copy(),'value':value,'sibling':sibling,'probe_sha':hashlib.sha256((output/'Probe').read_bytes()).hexdigest()}),flush=True);return calls.copy()
+           value=shell(output/build.PROGRAM('Probe'));sibling=shell(output/build.PROGRAM('Sibling'));assert value==expected and sibling=='sibling'; print('RESULT '+json.dumps({'version':version,'label':label,'seconds':round(duration,4),'calls':calls.copy(),'value':value,'sibling':sibling,'probe_sha':hashlib.sha256((output/build.PROGRAM('Probe')).read_bytes()).hexdigest()}),flush=True);return calls.copy()
           with patch.multiple(build,ROOT=rootrepo,PACKAGE=pkg,GRAMMARS=rootrepo/'grammars.dat',CALL_ENGINE=rootrepo/'core-xprojects/calls/build',HELPERS={'Probe':['Probe','Sibling']},HELPER_LIBRARIES=(),run=run,build_ffmpeg=lambda _:None):
            assert deploy('initial')==['Probe','Sibling']; print('TARGETS',json.dumps(build.LinkedSources.ask(pkg)['targets']),flush=True)
            before=build.LinkedSources.ask(pkg); dumped=build.LinkedSources.dump(pkg,os.environ | build.HELPER_ENVIRONMENT)
@@ -134,7 +143,7 @@ jobs:
            except SystemExit:return False
           def deploy(label,expected='one'):
            calls.clear();build.tracked.cache_clear();start=time.monotonic();result=build.build_helpers(output,2,ready,libraries=());duration=time.monotonic()-start
-           value=shell(output/'Probe');sibling=shell(output/'Sibling');assert value==expected and sibling=='sibling'; print('RESULT '+json.dumps({'version':version,'label':label,'seconds':round(duration,4),'calls':calls.copy(),'value':value,'sibling':sibling,'probe_sha':hashlib.sha256((output/'Probe').read_bytes()).hexdigest()}),flush=True);return calls.copy()
+           value=shell(output/build.PROGRAM('Probe'));sibling=shell(output/build.PROGRAM('Sibling'));assert value==expected and sibling=='sibling'; print('RESULT '+json.dumps({'version':version,'label':label,'seconds':round(duration,4),'calls':calls.copy(),'value':value,'sibling':sibling,'probe_sha':hashlib.sha256((output/build.PROGRAM('Probe')).read_bytes()).hexdigest()}),flush=True);return calls.copy()
           with patch.multiple(build,ROOT=rootrepo,PACKAGE=pkg,GRAMMARS=rootrepo/'grammars.dat',CALL_ENGINE=rootrepo/'core-xprojects/calls/build',HELPERS={'Probe':['Probe','Sibling']},HELPER_LIBRARIES=(),run=run,build_ffmpeg=lambda _:None):
            assert deploy('initial')==['Probe','Sibling']; print('TARGETS',json.dumps(build.LinkedSources.ask(pkg)['targets']),flush=True)
            before=build.LinkedSources.ask(pkg); dumped=build.LinkedSources.dump(pkg,os.environ | build.HELPER_ENVIRONMENT)
@@ -172,7 +181,7 @@ jobs:
            except SystemExit:return False
           def deploy(label,expected='one'):
            calls.clear();build.tracked.cache_clear();start=time.monotonic();result=build.build_helpers(output,2,ready,libraries=());duration=time.monotonic()-start
-           value=shell(output/'Probe');sibling=shell(output/'Sibling');assert value==expected and sibling=='sibling'; print('RESULT '+json.dumps({'version':version,'label':label,'seconds':round(duration,4),'calls':calls.copy(),'value':value,'sibling':sibling,'probe_sha':hashlib.sha256((output/'Probe').read_bytes()).hexdigest()}),flush=True);return calls.copy()
+           value=shell(output/build.PROGRAM('Probe'));sibling=shell(output/build.PROGRAM('Sibling'));assert value==expected and sibling=='sibling'; print('RESULT '+json.dumps({'version':version,'label':label,'seconds':round(duration,4),'calls':calls.copy(),'value':value,'sibling':sibling,'probe_sha':hashlib.sha256((output/build.PROGRAM('Probe')).read_bytes()).hexdigest()}),flush=True);return calls.copy()
           with patch.multiple(build,ROOT=rootrepo,PACKAGE=pkg,GRAMMARS=rootrepo/'grammars.dat',CALL_ENGINE=rootrepo/'core-xprojects/calls/build',HELPERS={'Probe':['Probe','Sibling']},HELPER_LIBRARIES=(),run=run,build_ffmpeg=lambda _:None):
            assert deploy('in-flight excluded edit','two')==['Probe','Sibling']
            assert not (ready/'Probe'/'swift-exclusions.json').exists()
@@ -183,7 +192,7 @@ jobs:
           cat > "$RUNNER_TEMP/excluded-helper.patch" <<'PATCH'
           --- a/packages/TelegramHost/build.py
           +++ b/packages/TelegramHost/build.py
-          @@ -281,32 +281,158 @@
+          @@ -281,32 +281,182 @@
                return path
            
            
@@ -213,7 +222,7 @@ jobs:
           +                return {name: value for name, value in files.items() if not name.lower().endswith(".swift") or name in required}
           +            return files
           +
-          +        excluded_snapshots = {}
+          +        verified_exclusions = set()
           +        def read_filtered(path):
           +            required = folders.get(path, frozenset())
           +            files = read_raw(path)
@@ -251,7 +260,7 @@ jobs:
           +                            evaluated[folder] = other
           +                    # If the optional manifest is evaluated while SwiftPM is
           +                    # building, it must not describe a newer excluded input.
-          +                    excluded_snapshots[path] = (required, unlisted_swift(files, required))
+          +                    verified_exclusions.add(path)
           +                    return {"files": {name: value for name, value in files.items() if name not in unlisted}, "manifests": [evaluated[folder] for folder in sorted(evaluated)]}
           +            return files
            
@@ -276,15 +285,21 @@ jobs:
           +        # excluded. If it differs, the conservative digest cannot match:
           +        # rebuild without waiting for the optional manifest evaluations.
           +        static = stamp.digest(paths, *options, read=read_static)
-          +        def record(built):
+          +        def record(built, snapshots=None):
           +            try:
           +                filtered = stamp.digest(paths, *options, read=read_filtered)
           +            except (KeyError, LookupError, OSError, ValueError, subprocess.CalledProcessError):
           +                filtered = None
-          +            return {"built": built, "raw": raw, "static": static, "filtered": filtered if filtered and filtered != raw else None}, excluded_snapshots
+          +            checked = {path: snapshots[path] for path in verified_exclusions} if snapshots is not None else {}
+          +            return {"built": built, "raw": raw, "static": static, "filtered": filtered if filtered and filtered != raw else None}, checked
           +        if not cached or not static or static != cached["static"]:
           +            if observations is not None:
-          +                observations[name] = pool.submit(record, raw) if pool else record(raw)[0]
+          +                if pool:
+          +                    snapshots = {path: (folders.get(path, frozenset()), excluded_snapshot(path, folders.get(path, frozenset())))
+          +                                 for path in swift_folders if path not in resources and all(re.search(r"\bexclude\s*:", manifest_text.get(folder, "")) for folder, _ in swift_folders[path])}
+          +                    observations[name] = pool.submit(record, raw, snapshots)
+          +                else:
+          +                    observations[name] = record(raw)[0]
           +            return raw
           +        # Only a potential excluded-source-only edit requires the evaluated
           +        # configuration before deciding to reuse an executable.
@@ -300,16 +315,34 @@ jobs:
            
            
           -def fingerprints(sources=None):
-          +def unlisted_swift(files, required):
-          +    return {name: value for name, value in files.items() if name.lower().endswith(".swift") and name not in required}
+          +def excluded_snapshot(path, required):
+          +    # Raw bytes avoid Git subprocesses on the mandatory build path. Include
+          +    # newly added and Git-ignored Swift files too; a manifest can read them.
+          +    def failed(error):
+          +        raise error
+          +    try:
+          +        found = {}
+          +        for folder, dirs, names in os.walk(path, onerror=failed):
+          +            dirs[:] = [name for name in dirs if name not in (".git", ".build", "__pycache__")]
+          +            if any(name.lower().endswith(".swift") and (Path(folder) / name).is_symlink() for name in dirs):
+          +                return None
+          +            for name in names:
+          +                file = Path(folder) / name
+          +                relative = file.relative_to(path).as_posix()
+          +                if name.lower().endswith(".swift") and relative not in required:
+          +                    digest = hashlib.sha256()
+          +                    with file.open("rb") as stream:
+          +                        for block in iter(lambda: stream.read(1024 * 1024), b""):
+          +                            digest.update(block)
+          +                    found[relative] = (digest.hexdigest(), os.readlink(file) if file.is_symlink() else None)
+          +        return found
+          +    except OSError:
+          +        return None
           +
           +
           +def exclusions_unchanged(snapshots):
-          +    try:
-          +        return all(unlisted_swift(stamp.contents(path, stamp.LEFT_OUT, required=required), required) == before
-          +                   for path, (required, before) in snapshots.items())
-          +    except (OSError, subprocess.CalledProcessError):
-          +        return False
+          +    return all(before is not None and excluded_snapshot(path, required) == before
+          +               for path, (required, before) in snapshots.items())
           +
           +
           +def helper_fingerprint_record(folder, previous):
@@ -351,7 +384,7 @@ jobs:
            
            
            def is_ready(folder, name, known):
-          @@ -363,7 +489,7 @@
+          @@ -363,7 +513,7 @@
            
            
            def check_helpers(ready):
@@ -360,7 +393,7 @@ jobs:
                libraries = [name for script, name, sources, inside in HELPER_LIBRARIES if not rust_library(script, name, sources, inside=inside, build=False)]
                bundles = bundles_ready(ready)
                missing = libraries + [name for (_, name), one in known.items() if not bundles or not is_ready(ready / name, name, one)]
-          @@ -418,7 +544,13 @@
+          @@ -418,7 +568,13 @@
                build_ffmpeg(jobs)
                declared = set() if SYSTEM in ("Linux", "Windows") else None
                anyway = []
@@ -375,7 +408,7 @@ jobs:
                bundles = ready / "bundles"
                reused = False
                for (package, name), one in known.items():
-          @@ -441,6 +573,12 @@
+          @@ -441,6 +597,12 @@
                    for file in sources.values():
                        shutil.copytree(file, bundles / file.name)
                    stamp.finish(bundles, bundle_stamp(bundles))
@@ -657,28 +690,29 @@ jobs:
       - name: Baseline native SwiftBuild (real executable)
         run: |
           set -euxo pipefail
-          export PATH="$HOME/swift-6.4.4-RELEASE-ubuntu24.04/usr/bin:$PATH"
+          if [ "$RUNNER_OS" = Linux ]; then export PATH="$HOME/swift-6.4.4-RELEASE-ubuntu24.04/usr/bin:$PATH"; fi
           python "$RUNNER_TEMP/compare-excludes.py" baseline-current | tee "$RUNNER_TEMP/helper-fingerprint/baseline.log"
       - name: Apply exact patch, run tests and native SwiftBuild
         run: |
           set -euxo pipefail
-          export PATH="$HOME/swift-6.4.4-RELEASE-ubuntu24.04/usr/bin:$PATH"
+          if [ "$RUNNER_OS" = Linux ]; then export PATH="$HOME/swift-6.4.4-RELEASE-ubuntu24.04/usr/bin:$PATH"; fi
           git apply --check "$RUNNER_TEMP/excluded-helper.patch"
           git apply "$RUNNER_TEMP/excluded-helper.patch"
           git diff --check
           (cd packages/TelegramHost && python -m unittest -q test_build test_native_outputs test_unchanged)
-          python "$RUNNER_TEMP/compare-excludes.py" current-guarded | tee "$RUNNER_TEMP/helper-fingerprint/fixed.log"
-          python "$RUNNER_TEMP/compare-dynamic.py" current-guarded | tee "$RUNNER_TEMP/helper-fingerprint/dynamic.log"
-          python "$RUNNER_TEMP/compare-cross-dynamic.py" current-guarded | tee "$RUNNER_TEMP/helper-fingerprint/cross-dynamic.log"
-          python "$RUNNER_TEMP/compare-inflight.py" current-guarded | tee "$RUNNER_TEMP/helper-fingerprint/inflight.log"
+          python "$RUNNER_TEMP/compare-excludes.py" current-direct | tee "$RUNNER_TEMP/helper-fingerprint/fixed.log"
+          python "$RUNNER_TEMP/compare-dynamic.py" current-direct | tee "$RUNNER_TEMP/helper-fingerprint/dynamic.log"
+          python "$RUNNER_TEMP/compare-cross-dynamic.py" current-direct | tee "$RUNNER_TEMP/helper-fingerprint/cross-dynamic.log"
+          python "$RUNNER_TEMP/compare-inflight.py" current-direct | tee "$RUNNER_TEMP/helper-fingerprint/inflight.log"
       - name: Recheck baseline timing after candidate
+        if: runner.os == 'Linux'
         run: |
           set -euxo pipefail
-          export PATH="$HOME/swift-6.4.4-RELEASE-ubuntu24.04/usr/bin:$PATH"
+          if [ "$RUNNER_OS" = Linux ]; then export PATH="$HOME/swift-6.4.4-RELEASE-ubuntu24.04/usr/bin:$PATH"; fi
           git apply -R "$RUNNER_TEMP/excluded-helper.patch"
           python "$RUNNER_TEMP/compare-excludes.py" baseline-after | tee "$RUNNER_TEMP/helper-fingerprint/baseline-after.log"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: helper-fingerprint-evidence
+          name: helper-fingerprint-evidence-${{ runner.os }}
           path: ${{ runner.temp }}/helper-fingerprint/*.log
