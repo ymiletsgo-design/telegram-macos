@@ -1,0 +1,89 @@
+name: Windows paired helper timing A B A B
+on:
+  push:
+    branches: [qa/helper-excluded-swift-overlap-20261229]
+    paths: ['.github/workflows/qa-helper-win-timing.yml']
+permissions:
+  contents: read
+jobs:
+  probe:
+    if: github.repository == 'ymiletsgo-design/telegram-macos' && github.actor == 'ymiletsgo-design'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ymiletsgo-design/telegram-macos
+          ref: 1312fbb04f62b1d82b16f9bdcfe5ce31c0c6f03e
+          fetch-depth: 4
+          persist-credentials: false
+      - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
+        with:
+          swift-version: swift-6.4.4-release
+          swift-build: 6.4.4-RELEASE
+      - name: Record platform and prepare paired samples
+        run: |
+          set -euxo pipefail
+          swift --version
+          echo "$PROCESSOR_IDENTIFIER / $NUMBER_OF_PROCESSORS"
+          powershell -NoProfile -Command 'Get-CimInstance Win32_Processor | Select-Object Name,NumberOfCores,NumberOfLogicalProcessors; Get-CimInstance Win32_ComputerSystem | Select-Object TotalPhysicalMemory'
+          mkdir -p "$RUNNER_TEMP/helper-fingerprint"
+          cat > "$RUNNER_TEMP/compare-excludes.py" <<'PYTHON'
+          import os,sys,subprocess as sp,tempfile,pathlib,time,json,hashlib,statistics
+          from unittest.mock import patch
+          base=pathlib.Path(os.environ['RUNNER_TEMP'])/'helper-fingerprint'; version=sys.argv[1]; sys.path.insert(0,str(pathlib.Path.cwd()/'packages/TelegramHost'))
+          import build
+          root=pathlib.Path(tempfile.mkdtemp(prefix=version+'-exclude-',dir=base)); pkg=root/'repo/packages/Probe'; output=root/'output'; ready=root/'scratch/helpers'; rootrepo=root/'repo'
+          for path in (pkg/'Sources/Probe',pkg/'Sources/Sibling',output): path.mkdir(parents=True)
+          (pkg/'Package.swift').write_text('''// swift-tools-version:6.0
+          import PackageDescription
+          let package=Package(name:"Probe",products:[.executable(name:"Probe",targets:["Probe"]),.executable(name:"Sibling",targets:["Sibling"])],targets:[.executableTarget(name:"Probe",exclude:["WindowsRecognitionService.swift"]),.executableTarget(name:"Sibling")])
+          ''')
+          source=pkg/'Sources/Probe/main.swift'; source.write_text('print("one")\n'); excluded=pkg/'Sources/Probe/WindowsRecognitionService.swift'; excluded.write_text('windows one\n'); (pkg/'Sources/Sibling/main.swift').write_text('print("sibling")\n'); (rootrepo/'grammars.dat').write_text('fixture'); (rootrepo/'.gitignore').write_text('.build/\n')
+          def shell(*args):return sp.check_output([str(x) for x in args],text=True).strip()
+          shell('git','init','-q',rootrepo);shell('git','-C',rootrepo,'add','.');shell('git','-C',rootrepo,'-c','user.name=Fixture','-c','user.email=fixture@example.invalid','commit','-qm','fixture')
+          original=build.run; calls=[]
+          def run(*args,**kwargs):
+           if args[:2]==('swift','build') and '--product' in args: calls.append(args[args.index('--product')+1])
+           return original(*args,**kwargs)
+          def current():
+           build.tracked.cache_clear()
+           try: build.check_helpers(ready);return True
+           except SystemExit:return False
+          def deploy(label,expected='one'):
+           calls.clear();build.tracked.cache_clear();start=time.monotonic();result=build.build_helpers(output,2,ready,libraries=());duration=time.monotonic()-start
+           value=shell(output/build.PROGRAM('Probe'));sibling=shell(output/build.PROGRAM('Sibling'));assert value==expected and sibling=='sibling',(label,expected,value,sibling); print('RESULT '+json.dumps({'version':version,'label':label,'seconds':round(duration,4),'calls':calls.copy(),'value':value,'sibling':sibling,'probe_sha':hashlib.sha256((output/build.PROGRAM('Probe')).read_bytes()).hexdigest()}),flush=True);return calls.copy()
+          with patch.multiple(build,ROOT=rootrepo,PACKAGE=pkg,GRAMMARS=rootrepo/'grammars.dat',CALL_ENGINE=rootrepo/'core-xprojects/calls/build',HELPERS={'Probe':['Probe','Sibling']},HELPER_LIBRARIES=(),run=run,build_ffmpeg=lambda _:None):
+           assert deploy('initial')==['Probe','Sibling']; print('TARGETS',json.dumps(build.LinkedSources.ask(pkg)['targets']),flush=True)
+           for i in range(5):assert deploy('warm')==[]
+           for i in range(3):
+            excluded.write_text(f'windows excluded {i}\n');expected_current=version.startswith('current');assert current()==expected_current,(version,i)
+            assert deploy('excluded edit')==([] if expected_current else ['Probe'])
+            assert deploy('warm after excluded edit')==[]
+           for i in range(5):
+            word=f'linked-{i}';source.write_text(f'print("{word}")\n');assert not current();assert deploy('linked edit',word)==['Probe']
+           source.write_text('print(value())\n');new=source.with_name('Value.swift');new.write_text('func value() -> String { "three" }\n');assert not current();assert deploy('new source','three')==['Probe']
+           source.write_text('print("four")\n');new.unlink();assert not current();assert deploy('removed source','four')==['Probe']
+          PYTHON
+      - name: Baseline then exact PR head then repeat
+        run: |
+          set -euxo pipefail
+          baseline=cce58488a99d859130e11c49cac83c8cf4dfa914
+          candidate=1312fbb04f62b1d82b16f9bdcfe5ce31c0c6f03e
+          for pair in first second; do
+            git switch --detach "$baseline"
+            test "$(git rev-parse HEAD:packages/TelegramHost/build.py)" = d256ff21f9c0c61052d6bd0e2ae2249231a4b548
+            python "$RUNNER_TEMP/compare-excludes.py" "baseline-$pair" | tee "$RUNNER_TEMP/helper-fingerprint/baseline-$pair.log"
+            git switch --detach "$candidate"
+            test "$(git rev-parse HEAD:packages/TelegramHost/build.py)" = 5c677e474d07a312ad6ad2ea548c0378ca62f286
+            python "$RUNNER_TEMP/compare-excludes.py" "current-$pair" | tee "$RUNNER_TEMP/helper-fingerprint/candidate-$pair.log"
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: windows-paired-timing
+          path: ${{ runner.temp }}/helper-fingerprint/*.log
