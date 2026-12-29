@@ -1,0 +1,540 @@
+name: Lazy excluded Swift helper fingerprint QA
+on:
+  push:
+    branches: [qa/helper-excluded-swift-lazy-20261229]
+    paths: ['.github/workflows/qa-helper-excluded-swift-lazy.yml']
+permissions:
+  contents: read
+jobs:
+  probe:
+    if: github.repository == 'ymiletsgo-design/telegram-macos' && github.actor == 'ymiletsgo-design'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: TelegramMessenger/telegram-macos
+          ref: 4f22da87d2ff7aa5faa487bc7a7145f40d218e40
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
+        with:
+          swift-version: swift-6.4.4-release
+          swift-build: 6.4.4-RELEASE
+      - name: Record revision and prepare real SwiftPM probes
+        run: |
+          set -euxo pipefail
+          export PATH="$HOME/swift-6.4.4-RELEASE-ubuntu24.04/usr/bin:$PATH"
+          swift --version
+          test "$(git rev-parse HEAD:packages/TelegramHost/build.py)" = d256ff21f9c0c61052d6bd0e2ae2249231a4b548
+          test "$(git rev-parse HEAD:packages/TelegramHost/linked.py)" = 5bc2cca7b22fdc2299fa4b93937cb898ab33d7bc
+          test "$(git rev-parse HEAD:packages/TelegramHost/test_build.py)" = 92a727a08ecebe9cc5daa406e7c06adb134dba67
+          mkdir -p "$RUNNER_TEMP/helper-fingerprint"
+          cat > "$RUNNER_TEMP/compare-excludes.py" <<'PYTHON'
+          import os,sys,subprocess as sp,tempfile,pathlib,time,json,hashlib,statistics
+          from unittest.mock import patch
+          base=pathlib.Path(os.environ['RUNNER_TEMP'])/'helper-fingerprint'; version=sys.argv[1]; sys.path.insert(0,str(pathlib.Path.cwd()/'packages/TelegramHost'))
+          import build
+          root=pathlib.Path(tempfile.mkdtemp(prefix=version+'-exclude-',dir=base)); pkg=root/'repo/packages/Probe'; output=root/'output'; ready=root/'scratch/helpers'; rootrepo=root/'repo'
+          for path in (pkg/'Sources/Probe',pkg/'Sources/Sibling',output): path.mkdir(parents=True)
+          (pkg/'Package.swift').write_text('''// swift-tools-version:6.0
+          import PackageDescription
+          let package=Package(name:"Probe",products:[.executable(name:"Probe",targets:["Probe"]),.executable(name:"Sibling",targets:["Sibling"])],targets:[.executableTarget(name:"Probe",exclude:["WindowsRecognitionService.swift"]),.executableTarget(name:"Sibling")])
+          ''')
+          source=pkg/'Sources/Probe/main.swift'; source.write_text('print("one")\n'); excluded=pkg/'Sources/Probe/WindowsRecognitionService.swift'; excluded.write_text('windows one\n'); (pkg/'Sources/Sibling/main.swift').write_text('print("sibling")\n'); (rootrepo/'grammars.dat').write_text('fixture'); (rootrepo/'.gitignore').write_text('.build/\n')
+          def shell(*args):return sp.check_output([str(x) for x in args],text=True).strip()
+          shell('git','init','-q',rootrepo);shell('git','-C',rootrepo,'add','.');shell('git','-C',rootrepo,'-c','user.name=Fixture','-c','user.email=fixture@example.invalid','commit','-qm','fixture')
+          original=build.run; calls=[]
+          def run(*args,**kwargs):
+           if args[:2]==('swift','build') and '--product' in args: calls.append(args[args.index('--product')+1])
+           return original(*args,**kwargs)
+          def current():
+           build.tracked.cache_clear()
+           try: build.check_helpers(ready);return True
+           except SystemExit:return False
+          def deploy(label,expected='one'):
+           calls.clear();build.tracked.cache_clear();start=time.monotonic();result=build.build_helpers(output,2,ready,libraries=());duration=time.monotonic()-start
+           value=shell(output/'Probe');sibling=shell(output/'Sibling');assert value==expected and sibling=='sibling'; print('RESULT '+json.dumps({'version':version,'label':label,'seconds':round(duration,4),'calls':calls.copy(),'value':value,'sibling':sibling,'probe_sha':hashlib.sha256((output/'Probe').read_bytes()).hexdigest()}),flush=True);return calls.copy()
+          with patch.multiple(build,ROOT=rootrepo,PACKAGE=pkg,GRAMMARS=rootrepo/'grammars.dat',CALL_ENGINE=rootrepo/'core-xprojects/calls/build',HELPERS={'Probe':['Probe','Sibling']},HELPER_LIBRARIES=(),run=run,build_ffmpeg=lambda _:None):
+           assert deploy('initial')==['Probe','Sibling']; print('TARGETS',json.dumps(build.LinkedSources.ask(pkg)['targets']),flush=True)
+           for i in range(9):assert deploy('warm')==[]
+           for i in range(3):
+            excluded.write_text(f'windows excluded {i}\n');expected_current=version.startswith('current');assert current()==expected_current,(version,i)
+            assert deploy('excluded edit')==([] if expected_current else ['Probe'])
+            assert deploy('warm after excluded edit')==[]
+           source.write_text('print("two")\n');assert not current();assert deploy('linked edit','two')==['Probe']
+           source.write_text('print(value())\n');new=source.with_name('Value.swift');new.write_text('func value() -> String { "three" }\n');assert not current();assert deploy('new source','three')==['Probe']
+           source.write_text('print("four")\n');new.unlink();assert not current();assert deploy('removed source','four')==['Probe']
+          PYTHON
+          cat > "$RUNNER_TEMP/compare-dynamic.py" <<'PYTHON'
+          import os,sys,subprocess as sp,tempfile,pathlib,time,json,hashlib,statistics
+          from unittest.mock import patch
+          base=pathlib.Path(os.environ['RUNNER_TEMP'])/'helper-fingerprint'; version=sys.argv[1]; sys.path.insert(0,str(pathlib.Path.cwd()/'packages/TelegramHost'))
+          import build
+          root=pathlib.Path(tempfile.mkdtemp(prefix=version+'-exclude-',dir=base)); pkg=root/'repo/packages/Probe'; output=root/'output'; ready=root/'scratch/helpers'; rootrepo=root/'repo'
+          for path in (pkg/'Sources/Probe',pkg/'Sources/Sibling',output): path.mkdir(parents=True)
+          (pkg/'Package.swift').write_text('''// swift-tools-version:6.0
+          import PackageDescription
+          import Foundation
+          let flag = (try? String(contentsOfFile: Context.packageDirectory+"/Sources/Probe/WindowsRecognitionService.swift", encoding:.utf8)) == "windows one\\n" ? "FIRST" : "SECOND"
+          let package=Package(name:"Probe",products:[.executable(name:"Probe",targets:["Probe"]),.executable(name:"Sibling",targets:["Sibling"])],targets:[.executableTarget(name:"Probe",exclude:["WindowsRecognitionService.swift"],swiftSettings:[.define(flag)]),.executableTarget(name:"Sibling")])
+          ''')
+          source=pkg/'Sources/Probe/main.swift'; source.write_text('#if FIRST\nprint("one")\n#else\nprint("two")\n#endif\n'); excluded=pkg/'Sources/Probe/WindowsRecognitionService.swift'; excluded.write_text('windows one\n'); (pkg/'Sources/Sibling/main.swift').write_text('print("sibling")\n'); (rootrepo/'grammars.dat').write_text('fixture'); (rootrepo/'.gitignore').write_text('.build/\n')
+          def shell(*args):return sp.check_output([str(x) for x in args],text=True).strip()
+          shell('git','init','-q',rootrepo);shell('git','-C',rootrepo,'add','.');shell('git','-C',rootrepo,'-c','user.name=Fixture','-c','user.email=fixture@example.invalid','commit','-qm','fixture')
+          original=build.run; calls=[]
+          def run(*args,**kwargs):
+           if args[:2]==('swift','build') and '--product' in args: calls.append(args[args.index('--product')+1])
+           return original(*args,**kwargs)
+          def current():
+           build.tracked.cache_clear()
+           try: build.check_helpers(ready);return True
+           except SystemExit:return False
+          def deploy(label,expected='one'):
+           calls.clear();build.tracked.cache_clear();start=time.monotonic();result=build.build_helpers(output,2,ready,libraries=());duration=time.monotonic()-start
+           value=shell(output/'Probe');sibling=shell(output/'Sibling');assert value==expected and sibling=='sibling'; print('RESULT '+json.dumps({'version':version,'label':label,'seconds':round(duration,4),'calls':calls.copy(),'value':value,'sibling':sibling,'probe_sha':hashlib.sha256((output/'Probe').read_bytes()).hexdigest()}),flush=True);return calls.copy()
+          with patch.multiple(build,ROOT=rootrepo,PACKAGE=pkg,GRAMMARS=rootrepo/'grammars.dat',CALL_ENGINE=rootrepo/'core-xprojects/calls/build',HELPERS={'Probe':['Probe','Sibling']},HELPER_LIBRARIES=(),run=run,build_ffmpeg=lambda _:None):
+           assert deploy('initial')==['Probe','Sibling']; print('TARGETS',json.dumps(build.LinkedSources.ask(pkg)['targets']),flush=True)
+           before=build.LinkedSources.ask(pkg); dumped=build.LinkedSources.dump(pkg,os.environ | build.HELPER_ENVIRONMENT)
+           excluded.write_text('windows two\n'); after=build.LinkedSources.ask(pkg); changed=build.LinkedSources.dump(pkg,os.environ | build.HELPER_ENVIRONMENT)
+           assert before==after and dumped!=changed
+           assert not current(); assert deploy('excluded edit changes define','two')==['Probe']
+           excluded.write_text('windows one\n'); assert not current(); assert deploy('restore define','one')==['Probe']
+          PYTHON
+          cat > "$RUNNER_TEMP/compare-cross-dynamic.py" <<'PYTHON'
+          import os,sys,subprocess as sp,tempfile,pathlib,time,json,hashlib,statistics
+          from unittest.mock import patch
+          base=pathlib.Path(os.environ['RUNNER_TEMP'])/'helper-fingerprint'; version=sys.argv[1]; sys.path.insert(0,str(pathlib.Path.cwd()/'packages/TelegramHost'))
+          import build
+          root=pathlib.Path(tempfile.mkdtemp(prefix=version+'-exclude-',dir=base)); pkg=root/'repo/packages/Probe'; output=root/'output'; ready=root/'scratch/helpers'; rootrepo=root/'repo'
+          library=rootrepo/'packages/Lib'
+          for path in (pkg/'Sources/Probe',pkg/'Sources/Sibling',library/'Sources/Lib',output): path.mkdir(parents=True)
+          (library/'Package.swift').write_text('''// swift-tools-version:6.0
+          import PackageDescription
+          let package=Package(name:"Lib",products:[.library(name:"Lib",targets:["Lib"])],targets:[.target(name:"Lib",exclude:["WindowsRecognitionService.swift"])])
+          ''')
+          (library/'Sources/Lib/core.swift').write_text('public func core() -> String { "library" }\n')
+          (pkg/'Package.swift').write_text('''// swift-tools-version:6.0
+          import PackageDescription
+          import Foundation
+          let flag = (try? String(contentsOfFile: Context.packageDirectory+"/../Lib/Sources/Lib/WindowsRecognitionService.swift", encoding:.utf8)) == "windows one\\n" ? "FIRST" : "SECOND"
+          let package=Package(name:"Probe",products:[.executable(name:"Probe",targets:["Probe"]),.executable(name:"Sibling",targets:["Sibling"])],dependencies:[.package(path:"../Lib")],targets:[.executableTarget(name:"Probe",dependencies:[.product(name:"Lib",package:"Lib")],swiftSettings:[.define(flag)]),.executableTarget(name:"Sibling")])
+          ''')
+          source=pkg/'Sources/Probe/main.swift'; source.write_text('import Lib\nassert(core() == "library")\n#if FIRST\nprint("one")\n#else\nprint("two")\n#endif\n'); excluded=library/'Sources/Lib/WindowsRecognitionService.swift'; excluded.write_text('windows one\n'); (pkg/'Sources/Sibling/main.swift').write_text('print("sibling")\n'); (rootrepo/'grammars.dat').write_text('fixture'); (rootrepo/'.gitignore').write_text('.build/\n')
+          def shell(*args):return sp.check_output([str(x) for x in args],text=True).strip()
+          shell('git','init','-q',rootrepo);shell('git','-C',rootrepo,'add','.');shell('git','-C',rootrepo,'-c','user.name=Fixture','-c','user.email=fixture@example.invalid','commit','-qm','fixture')
+          original=build.run; calls=[]
+          def run(*args,**kwargs):
+           if args[:2]==('swift','build') and '--product' in args: calls.append(args[args.index('--product')+1])
+           return original(*args,**kwargs)
+          def current():
+           build.tracked.cache_clear()
+           try: build.check_helpers(ready);return True
+           except SystemExit:return False
+          def deploy(label,expected='one'):
+           calls.clear();build.tracked.cache_clear();start=time.monotonic();result=build.build_helpers(output,2,ready,libraries=());duration=time.monotonic()-start
+           value=shell(output/'Probe');sibling=shell(output/'Sibling');assert value==expected and sibling=='sibling'; print('RESULT '+json.dumps({'version':version,'label':label,'seconds':round(duration,4),'calls':calls.copy(),'value':value,'sibling':sibling,'probe_sha':hashlib.sha256((output/'Probe').read_bytes()).hexdigest()}),flush=True);return calls.copy()
+          with patch.multiple(build,ROOT=rootrepo,PACKAGE=pkg,GRAMMARS=rootrepo/'grammars.dat',CALL_ENGINE=rootrepo/'core-xprojects/calls/build',HELPERS={'Probe':['Probe','Sibling']},HELPER_LIBRARIES=(),run=run,build_ffmpeg=lambda _:None):
+           assert deploy('initial')==['Probe','Sibling']; print('TARGETS',json.dumps(build.LinkedSources.ask(pkg)['targets']),flush=True)
+           before=build.LinkedSources.ask(pkg); dumped=build.LinkedSources.dump(pkg,os.environ | build.HELPER_ENVIRONMENT)
+           excluded.write_text('windows two\n'); after=build.LinkedSources.ask(pkg); changed=build.LinkedSources.dump(pkg,os.environ | build.HELPER_ENVIRONMENT)
+           assert before==after and dumped!=changed
+           assert not current(); assert deploy('excluded edit changes define','two')==['Probe']
+           excluded.write_text('windows one\n'); assert not current(); assert deploy('restore define','one')==['Probe']
+          PYTHON
+          cat > "$RUNNER_TEMP/excluded-helper.patch" <<'PATCH'
+          --- a/packages/TelegramHost/build.py
+          +++ b/packages/TelegramHost/build.py
+          @@ -281,32 +281,122 @@
+               return path
+           
+           
+          -def fingerprint(sources, version, name):
+          +def fingerprint(sources, version, name, linked, ready=None, observations=None):
+               try:
+          -        manifests, folders, resources = sources.result()
+          +        manifests, folders, resources, swift_folders = sources.result()
+                   manifests = [helper_manifest(path, version) for path in manifests]
+          -        asked = {key for manifest in manifests for key in re.findall(r'environment\["(\w+)"\]', manifest.read_text(encoding="utf-8"))}
+          +        manifest_text = {manifest.parent: manifest.read_text(encoding="utf-8") for manifest in manifests}
+          +        asked = {key for text in manifest_text.values() for key in re.findall(r'environment\["(\w+)"\]', text)}
+                   paths = [*manifests, *sorted(folders), *sorted(resources.difference(manifests, folders))]
+           
+          -        def read(path):
+          +        def read_raw(path):
+                       if path in manifests and path.is_symlink():
+                           return tracked(path, required=frozenset([path.name]))
+          -            return tracked(path, path in resources, folders.get(path, frozenset()))
+          +            required = folders.get(path, frozenset())
+          +            return tracked(path, path in resources, required)
+          +
+          +        def read_filtered(path):
+          +            required = folders.get(path, frozenset())
+          +            files = read_raw(path)
+          +            if path in swift_folders and path not in resources:
+          +                unlisted = {name for name in files if name.lower().endswith(".swift") and name not in required}
+          +                if all(re.search(r"\bexclude\s*:", manifest_text.get(folder, "")) for folder, _ in swift_folders[path]):
+          +                    evaluated = {}
+          +                    # Describe lists sources but omits compiler settings. A manifest
+          +                    # can read an excluded file to choose a define, for example.
+          +                    # Require an explicit exclusion in the actual build environment
+          +                    # and include the evaluated manifest when we omit its file.
+          +                    for folder, target_name in swift_folders[path]:
+          +                        manifest = linked.evaluated_manifest(folder, environment)
+          +                        if not manifest or any(t.get("pluginUsages") or t.get("type") in ("plugin", "macro") for t in manifest.get("targets", [])):
+          +                            return files
+          +                        target = next((t for t in manifest.get("targets", []) if t["name"] == target_name), None)
+          +                        if not target:
+          +                            return files
+          +                        default = "Tests" if target.get("type") == "test" else "Sources"
+          +                        if (folder / (target.get("path") or f"{default}/{target_name}")).resolve() != path.resolve():
+          +                            return files
+          +                        excluded = [Path(exclusion) for exclusion in target.get("exclude", [])]
+          +                        if not excluded:
+          +                            return files
+          +                        unlisted = {name for name in unlisted if any(not entry.is_absolute() and ".." not in entry.parts and Path(name).is_relative_to(entry) for entry in excluded)}
+          +                        evaluated[folder] = manifest
+          +                    # A dependent package manifest can also read this file. Keep
+          +                    # every selected package's evaluated configuration in the
+          +                    # fingerprint, or retain the original inputs on failure.
+          +                    for folder in sorted(manifest_text):
+          +                        if folder not in evaluated:
+          +                            other = linked.evaluated_manifest(folder, environment)
+          +                            if not other or any(t.get("pluginUsages") or t.get("type") in ("plugin", "macro") for t in other.get("targets", [])):
+          +                                return files
+          +                            evaluated[folder] = other
+          +                    return {"files": {name: value for name, value in files.items() if name not in unlisted}, "manifests": [evaluated[folder] for folder in sorted(evaluated)]}
+          +            return files
+           
+                   environment = os.environ | HELPER_ENVIRONMENT
+          -        return stamp.digest(paths, version, SYSTEM, platform.machine(), HELPER_FLAGS, {key: environment.get(key) for key in sorted(asked)}, native_stamps(manifests, asked), read=read)
+          +        options = (version, SYSTEM, platform.machine(), HELPER_FLAGS, {key: environment.get(key) for key in sorted(asked)}, native_stamps(manifests, asked))
+          +        raw = stamp.digest(paths, *options, read=read_raw)
+          +        if not raw or ready is None:
+          +            return raw
+          +        folder = ready / name
+          +        previous = stamp.saved(folder)
+          +        cached = helper_fingerprint_record(folder, previous)
+          +        if cached and raw in (previous[0], cached["raw"]):
+          +            if observations is not None:
+          +                observations[name] = cached
+          +            return previous[0]
+          +        if observations is None and previous == [raw]:
+          +            return raw
+          +        if not swift_folders or not any(re.search(r"\bexclude\s*:", text) for text in manifest_text.values()):
+          +            return raw
+          +        # The common unchanged build above never evaluates extra manifests.
+          +        # When a raw input changes, compare a second, conservative digest to
+          +        # the one recorded with the actual helper. Old caches migrate once.
+          +        filtered = stamp.digest(paths, *options, read=read_filtered)
+          +        filtered = filtered if filtered and filtered != raw else None
+          +        known = previous[0] if cached and filtered and filtered == cached["filtered"] else raw
+          +        if observations is not None:
+          +            observations[name] = {"built": known, "raw": raw, "filtered": filtered}
+          +        return known
+               except (KeyError, LookupError, OSError, ValueError, subprocess.CalledProcessError) as reason:
+                   print(f"{name} is built in any case: {reason}", flush=True)
+                   return ""
+           
+           
+          -def fingerprints(sources=None):
+          +def helper_fingerprint_record(folder, previous):
+          +    if len(previous) != 1:
+          +        return None
+          +    try:
+          +        record = json.loads((folder / "swift-exclusions.json").read_text(encoding="utf-8"))
+          +    except (OSError, ValueError):
+          +        return None
+          +    if isinstance(record, dict) and record.get("built") == previous[0] and isinstance(record.get("raw"), str) and re.fullmatch(r"[0-9a-f]{64}", record["raw"]) and (record.get("filtered") is None or isinstance(record.get("filtered"), str) and re.fullmatch(r"[0-9a-f]{64}", record["filtered"])):
+          +        return record
+          +    return None
+          +
+          +
+          +def store_helper_fingerprint(folder, record):
+          +    if stamp.saved(folder) != [record["built"]]:
+          +        return
+          +    path = folder / "swift-exclusions.json"
+          +    if helper_fingerprint_record(folder, [record["built"]]) == record:
+          +        return
+          +    temporary = path.with_suffix(".tmp")
+          +    try:
+          +        temporary.write_text(json.dumps(record), encoding="utf-8")
+          +        os.replace(temporary, path)
+          +    except OSError:
+          +        # The optional record must never stop an otherwise valid build.
+          +        pass
+          +
+          +
+          +def fingerprints(sources=None, ready=None, observations=None):
+               UNRECORDED.clear()
+               os.environ["CLIENT_CALLS_LIBRARY"] = (CALL_ENGINE / architecture() / "lib").as_posix()
+               sources, version = sources or LinkedSources(), run("swift", "--version", output=subprocess.PIPE)
+               with ThreadPoolExecutor(max_workers=len(HELPERS)) as pool:
+          -        pending = {(package, name): pool.submit(sources.of, ROOT / "packages" / package, name) for package, names in HELPERS.items() for name in names}
+          -        return {key: fingerprint(result, version, key[1]) for key, result in pending.items()}
+          +        pending = {(package, name): pool.submit(sources.of, ROOT / "packages" / package, name, fingerprint_sources=True) for package, names in HELPERS.items() for name in names}
+          +        return {key: fingerprint(result, version, key[1], sources, ready, observations) for key, result in pending.items()}
+           
+           
+           def is_ready(folder, name, known):
+          @@ -363,7 +453,7 @@
+           
+           
+           def check_helpers(ready):
+          -    known = fingerprints()
+          +    known = fingerprints(ready=ready)
+               libraries = [name for script, name, sources, inside in HELPER_LIBRARIES if not rust_library(script, name, sources, inside=inside, build=False)]
+               bundles = bundles_ready(ready)
+               missing = libraries + [name for (_, name), one in known.items() if not bundles or not is_ready(ready / name, name, one)]
+          @@ -418,7 +508,8 @@
+               build_ffmpeg(jobs)
+               declared = set() if SYSTEM in ("Linux", "Windows") else None
+               anyway = []
+          -    known, usable, folders = fingerprints(LinkedSources(bundles=declared)), bundles_ready(ready), set()
+          +    observations = {}
+          +    known, usable, folders = fingerprints(LinkedSources(bundles=declared), ready, observations), bundles_ready(ready), set()
+               bundles = ready / "bundles"
+               reused = False
+               for (package, name), one in known.items():
+          @@ -441,6 +532,8 @@
+                   for file in sources.values():
+                       shutil.copytree(file, bundles / file.name)
+                   stamp.finish(bundles, bundle_stamp(bundles))
+          +    for name, record in observations.items():
+          +        store_helper_fingerprint(ready / name, record)
+               place_helpers(output, ready)
+               if UNRECORDED and anyway:
+                   print(f"{', '.join(anyway)} were built again, and will be on every run, because nothing says what {', '.join(map(str, sorted(UNRECORDED)))} was built from. Remove it and run build.py once more", flush=True)
+          --- a/packages/TelegramHost/linked.py
+          +++ b/packages/TelegramHost/linked.py
+          @@ -22,6 +22,7 @@
+               def __init__(self, describe=None, *, bundles=None):
+                   self.packages = {}
+                   self.headers = {}
+          +        self.manifests = {}
+                   self.locks = {}
+                   self.bundles = bundles
+                   self.describe = describe or self.ask
+          @@ -30,6 +31,21 @@
+               def ask(folder):
+                   answer = subprocess.run(["swift", "package", "--manifest-cache", "none", "describe", "--type", "json"], cwd=folder, check=True, stdout=subprocess.PIPE, encoding="utf-8").stdout
+                   return json.loads(answer)
+          +
+          +    @staticmethod
+          +    def dump(folder, environment):
+          +        answer = subprocess.run(["swift", "package", "--manifest-cache", "none", "dump-package"], cwd=folder,
+          +                                env=environment, check=True, stdout=subprocess.PIPE, encoding="utf-8").stdout
+          +        return json.loads(answer)
+          +
+          +    def evaluated_manifest(self, folder, environment):
+          +        with self.locks.setdefault(folder, Lock()):
+          +            if folder not in self.manifests:
+          +                try:
+          +                    self.manifests[folder] = self.dump(folder, environment)
+          +                except (OSError, ValueError, subprocess.CalledProcessError):
+          +                    self.manifests[folder] = None
+          +            return self.manifests[folder]
+           
+               def _package(self, folder):
+                   with self.locks.setdefault(folder, Lock()):
+          @@ -57,7 +73,7 @@
+               def provider(self, folder, product):
+                   return self._provider(Path(folder).resolve(), product, {})
+           
+          -    def of(self, folder, product):
+          +    def of(self, folder, product, *, fingerprint_sources=False):
+                   folder = Path(folder).resolve()
+                   roots = next((made["targets"] for made in self._package(folder)["products"] if made["name"] == product), [product])
+                   wanted, seen = [(folder, name) for name in roots], set()
+          @@ -85,15 +101,19 @@
+                           where, names = found
+                           wanted += [(where, name) for name in names]
+                   manifests = {here / "Package.swift" for here, _ in seen}
+          +        plugins = {target["name"] for _, target in targets if target.get("type") == "plugin"}
+          +        plugins.update(product["name"] for here in {here for here, _ in targets} for product in self._package(here)["products"] if "plugin" in product.get("type", {}))
+                   if self.bundles is not None:
+          -            plugins = {target["name"] for _, target in targets if target.get("type") == "plugin"}
+          -            plugins.update(product["name"] for here in {here for here, _ in targets} for product in self._package(here)["products"] if "plugin" in product.get("type", {}))
+                       for here, target in targets:
+                           if target.get("resources") or plugins.intersection([*target.get("target_dependencies", []), *target.get("product_dependencies", [])]):
+                               self.bundles.add(self._package(here)["name"] + "_" + target["name"])
+          -        folders, resources = {}, set()
+          +        folders, resources, swift, other = {}, set(), {}, set()
+                   for here, target in targets:
+                       path = here / target["path"]
+          +            if target.get("module_type") == "SwiftTarget" and target.get("type") in ("library", "executable", "test") and target.get("sources"):
+          +                swift.setdefault(path, []).append((here, target["name"]))
+          +            else:
+          +                other.add(path)
+                       sources = folders.setdefault(path, set())
+                       sources.update(name.replace(os.sep, "/") for name in target.get("sources", []))
+                       assets = {here / resource["path"] for resource in target.get("resources", [])}
+          @@ -104,4 +124,13 @@
+                               if key not in self.headers:
+                                   self.headers[key] = tuple(header_files(path, assets))
+                               sources.update(self.headers[key])
+          -        return sorted(manifests), {path: frozenset(names) for path, names in folders.items()}, resources
+          +        result = sorted(manifests), {path: frozenset(names) for path, names in folders.items()}, resources
+          +        if not fingerprint_sources:
+          +            return result
+          +        # A compiler-listed Swift target has an authoritative source list. Build
+          +        # tools and macros may additionally read files that are not in that list.
+          +        if any(target.get("type") in ("plugin", "macro") or target.get("module_type") in ("PluginTarget", "MacroTarget")
+          +               or target.get("plugin_usages") or plugins.intersection([*target.get("target_dependencies", []), *target.get("product_dependencies", [])])
+          +               for _, target in targets):
+          +            swift.clear()
+          +        return (*result, {path: names for path, names in swift.items() if path not in other})
+          --- a/packages/TelegramHost/test_build.py
+          +++ b/packages/TelegramHost/test_build.py
+          @@ -362,6 +362,129 @@
+                   self.assertEqual(self.helpers(), ["PhotoService", "FilmService"])
+                   (self.root / "packages/Loom/Sources/Native/new.swift").unlink()
+                   self.assertEqual(self.helpers(), ["PhotoService", "FilmService"])
+          +
+          +    def excluded_swift_description(self, plugin=False, resource=False):
+          +        self.write("packages/Loom/Package.swift", 'let fixture = ["exclude:"]')
+          +        def describe(folder):
+          +            answer = self.describe(folder)
+          +            if folder.name != "Loom":
+          +                return answer
+          +            target = next(item for item in answer["targets"] if item["name"] == "Interface")
+          +            target.update(module_type="SwiftTarget", type="library")
+          +            name = "WindowsRecognitionService.swift"
+          +            target["sources"] = [source for source in target["sources"] if source != name]
+          +            if plugin:
+          +                target["target_dependencies"].append("Generator")
+          +                answer["targets"].append({"name": "Generator", "path": "Plugins/Generator", "type": "plugin", "module_type": "PluginTarget", "sources": ["plugin.swift"]})
+          +            if resource:
+          +                target.setdefault("resources", []).append({"path": str(folder / target["path"] / name)})
+          +            return answer
+          +        return describe
+          +
+          +    def excluded_swift_manifest(self, folder, environment):
+          +        return {"targets": [{"name": "Interface", "type": "regular", "exclude": ["WindowsRecognitionService.swift"]}]}
+          +
+          +    def test_swiftpm_excluded_swift_does_not_rebuild_a_helper(self):
+          +        name = "packages/Loom/Sources/Interface/WindowsRecognitionService.swift"
+          +        self.write(name, "one")
+          +        with patch.object(LinkedSources, "ask", staticmethod(self.excluded_swift_description())), \
+          +                patch.object(LinkedSources, "dump", staticmethod(self.excluded_swift_manifest)):
+          +            self.helpers()
+          +            self.write(name, "two")
+          +            self.check()
+          +            self.assertEqual(self.helpers(), [])
+          +            self.write("packages/Loom/Sources/Interface/new.swift", "one")
+          +            self.assertEqual(self.helpers(), ["FilmService"])
+          +            (self.root / "packages/Loom/Sources/Interface/new.swift").unlink()
+          +            self.assertEqual(self.helpers(), ["FilmService"])
+          +            (self.root / name).unlink()
+          +            self.assertEqual(self.helpers(), [])
+          +
+          +    def test_no_manifest_evaluation_on_warm_cache_even_after_excluded_edit(self):
+          +        name = "packages/Loom/Sources/Interface/WindowsRecognitionService.swift"
+          +        self.write(name, "one")
+          +        with patch.object(LinkedSources, "ask", staticmethod(self.excluded_swift_description())), \
+          +                patch.object(LinkedSources, "dump", side_effect=self.excluded_swift_manifest) as dump:
+          +            self.helpers()
+          +            self.assertGreater(dump.call_count, 0)
+          +            dump.reset_mock()
+          +            self.check()
+          +            self.assertEqual(self.helpers(), [])
+          +            dump.assert_not_called()
+          +            self.write(name, "two")
+          +            self.assertEqual(self.helpers(), [])
+          +            self.assertGreater(dump.call_count, 0)
+          +            dump.reset_mock()
+          +            self.check()
+          +            self.assertEqual(self.helpers(), [])
+          +            dump.assert_not_called()
+          +            record = self.ready / "FilmService" / "swift-exclusions.json"
+          +            record.write_text('{"built": "wrong", "raw": "wrong", "filtered": "wrong"}')
+          +            self.write(name, "three")
+          +            with self.assertRaisesRegex(SystemExit, "older: FilmService[.]"):
+          +                self.check()
+          +            self.assertEqual(self.helpers(), ["FilmService"])
+          +
+          +    def test_a_plugin_can_still_observe_unlisted_swift(self):
+          +        name = "packages/Loom/Sources/Interface/WindowsRecognitionService.swift"
+          +        self.write(name, "one")
+          +        self.write("packages/Loom/Plugins/Generator/plugin.swift", "plugin")
+          +        with patch.object(LinkedSources, "ask", staticmethod(self.excluded_swift_description(plugin=True))):
+          +            self.helpers()
+          +            self.write(name, "two")
+          +            with self.assertRaisesRegex(SystemExit, "older: FilmService[.]"):
+          +                self.check()
+          +            self.assertEqual(self.helpers(), ["FilmService"])
+          +
+          +    def test_a_declared_swift_resource_is_still_an_input(self):
+          +        name = "packages/Loom/Sources/Interface/WindowsRecognitionService.swift"
+          +        self.write(name, "one")
+          +        with patch.object(LinkedSources, "ask", staticmethod(self.excluded_swift_description(resource=True))), \
+          +                patch.object(LinkedSources, "dump", staticmethod(self.excluded_swift_manifest)):
+          +            self.helpers()
+          +            self.write(name, "two")
+          +            self.assertEqual(self.helpers(), ["FilmService"])
+          +
+          +    def test_evaluated_manifest_can_use_an_excluded_swift_file(self):
+          +        name = "packages/Loom/Sources/Interface/WindowsRecognitionService.swift"
+          +        self.write(name, "one")
+          +        def manifest(folder, environment):
+          +            result = self.excluded_swift_manifest(folder, environment)
+          +            result["targets"][0]["settings"] = [{"define": (self.root / name).read_text()}]
+          +            return result
+          +        with patch.object(LinkedSources, "ask", staticmethod(self.excluded_swift_description())), \
+          +                patch.object(LinkedSources, "dump", staticmethod(manifest)):
+          +            self.helpers()
+          +            self.write(name, "two")
+          +            with self.assertRaisesRegex(SystemExit, "older: FilmService[.]"):
+          +                self.check()
+          +            self.assertEqual(self.helpers(), ["FilmService"])
+          +            self.assertEqual(self.helpers(), [])
+          +
+          +    def test_dependent_manifest_can_use_an_excluded_swift_file(self):
+          +        name = "packages/Loom/Sources/Interface/WindowsRecognitionService.swift"
+          +        self.write(name, "one")
+          +        def manifest(folder, environment):
+          +            if folder.name == "Films":
+          +                return {"targets": [{"name": "FilmService", "settings": [{"define": (self.root / name).read_text()}]}]}
+          +            return self.excluded_swift_manifest(folder, environment)
+          +        with patch.object(LinkedSources, "ask", staticmethod(self.excluded_swift_description())), \
+          +                patch.object(LinkedSources, "dump", staticmethod(manifest)):
+          +            self.helpers()
+          +            self.write(name, "two")
+          +            with self.assertRaisesRegex(SystemExit, "older: FilmService[.]"):
+          +                self.check()
+          +            self.assertEqual(self.helpers(), ["FilmService"])
+          +            self.assertEqual(self.helpers(), [])
+          +
+          +    def test_unavailable_evaluated_manifest_keeps_the_source_input(self):
+          +        name = "packages/Loom/Sources/Interface/WindowsRecognitionService.swift"
+          +        self.write(name, "one")
+          +        with patch.object(LinkedSources, "ask", staticmethod(self.excluded_swift_description())), \
+          +                patch.object(LinkedSources, "dump", side_effect=OSError("unavailable")):
+          +            self.helpers()
+          +            self.write(name, "two")
+          +            self.assertEqual(self.helpers(), ["FilmService"])
+           
+               def test_sources_named_by_swiftpm_count_even_when_git_ignores_them(self):
+                   local = "packages/Loom/Sources/Interface/build/Local Value.swift"
+          PATCH
+      - name: Baseline native SwiftBuild (real executable)
+        run: |
+          set -euxo pipefail
+          export PATH="$HOME/swift-6.4.4-RELEASE-ubuntu24.04/usr/bin:$PATH"
+          python "$RUNNER_TEMP/compare-excludes.py" baseline-current | tee "$RUNNER_TEMP/helper-fingerprint/baseline.log"
+      - name: Apply exact patch, run tests and native SwiftBuild
+        run: |
+          set -euxo pipefail
+          export PATH="$HOME/swift-6.4.4-RELEASE-ubuntu24.04/usr/bin:$PATH"
+          git apply --check "$RUNNER_TEMP/excluded-helper.patch"
+          git apply "$RUNNER_TEMP/excluded-helper.patch"
+          git diff --check
+          (cd packages/TelegramHost && python -m unittest -q test_build test_native_outputs test_unchanged)
+          python "$RUNNER_TEMP/compare-excludes.py" current-lazy | tee "$RUNNER_TEMP/helper-fingerprint/fixed.log"
+          python "$RUNNER_TEMP/compare-dynamic.py" current-lazy | tee "$RUNNER_TEMP/helper-fingerprint/dynamic.log"
+          python "$RUNNER_TEMP/compare-cross-dynamic.py" current-lazy | tee "$RUNNER_TEMP/helper-fingerprint/cross-dynamic.log"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: helper-fingerprint-evidence
+          path: ${{ runner.temp }}/helper-fingerprint/*.log
