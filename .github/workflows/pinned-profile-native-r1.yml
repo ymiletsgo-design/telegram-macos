@@ -1,0 +1,76 @@
+name: Pinned and profile Rust switches
+on:
+  push:
+    branches: [qa/studio-snapshot-native-r3]
+    paths: ['.github/workflows/pinned-profile-native-r1.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'ymiletsgo-design/telegram-macos' && github.actor == 'ymiletsgo-design'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: [pinned, profile]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: true
+      - name: Materialize validated patch and run native Rust tests
+        env:
+          LANE: ${{ matrix.lane }}
+        run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD~1)" = 603f34ac17c147ba70a13c5dada5b80ff8dfe91b
+          base=986ea45c49bbfab423dc18e21a3bc108bbab1d09
+          base64 -d <<'PATCH' | xz -d > "$RUNNER_TEMP/patches"
+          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
+          PATCH
+          case "$LANE" in
+          pinned)
+            target=refs/heads/port/pinned-preview-pieces-switch-v1
+            source=rust/app/src/text_runs.rs
+            message='Switch pinned message preview intervals to Rust'
+            head -c 10871 "$RUNNER_TEMP/patches" > "$RUNNER_TEMP/switch.patch"
+            echo "821ba3301ae6c80f3ff7a31bb46a6490f5063ae6321c0a2a396e1e1668b7a0b0  $RUNNER_TEMP/switch.patch" | sha256sum --check
+            ;;
+          profile)
+            target=refs/heads/port/profile-segments-switch-v1
+            source=rust/app/src/profile_segments.rs
+            message='Switch profile text segments to Rust'
+            tail -c 16611 "$RUNNER_TEMP/patches" > "$RUNNER_TEMP/switch.patch"
+            echo "82f86927cc7674887765d467f634971eee5d578a75dc66d8902566c6f04bbd5b  $RUNNER_TEMP/switch.patch" | sha256sum --check
+            ;;
+          *) exit 2 ;;
+          esac
+          test -z "$(git ls-remote origin "$target")"
+          git config core.autocrlf false
+          git fetch --no-tags --depth=1 https://github.com/TelegramMessenger/telegram-macos.git "$base"
+          git checkout --detach "$base"
+          test "$(git rev-parse HEAD)" = "$base"
+          git apply --index --whitespace=error --check "$RUNNER_TEMP/switch.patch"
+          git apply --index --whitespace=error "$RUNNER_TEMP/switch.patch"
+          git diff --cached --check
+          git diff --cached --stat
+          rustup toolchain install 1.96.1 --profile minimal
+          export RUSTUP_TOOLCHAIN=1.96.1
+          dir="$RUNNER_TEMP/native"
+          mkdir -p "$dir"
+          rustc --edition=2024 -O --crate-type rlib --crate-name telegram_characters rust/characters/src/lib.rs -o "$dir/libtelegram_characters.rlib"
+          rustc --edition=2024 -O --crate-type rlib --crate-name telegram_shared_links rust/shared-links/src/lib.rs -o "$dir/libtelegram_shared_links.rlib"
+          rustc --edition=2024 -O --crate-type rlib --crate-name telegram_text_runs rust/text-runs/src/lib.rs --extern telegram_characters="$dir/libtelegram_characters.rlib" --extern telegram_shared_links="$dir/libtelegram_shared_links.rlib" -L "$dir" -o "$dir/libtelegram_text_runs.rlib"
+          rustc --edition=2024 --test -O rust/text-runs/tests/segments.rs --extern telegram_text_runs="$dir/libtelegram_text_runs.rlib" -L "$dir" -o "$dir/segments"
+          "$dir/segments" | tee rust-tests.log
+          rustc --edition=2024 --test -O "$source" --extern telegram_text_runs="$dir/libtelegram_text_runs.rlib" -L "$dir" -o "$dir/bridge"
+          "$dir/bridge" | tee -a rust-tests.log
+          test -z "$(git diff --name-only)"
+          git diff --cached --check
+          git config user.name "$GITHUB_ACTOR"
+          git config user.email "$GITHUB_ACTOR_ID+$GITHUB_ACTOR@users.noreply.github.com"
+          git commit -m "$message" -m 'Local Swift parity and native Rust tests; full app pending.'
+          git push origin "HEAD:$target"
+          test "$(git ls-remote origin "$target" | cut -f1)" = "$(git rev-parse HEAD)"
+          git show --stat --oneline HEAD
