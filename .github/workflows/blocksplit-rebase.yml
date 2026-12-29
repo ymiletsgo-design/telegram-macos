@@ -1,0 +1,66 @@
+name: Quote and code overlap Rust caller switch
+on:
+  push:
+    branches: [qa/studio-snapshot-native-r3]
+    paths: ['.github/workflows/blocksplit-rebase.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'ymiletsgo-design/telegram-macos' && github.actor == 'ymiletsgo-design'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: true
+      - run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD~1)" = b3b0e7a5dd8d03ae33926cfc728fb7b94c5095cc
+          base=83fe8cfb706b0e8c75130bc1c616c536bba3f2dc
+          target=refs/heads/port/quote-block-overlap-r2
+          test -z "$(git ls-remote origin "$target")"
+          git config core.autocrlf false
+          git fetch --depth=1 --no-tags https://github.com/TelegramMessenger/telegram-macos.git "$base"
+          git checkout --detach "$base"
+          test "$(git rev-parse HEAD)" = "$base"
+          base64 -d <<'PATCH' | gzip -d > "$RUNNER_TEMP/blocksplit.patch"
+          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
+          PATCH
+          printf '%s  %s\n' '87e0bd60d750c9b79795aac33c4a7d3516b497d2115340cd123f8ef2ffb8030f' "$RUNNER_TEMP/blocksplit.patch" | sha256sum -c
+          git apply --check --exclude=packages/TelegramRust/Sources/CTelegramRust/telegram_rust.h --exclude=rust/app/src/lib.rs "$RUNNER_TEMP/blocksplit.patch"
+          git apply --index --exclude=packages/TelegramRust/Sources/CTelegramRust/telegram_rust.h --exclude=rust/app/src/lib.rs "$RUNNER_TEMP/blocksplit.patch"
+          sed -i '/^uint32_t telegram_bold_mark_plan/i uint32_t telegram_separate_block_entities(uint64_t id, const void *_Nonnull input, size_t count, void *_Nonnull output, size_t length);' packages/TelegramRust/Sources/CTelegramRust/telegram_rust.h
+          sed -i '/^mod bold_mark_plan;/i mod block_split;' rust/app/src/lib.rs
+          git add packages/TelegramRust/Sources/CTelegramRust/telegram_rust.h rust/app/src/lib.rs
+          git diff --cached --check
+          test "$(git rev-parse :packages/ChatModeTypes/Sources/ChatModeTypes/MessageTextUtils/ChatTextSpansBlocks.swift)" = 2644e75dfe23fa666d694ae26f1d709658e2d095
+          test "$(git rev-parse :packages/ChatModeTypes/Tests/ChatModeTypesTests/MessageTextUtils/ChatTextSpansBlocksTests.swift)" = 22d851d76e9298e52d1300f74efd1a35a9cdf82a
+          test "$(git rev-parse :packages/TelegramRust/Sources/CTelegramRust/telegram_rust.h)" = 808f34ae56f17ee494c30202289f2b3e5b44d50f
+          test "$(git rev-parse :rust/app/src/lib.rs)" = 944fe73066f8c4f56e38f6866f3f50df8e92f9fc
+          test "$(git rev-parse :rust/app/src/block_split.rs)" = e3301e2f187739ee45cf15cc251257135afb7c78
+          test "$(git rev-parse :rust/text-runs/src/blocks.rs)" = 0907b7f5f7e993b70c1e8205c1d129cad06df1bb
+          rustup toolchain install 1.96.1 --profile minimal
+          export RUSTUP_TOOLCHAIN=1.96.1
+          dir="$RUNNER_TEMP/native"
+          mkdir -p "$dir"
+          rustc --edition=2024 -O --crate-type rlib --crate-name telegram_characters rust/characters/src/lib.rs -o "$dir/libtelegram_characters.rlib"
+          rustc --edition=2024 -O --crate-type rlib --crate-name telegram_shared_links rust/shared-links/src/lib.rs -o "$dir/libtelegram_shared_links.rlib"
+          rustc --edition=2024 -O --crate-type rlib --crate-name telegram_text_runs rust/text-runs/src/lib.rs --extern telegram_characters="$dir/libtelegram_characters.rlib" --extern telegram_shared_links="$dir/libtelegram_shared_links.rlib" -L "$dir" -o "$dir/libtelegram_text_runs.rlib"
+          for t in rust/text-runs/tests/*.rs; do
+            rustc --edition=2024 -O --test "$t" --extern telegram_text_runs="$dir/libtelegram_text_runs.rlib" -L "$dir" -o "$dir/test"
+            "$dir/test"
+          done
+          sed '/^loom_bridge::border!/d' rust/app/src/block_split.rs > rust/app/src/blocksplit_wire_test.rs
+          rustc --edition=2024 -O --test rust/app/src/blocksplit_wire_test.rs --extern telegram_text_runs="$dir/libtelegram_text_runs.rlib" -L "$dir" -o "$dir/wire"
+          "$dir/wire"
+          rm rust/app/src/blocksplit_wire_test.rs
+          git diff --cached --stat
+          test -z "$(git diff --name-only)"
+          git config user.name "$GITHUB_ACTOR"
+          git config user.email "$GITHUB_ACTOR_ID+$GITHUB_ACTOR@users.noreply.github.com"
+          git commit -m 'Switch overlapping quote and code ownership to Rust' -m 'Keep source entity types and paragraph layout native. Full build not run.'
+          git push origin "HEAD:$target"
+          test "$(git ls-remote origin "$target" | cut -f1)" = "$(git rev-parse HEAD)"
+          git show --stat --oneline HEAD
