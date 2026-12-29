@@ -1,0 +1,62 @@
+name: Timecode and mention Rust caller switch
+on:
+  push:
+    branches: [qa/studio-snapshot-native-r3]
+    paths: ['.github/workflows/timecode-switch.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'ymiletsgo-design/telegram-macos' && github.actor == 'ymiletsgo-design'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: true
+      - run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD~1)" = 519dae0f3a62cd932631866f078818d815ecc372
+          base=995603b9e85f1dcc9205d570da1dccac49dc2ba4
+          target=refs/heads/port/message-timecode-mentions
+          test -z "$(git ls-remote origin "$target")"
+          git config core.autocrlf false
+          git fetch --depth=1 --no-tags https://github.com/TelegramMessenger/telegram-macos.git "$base"
+          git checkout --detach "$base"
+          test "$(git rev-parse HEAD)" = "$base"
+          base64 -d <<'PATCH' | gzip -d > "$RUNNER_TEMP/timecode.patch"
+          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
+          PATCH
+          printf '%s  %s\n' '58d03726e3207ad612d48511b8f483559af222491ec4d6bf084405e067e778dd' "$RUNNER_TEMP/timecode.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/timecode.patch"
+          git apply --index "$RUNNER_TEMP/timecode.patch"
+          git diff --cached --check
+          test "$(git rev-parse :packages/ChatCore/Sources/ChatMessageRules/MessageTimecode.swift)" = c65ce345bb7f8bc7cb90441c10267302c7814ff3
+          test "$(git rev-parse :packages/ChatCore/Tests/ChatMessageRulesTests/MessageTimecodeTests.swift)" = ba5596e0cac1cea09f56de6d06cd3731be41f672
+          test "$(git rev-parse :packages/TelegramRust/Sources/CTelegramRust/telegram_rust.h)" = cd3a82be943c6e294c974275c17080d6322b7aea
+          test "$(git rev-parse :rust/app/src/lib.rs)" = 32f09a2e51cf8f3396caaaf03b04861ad7f10708
+          test "$(git rev-parse :rust/app/src/message_timecodes.rs)" = 1c5d81f01d1e7d8c0131621d7b8db8cc057d99de
+          rustup toolchain install 1.96.1 --profile minimal
+          export RUSTUP_TOOLCHAIN=1.96.1
+          dir="$RUNNER_TEMP/native"
+          mkdir -p "$dir"
+          rustc --edition=2024 -O --crate-type rlib --crate-name telegram_characters rust/characters/src/lib.rs -o "$dir/libtelegram_characters.rlib"
+          rustc --edition=2024 -O --crate-type rlib --crate-name telegram_shared_links rust/shared-links/src/lib.rs -o "$dir/libtelegram_shared_links.rlib"
+          rustc --edition=2024 -O --crate-type rlib --crate-name telegram_text_runs rust/text-runs/src/lib.rs --extern telegram_characters="$dir/libtelegram_characters.rlib" --extern telegram_shared_links="$dir/libtelegram_shared_links.rlib" -L "$dir" -o "$dir/libtelegram_text_runs.rlib"
+          for t in rust/text-runs/tests/*.rs; do
+            rustc --edition=2024 -O --test "$t" --extern telegram_text_runs="$dir/libtelegram_text_runs.rlib" -L "$dir" -o "$dir/test"
+            "$dir/test"
+          done
+          sed '/^loom_bridge::border!/d' rust/app/src/message_timecodes.rs > rust/app/src/timecode_wire_test.rs
+          rustc --edition=2024 -O --test rust/app/src/timecode_wire_test.rs --extern telegram_text_runs="$dir/libtelegram_text_runs.rlib" -L "$dir" -o "$dir/wire"
+          "$dir/wire"
+          rm rust/app/src/timecode_wire_test.rs
+          git diff --cached --stat
+          test -z "$(git diff --name-only)"
+          git config user.name "$GITHUB_ACTOR"
+          git config user.email "$GITHUB_ACTOR_ID+$GITHUB_ACTOR@users.noreply.github.com"
+          git commit -m 'Switch message timecode and mention scans to Rust' -m 'Keep standalone parsing native and UTF-16 ranges exact. Full build not run.'
+          git push origin "HEAD:$target"
+          test "$(git ls-remote origin "$target" | cut -f1)" = "$(git rev-parse HEAD)"
+          git show --stat --oneline HEAD
