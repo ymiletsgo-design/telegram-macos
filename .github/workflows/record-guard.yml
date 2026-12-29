@@ -1,0 +1,58 @@
+name: Keep verified comparison recordings
+on:
+  push:
+    branches: [qa/studio-snapshot-native-r3]
+    paths: ['.github/workflows/record-guard.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'ymiletsgo-design/telegram-macos' && github.actor == 'ymiletsgo-design'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: true
+      - run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD~1)" = 08e8104adc38357aab1d4adc6aaf91948a8847f3
+          base=cc7ae8c3b197961641bd77a39737389768693d40
+          target=refs/heads/fix/comparison-record-guard
+          test -z "$(git ls-remote origin "$target")"
+          git config core.autocrlf false
+          git fetch --depth=1 --no-tags https://github.com/TelegramMessenger/telegram-macos.git "$base"
+          git checkout --detach "$base"
+          test "$(git rev-parse HEAD)" = "$base"
+          base64 -d <<'PATCH' | gzip -d > "$RUNNER_TEMP/guard.patch"
+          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
+          PATCH
+          printf '%s  %s\n' '704d988a0b7e53ab443f5260b145549a2290cf068a8f44ef386f7a77fe74e3ae' "$RUNNER_TEMP/guard.patch" | sha256sum -c
+          git apply --index --check "$RUNNER_TEMP/guard.patch"
+          git apply --index "$RUNNER_TEMP/guard.patch"
+          git diff --cached --check
+          test "$(git rev-parse :rust/caption-wire/compare.py)" = db8bc57267bf92daa686ca16fa9c195042e25666
+          test "$(git rev-parse :rust/morph-plan/compare.py)" = 5d15957a6ee673f2bff1f7544c024de71f0decad
+          test "$(git rev-parse :tools/tests/test_rust_compare_record.py)" = 8edb3e53f40ae9b475d3bcb9c7d8904e2a34b582
+          for crate in caption-wire morph-plan; do
+            cp "rust/$crate/compare.py" "$RUNNER_TEMP/$crate-fixed.py"
+            git show "$base:rust/$crate/compare.py" > "rust/$crate/compare.py"
+          done
+          for opt in '' -O; do
+            if python3 -B $opt tools/tests/test_rust_compare_record.py > "$RUNNER_TEMP/old.log" 2>&1; then exit 1; fi
+            cat "$RUNNER_TEMP/old.log"
+            grep -F 'FAILED (failures=2)' "$RUNNER_TEMP/old.log"
+          done
+          for crate in caption-wire morph-plan; do
+            cp "$RUNNER_TEMP/$crate-fixed.py" "rust/$crate/compare.py"
+          done
+          python3 -B tools/tests/test_rust_compare_record.py
+          python3 -B -O tools/tests/test_rust_compare_record.py
+          git diff --exit-code
+          git diff --cached --check
+          git config user.name "$GITHUB_ACTOR"
+          git config user.email "$GITHUB_ACTOR_ID+$GITHUB_ACTOR@users.noreply.github.com"
+          git commit -m 'Preserve verified comparison recordings on failure'
+          git push origin "HEAD:$target"
+          test "$(git ls-remote origin "$target" | cut -f1)" = "$(git rev-parse HEAD)"
