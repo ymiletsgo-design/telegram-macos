@@ -1,4 +1,4 @@
-name: Overlapping Swift helper fingerprint QA
+name: Guarded Swift helper fingerprint QA
 on:
   push:
     branches: [qa/helper-excluded-swift-overlap-20261229]
@@ -143,10 +143,47 @@ jobs:
            assert not current(); assert deploy('excluded edit changes define','two')==['Probe']
            excluded.write_text('windows one\n'); assert not current(); assert deploy('restore define','one')==['Probe']
           PYTHON
+          cat > "$RUNNER_TEMP/compare-inflight.py" <<'PYTHON'
+          import os,sys,subprocess as sp,tempfile,pathlib,time,json,hashlib,statistics
+          from unittest.mock import patch
+          base=pathlib.Path(os.environ['RUNNER_TEMP'])/'helper-fingerprint'; version=sys.argv[1]; sys.path.insert(0,str(pathlib.Path.cwd()/'packages/TelegramHost'))
+          import build
+          root=pathlib.Path(tempfile.mkdtemp(prefix=version+'-exclude-',dir=base)); pkg=root/'repo/packages/Probe'; output=root/'output'; ready=root/'scratch/helpers'; rootrepo=root/'repo'
+          for path in (pkg/'Sources/Probe',pkg/'Sources/Sibling',output): path.mkdir(parents=True)
+          (pkg/'Package.swift').write_text('''// swift-tools-version:6.0
+          import PackageDescription
+          import Foundation
+          let flag = (try? String(contentsOfFile: Context.packageDirectory+"/Sources/Probe/WindowsRecognitionService.swift", encoding:.utf8)) == "windows one\\n" ? "FIRST" : "SECOND"
+          let package=Package(name:"Probe",products:[.executable(name:"Probe",targets:["Probe"]),.executable(name:"Sibling",targets:["Sibling"])],targets:[.executableTarget(name:"Probe",exclude:["WindowsRecognitionService.swift"],swiftSettings:[.define(flag)]),.executableTarget(name:"Sibling")])
+          ''')
+          source=pkg/'Sources/Probe/main.swift'; source.write_text('#if FIRST\nprint("one")\n#else\nprint("two")\n#endif\n'); excluded=pkg/'Sources/Probe/WindowsRecognitionService.swift'; excluded.write_text('windows one\n'); (pkg/'Sources/Sibling/main.swift').write_text('print("sibling")\n'); (rootrepo/'grammars.dat').write_text('fixture'); (rootrepo/'.gitignore').write_text('.build/\n')
+          def shell(*args):return sp.check_output([str(x) for x in args],text=True).strip()
+          shell('git','init','-q',rootrepo);shell('git','-C',rootrepo,'add','.');shell('git','-C',rootrepo,'-c','user.name=Fixture','-c','user.email=fixture@example.invalid','commit','-qm','fixture')
+          original=build.run; calls=[]; edited=[]
+          def run(*args,**kwargs):
+           if args[:2]==('swift','build') and '--product' in args:
+            name=args[args.index('--product')+1];calls.append(name)
+            if name=='Probe' and not edited:
+             excluded.write_text('windows two\n');edited.append(True)
+           return original(*args,**kwargs)
+          def current():
+           build.tracked.cache_clear()
+           try: build.check_helpers(ready);return True
+           except SystemExit:return False
+          def deploy(label,expected='one'):
+           calls.clear();build.tracked.cache_clear();start=time.monotonic();result=build.build_helpers(output,2,ready,libraries=());duration=time.monotonic()-start
+           value=shell(output/'Probe');sibling=shell(output/'Sibling');assert value==expected and sibling=='sibling'; print('RESULT '+json.dumps({'version':version,'label':label,'seconds':round(duration,4),'calls':calls.copy(),'value':value,'sibling':sibling,'probe_sha':hashlib.sha256((output/'Probe').read_bytes()).hexdigest()}),flush=True);return calls.copy()
+          with patch.multiple(build,ROOT=rootrepo,PACKAGE=pkg,GRAMMARS=rootrepo/'grammars.dat',CALL_ENGINE=rootrepo/'core-xprojects/calls/build',HELPERS={'Probe':['Probe','Sibling']},HELPER_LIBRARIES=(),run=run,build_ffmpeg=lambda _:None):
+           assert deploy('in-flight excluded edit','two')==['Probe','Sibling']
+           assert not (ready/'Probe'/'swift-exclusions.json').exists()
+           assert not current()
+           assert deploy('refresh guarded record','two')==['Probe']
+           assert current()
+          PYTHON
           cat > "$RUNNER_TEMP/excluded-helper.patch" <<'PATCH'
           --- a/packages/TelegramHost/build.py
           +++ b/packages/TelegramHost/build.py
-          @@ -281,32 +281,142 @@
+          @@ -281,32 +281,158 @@
                return path
            
            
@@ -176,6 +213,7 @@ jobs:
           +                return {name: value for name, value in files.items() if not name.lower().endswith(".swift") or name in required}
           +            return files
           +
+          +        excluded_snapshots = {}
           +        def read_filtered(path):
           +            required = folders.get(path, frozenset())
           +            files = read_raw(path)
@@ -211,6 +249,9 @@ jobs:
           +                            if not other or any(t.get("pluginUsages") or t.get("type") in ("plugin", "macro") for t in other.get("targets", [])):
           +                                return files
           +                            evaluated[folder] = other
+          +                    # If the optional manifest is evaluated while SwiftPM is
+          +                    # building, it must not describe a newer excluded input.
+          +                    excluded_snapshots[path] = (required, unlisted_swift(files, required))
           +                    return {"files": {name: value for name, value in files.items() if name not in unlisted}, "manifests": [evaluated[folder] for folder in sorted(evaluated)]}
           +            return files
            
@@ -240,14 +281,14 @@ jobs:
           +                filtered = stamp.digest(paths, *options, read=read_filtered)
           +            except (KeyError, LookupError, OSError, ValueError, subprocess.CalledProcessError):
           +                filtered = None
-          +            return {"built": built, "raw": raw, "static": static, "filtered": filtered if filtered and filtered != raw else None}
+          +            return {"built": built, "raw": raw, "static": static, "filtered": filtered if filtered and filtered != raw else None}, excluded_snapshots
           +        if not cached or not static or static != cached["static"]:
           +            if observations is not None:
-          +                observations[name] = pool.submit(record, raw) if pool else record(raw)
+          +                observations[name] = pool.submit(record, raw) if pool else record(raw)[0]
           +            return raw
           +        # Only a potential excluded-source-only edit requires the evaluated
           +        # configuration before deciding to reuse an executable.
-          +        candidate = record(raw)
+          +        candidate, _ = record(raw)
           +        if candidate["filtered"] and candidate["filtered"] == cached["filtered"]:
           +            candidate["built"] = previous[0]
           +        if observations is not None:
@@ -259,6 +300,18 @@ jobs:
            
            
           -def fingerprints(sources=None):
+          +def unlisted_swift(files, required):
+          +    return {name: value for name, value in files.items() if name.lower().endswith(".swift") and name not in required}
+          +
+          +
+          +def exclusions_unchanged(snapshots):
+          +    try:
+          +        return all(unlisted_swift(stamp.contents(path, stamp.LEFT_OUT, required=required), required) == before
+          +                   for path, (required, before) in snapshots.items())
+          +    except (OSError, subprocess.CalledProcessError):
+          +        return False
+          +
+          +
           +def helper_fingerprint_record(folder, previous):
           +    if len(previous) != 1:
           +        return None
@@ -298,7 +351,7 @@ jobs:
            
            
            def is_ready(folder, name, known):
-          @@ -363,7 +473,7 @@
+          @@ -363,7 +489,7 @@
            
            
            def check_helpers(ready):
@@ -307,7 +360,7 @@ jobs:
                libraries = [name for script, name, sources, inside in HELPER_LIBRARIES if not rust_library(script, name, sources, inside=inside, build=False)]
                bundles = bundles_ready(ready)
                missing = libraries + [name for (_, name), one in known.items() if not bundles or not is_ready(ready / name, name, one)]
-          @@ -418,7 +528,13 @@
+          @@ -418,7 +544,13 @@
                build_ffmpeg(jobs)
                declared = set() if SYSTEM in ("Linux", "Windows") else None
                anyway = []
@@ -322,13 +375,15 @@ jobs:
                bundles = ready / "bundles"
                reused = False
                for (package, name), one in known.items():
-          @@ -441,6 +557,10 @@
+          @@ -441,6 +573,12 @@
                    for file in sources.values():
                        shutil.copytree(file, bundles / file.name)
                    stamp.finish(bundles, bundle_stamp(bundles))
           +    for name, record in observations.items():
           +        if not isinstance(record, dict):
-          +            record = record.result()
+          +            record, snapshots = record.result()
+          +            if not exclusions_unchanged(snapshots):
+          +                continue
           +        store_helper_fingerprint(ready / name, record)
                place_helpers(output, ready)
                if UNRECORDED and anyway:
@@ -423,7 +478,7 @@ jobs:
            from types import SimpleNamespace
            from unittest.mock import Mock, patch
            
-          @@ -362,6 +362,150 @@
+          @@ -362,6 +362,174 @@
                    self.assertEqual(self.helpers(), ["PhotoService", "FilmService"])
                    (self.root / "packages/Loom/Sources/Native/new.swift").unlink()
                    self.assertEqual(self.helpers(), ["PhotoService", "FilmService"])
@@ -511,6 +566,30 @@ jobs:
           +            self.assertEqual(self.helpers(), [])
           +            self.check()
           +
+          +    def test_a_manifest_evaluated_after_an_in_flight_excluded_edit_is_not_cached(self):
+          +        name = "packages/Loom/Sources/Interface/WindowsRecognitionService.swift"
+          +        self.write(name, "one")
+          +        edited = Event()
+          +        def run(*command, **kwargs):
+          +            if "--product" in command and "FilmService" in command:
+          +                self.write(name, "two")
+          +                edited.set()
+          +            return self.run_command(*command, **kwargs)
+          +        def manifest(folder, environment):
+          +            self.assertTrue(edited.wait(5))
+          +            result = self.excluded_swift_manifest(folder, environment)
+          +            result["targets"][0]["settings"] = [{"define": (self.root / name).read_text()}]
+          +            return result
+          +        with patch.object(LinkedSources, "ask", staticmethod(self.excluded_swift_description())):
+          +            with patch.object(build, "run", side_effect=run), patch.object(LinkedSources, "dump", side_effect=manifest):
+          +                self.helpers()
+          +            self.assertFalse((self.ready / "FilmService" / "swift-exclusions.json").exists())
+          +            with patch.object(LinkedSources, "dump", side_effect=manifest):
+          +                with self.assertRaisesRegex(SystemExit, "older: FilmService[.]"):
+          +                    self.check()
+          +                self.assertEqual(self.helpers(), ["FilmService"])
+          +                self.check()
+          +
           +    def test_a_plugin_can_still_observe_unlisted_swift(self):
           +        name = "packages/Loom/Sources/Interface/WindowsRecognitionService.swift"
           +        self.write(name, "one")
@@ -588,9 +667,10 @@ jobs:
           git apply "$RUNNER_TEMP/excluded-helper.patch"
           git diff --check
           (cd packages/TelegramHost && python -m unittest -q test_build test_native_outputs test_unchanged)
-          python "$RUNNER_TEMP/compare-excludes.py" current-overlap | tee "$RUNNER_TEMP/helper-fingerprint/fixed.log"
-          python "$RUNNER_TEMP/compare-dynamic.py" current-overlap | tee "$RUNNER_TEMP/helper-fingerprint/dynamic.log"
-          python "$RUNNER_TEMP/compare-cross-dynamic.py" current-overlap | tee "$RUNNER_TEMP/helper-fingerprint/cross-dynamic.log"
+          python "$RUNNER_TEMP/compare-excludes.py" current-guarded | tee "$RUNNER_TEMP/helper-fingerprint/fixed.log"
+          python "$RUNNER_TEMP/compare-dynamic.py" current-guarded | tee "$RUNNER_TEMP/helper-fingerprint/dynamic.log"
+          python "$RUNNER_TEMP/compare-cross-dynamic.py" current-guarded | tee "$RUNNER_TEMP/helper-fingerprint/cross-dynamic.log"
+          python "$RUNNER_TEMP/compare-inflight.py" current-guarded | tee "$RUNNER_TEMP/helper-fingerprint/inflight.log"
       - name: Recheck baseline timing after candidate
         run: |
           set -euxo pipefail
