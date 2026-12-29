@@ -1,0 +1,51 @@
+name: Call sound validation switch
+on:
+  push:
+    branches: [qa/studio-snapshot-native-r3]
+    paths: ['.github/workflows/call-sound-validation.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'ymiletsgo-design/telegram-macos' && github.actor == 'ymiletsgo-design'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: true
+      - run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD~1)" = 0a8004391d406632f369b672a2c1d7ec0ebd31d1
+          base=86a162a40b1b9e7865191e882e2082717d9c20b3
+          target=refs/heads/port/call-sound-validation
+          test -z "$(git ls-remote origin "$target")"
+          git config core.autocrlf false
+          git fetch --depth=1 --no-tags https://github.com/TelegramMessenger/telegram-macos.git "$base"
+          git checkout --detach "$base"
+          base64 -d <<'PATCH' | gzip -d > "$RUNNER_TEMP/call-sound-validation.patch"
+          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
+          PATCH
+          printf '%s  %s\n' '5ae5c31f3187b2265d7a0875e581d7034d1d39320334a2f602de114d2c7af2c3' "$RUNNER_TEMP/call-sound-validation.patch" | sha256sum -c
+          git apply --index --check "$RUNNER_TEMP/call-sound-validation.patch"
+          git apply --index "$RUNNER_TEMP/call-sound-validation.patch"
+          git diff --cached --check
+          test "$(git rev-parse :packages/CallsMediaIsolation/Sources/CallParts/CallParts.swift)" = 0d284bed219c42636751cdca8b62dc229d383fc4
+          test "$(git rev-parse :packages/TelegramRust/Sources/CTelegramRust/telegram_rust.h)" = 4c3c3641ba76f4ceae1c6b3108b4fdd26801f04f
+          test "$(git rev-parse :rust/app/src/call_sound_validation.rs)" = 991b2842793eee436b4940599bb729235a9623d0
+          test "$(git rev-parse :rust/app/src/lib.rs)" = d3db4d14ef1b5bb2af6ead2b78431dd3f87e5720
+          test "$(git rev-parse :rust/call-parts/src/sound.rs)" = 683f55e018f78744e89e1367ac7e63c9b23e3756
+          test "$(git rev-parse :rust/call-parts/tests/sound.rs)" = 6368dc998f1fd59c1062711a894fd42ef33bae42
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          dir="$RUNNER_TEMP/call-parts-test"
+          mkdir -p "$dir"
+          cp -a rust/call-parts rust/isolated-payload rust/characters "$dir/"
+          cargo generate-lockfile --manifest-path "$dir/call-parts/Cargo.toml" --offline
+          cargo test --manifest-path "$dir/call-parts/Cargo.toml" --locked --offline --all-targets --release
+          git config user.name "$GITHUB_ACTOR"
+          git config user.email "$GITHUB_ACTOR_ID+$GITHUB_ACTOR@users.noreply.github.com"
+          git commit -m 'Validate bounded call sound replies through Rust'
+          git push origin "HEAD:$target"
+          test "$(git ls-remote origin "$target" | cut -f1)" = "$(git rev-parse HEAD)"
