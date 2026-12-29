@@ -1,0 +1,135 @@
+name: Rebase bold and validate UTF-16 clipboard
+on:
+  push:
+    branches: [qa/studio-snapshot-native-r3]
+    paths: ['.github/workflows/dual-bold-utf16.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'ymiletsgo-design/telegram-macos' && github.actor == 'ymiletsgo-design'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: [bold, utf16]
+    env:
+      LANE: ${{ matrix.lane }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: true
+      - run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD~1)" = 33ad03785c8b9a23de1f51682f73cf250afc0430
+          base=2de3a524000ecd91de8fe9ef2793291adda3d4ab
+          prior=446e189c7d151d45e89632c47ea587a3fa7c13ef
+          git config core.autocrlf false
+          if test "$LANE" = bold; then
+            target=refs/heads/port/service-bold-rust-rebased
+            git fetch --depth=1 --no-tags origin "$prior"
+          else
+            target=refs/heads/port/linux-clipboard-utf16
+          fi
+          test -z "$(git ls-remote origin "$target")"
+          git fetch --depth=1 --no-tags https://github.com/TelegramMessenger/telegram-macos.git "$base"
+          git checkout --detach "$base"
+          test "$(git rev-parse HEAD)" = "$base"
+          python3 - <<'PY'
+          from pathlib import Path
+          import os, subprocess
+          h=Path('packages/TelegramRust/Sources/CTelegramRust/telegram_rust.h')
+          m=Path('rust/app/src/lib.rs')
+          if os.environ['LANE']=='bold':
+              prior='446e189c7d151d45e89632c47ea587a3fa7c13ef'
+              files=['packages/ChatModeTypes/Sources/ChatModeTypes/MessageTextUtils/ChatTextSpans.swift','packages/ChatModeTypes/Sources/ChatModeTypes/MessageTextUtils/ChatTextComposer.swift','packages/ChatModeTypes/Tests/ChatModeTypesTests/MessageTextUtils/ExactTextEditsTests.swift','rust/app/src/bold_mark_plan.rs']
+              for f in files:
+                  Path(f).write_bytes(subprocess.check_output(['git','show',prior+':'+f]))
+              s=h.read_text();line='uint32_t telegram_text_runs(uint64_t id, const void *_Nonnull input, size_t count, void *_Nonnull output, size_t length);'
+              assert s.count(line)==1
+              h.write_text(s.replace(line,line+'\n'+line.replace('telegram_text_runs','telegram_bold_mark_plan')))
+              s=m.read_text();m.write_text(s.replace('mod text_runs;','mod text_runs;\nmod bold_mark_plan;').replace('    fill telegram_text_runs = text_runs::runs;','    fill telegram_text_runs = text_runs::runs;\n    fill telegram_bold_mark_plan = bold_mark_plan::map;'))
+          else:
+              s=h.read_text();h.write_text(s.replace('TELEGRAM_RUST_ANSWER(telegram_clipboard_latin1);','TELEGRAM_RUST_ANSWER(telegram_clipboard_latin1);\nTELEGRAM_RUST_ANSWER(telegram_clipboard_utf16);'))
+              s=m.read_text();m.write_text(s.replace('    answer telegram_clipboard_latin1 = clipboard_latin::decode;','    answer telegram_clipboard_latin1 = clipboard_latin::decode;\n    answer telegram_clipboard_utf16 = clipboard_latin::decode_utf16;'))
+              f=Path('rust/app/src/clipboard_latin.rs')
+              f.write_text(f.read_text()+'''
+          pub fn decode_utf16(id: u64, input: &[u8]) -> LoomBridgeAnswer {
+              bytes(|| telegram_clipboard_format::text(input, match id {0 => "text/plain;charset=utf-16", 1 => "text/plain;charset=utf-16le", 2 => "text/plain;charset=utf-16be", _ => return None}).map(String::into_bytes))
+          }
+          ''')
+              f=Path('packages/PlatformServices/Sources/PlatformLinux/DesktopClipboardFormat.swift');s=f.read_text()
+              old='''            guard data.count.isMultiple(of: 2) else { return nil }
+                      var end = data.endIndex
+                      while end > data.startIndex, data[end - 1] == 0, data[end - 2] == 0 { end -= 2 }
+                      return String(data: data[..<end], encoding: encoding)'''
+              new='''            let bytes = [UInt8](data)
+                      let order: UInt64 = encoding == .utf16LittleEndian ? 1 : (encoding == .utf16BigEndian ? 2 : 0)
+                      return telegram_clipboard_utf16(order, bytes, bytes.count).bytes.map { String(decoding: $0, as: UTF8.self) }'''
+              assert s.count(old)==1;f.write_text(s.replace(old,new))
+              f=Path('packages/PlatformServices/Tests/PlatformLinuxTests/DesktopPasteboardTests.swift');s=f.read_text()
+              anchor='    func testClipboardPrefersUTF8AndSkipsIncompleteUTF16() {'
+              test='''    func testUTF16ClipboardKeepsInteriorZerosAndRefusesUnpairedSurrogates() {
+                  let cases: [(String, Data, String?)] = [
+                      ("utf-16le", Data([65, 0, 0, 0, 66, 0, 0, 0]), "A\\0B"),
+                      ("utf-16be", Data([0, 65, 0, 0, 0, 66, 0, 0]), "A\\0B"),
+                      ("utf-16", Data([0xFF, 0xFE, 0x3D, 0xD8, 0, 0xDE, 0, 0]), "😀"),
+                      ("utf-16le", Data([0, 0xD8]), nil),
+                      ("utf-16be", Data([0xDC, 0]), nil),
+                  ]
+                  for (charset, data, expected) in cases {
+                      clipboard.copyElsewhere(["text/plain;charset=\\(charset)": data, "text/html;charset=\\(charset)": data])
+                      XCTAssertEqual(pasteboard.string(forType: .string), expected)
+                      XCTAssertEqual(pasteboard.data(forType: .html), expected.map { Data($0.utf8) })
+                  }
+              }
+
+          '''
+              assert s.count(anchor)==1;f.write_text(s.replace(anchor,test+anchor))
+          PY
+          git add -- packages rust/app/src
+          git diff --cached --check
+          rustup toolchain install 1.96.1 --profile minimal
+          export RUSTUP_TOOLCHAIN=1.96.1
+          dir="$RUNNER_TEMP/native"
+          mkdir -p "$dir"
+          rustc --edition=2024 -O --crate-type rlib --crate-name telegram_characters rust/characters/src/lib.rs -o "$dir/libtelegram_characters.rlib"
+          if test "$LANE" = bold; then
+            test "$(git rev-parse :packages/ChatModeTypes/Sources/ChatModeTypes/MessageTextUtils/ChatTextSpans.swift)" = 33eb422f0b9a57a504534be886b1996d8c0ef804
+            test "$(git rev-parse :packages/ChatModeTypes/Sources/ChatModeTypes/MessageTextUtils/ChatTextComposer.swift)" = 75bcf3b895ad93eacb18c1ee53a49787883b1264
+            test "$(git rev-parse :packages/ChatModeTypes/Tests/ChatModeTypesTests/MessageTextUtils/ExactTextEditsTests.swift)" = 7feca4145d45b244bc974d411dabf257c0a91730
+            test "$(git rev-parse :packages/TelegramRust/Sources/CTelegramRust/telegram_rust.h)" = 72fdee5eb9bd0a1b1b7df3ca21bb5f9a971a988f
+            test "$(git rev-parse :rust/app/src/lib.rs)" = c5aaf14a02bc55d27c4129166f9ce4f13e355bd9
+            test "$(git rev-parse :rust/app/src/bold_mark_plan.rs)" = 011be9890de0fcc7531ef72df884ad766ac64d5e
+            rustc --edition=2024 -O --crate-type rlib --crate-name telegram_shared_links rust/shared-links/src/lib.rs -o "$dir/libtelegram_shared_links.rlib"
+            rustc --edition=2024 -O --crate-type rlib --crate-name telegram_text_runs rust/text-runs/src/lib.rs --extern telegram_characters="$dir/libtelegram_characters.rlib" --extern telegram_shared_links="$dir/libtelegram_shared_links.rlib" -L "$dir" -o "$dir/libtelegram_text_runs.rlib"
+            rustc --edition=2024 -O --test rust/app/src/bold_mark_plan.rs --extern telegram_text_runs="$dir/libtelegram_text_runs.rlib" -L "$dir" -o "$dir/wire"
+            "$dir/wire"
+            for t in rust/text-runs/tests/*.rs; do
+              rustc --edition=2024 -O --test "$t" --extern telegram_text_runs="$dir/libtelegram_text_runs.rlib" -L "$dir" -o "$dir/test"
+              "$dir/test"
+            done
+            title='Switch service-message bold planning to Rust'
+          else
+            test "$(git rev-parse :packages/TelegramRust/Sources/CTelegramRust/telegram_rust.h)" = 929e19bbcb4fc175bf5b470d79c1e7addac155e9
+            test "$(git rev-parse :rust/app/src/lib.rs)" = e08079c7f51417928f1bb14668610da6ad72f65b
+            test "$(git rev-parse :rust/app/src/clipboard_latin.rs)" = 1a16d61f731aaa3e11510ecef566f9f45d5f7064
+            test "$(git rev-parse :packages/PlatformServices/Sources/PlatformLinux/DesktopClipboardFormat.swift)" = 03043cbcbfbe77ecbd02db858e388c93601f29ca
+            test "$(git rev-parse :packages/PlatformServices/Tests/PlatformLinuxTests/DesktopPasteboardTests.swift)" = ee07fc1c597c6009591d6fb0817f0b5dab3b7d9a
+            rustc --edition=2024 -O --crate-type rlib --crate-name telegram_clipboard_format rust/clipboard-format/src/lib.rs --extern telegram_characters="$dir/libtelegram_characters.rlib" -L "$dir" -o "$dir/libtelegram_clipboard_format.rlib"
+            for t in rust/clipboard-format/tests/*.rs; do
+              rustc --edition=2024 -O --test "$t" --extern telegram_clipboard_format="$dir/libtelegram_clipboard_format.rlib" -L "$dir" -o "$dir/test"
+              "$dir/test"
+            done
+            title='Switch Linux clipboard UTF-16 decoding to Rust'
+          fi
+          git diff --cached --stat
+          test -z "$(git diff --name-only)"
+          git config user.name "$GITHUB_ACTOR"
+          git config user.email "$GITHUB_ACTOR_ID+$GITHUB_ACTOR@users.noreply.github.com"
+          git commit -m "$title" -m 'Native comparisons passed. Full build not run.'
+          git push origin "HEAD:$target"
+          test "$(git ls-remote origin "$target" | cut -f1)" = "$(git rev-parse HEAD)"
+          git show --stat --oneline HEAD
