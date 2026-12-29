@@ -1,0 +1,85 @@
+name: Windows native archive fingerprint diagnosis
+on:
+  push:
+    branches: [qa/native-archive-win-diagnostic-20261229]
+    paths: ['.github/workflows/qa-native-win-diagnostic.yml']
+permissions:
+  contents: read
+jobs:
+  diagnose:
+    if: github.repository == 'ymiletsgo-design/telegram-macos' && github.actor == 'ymiletsgo-design'
+    runs-on: windows-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: TelegramMessenger/telegram-macos
+          ref: ed7107e48abcdfad214f79fcaa30de1a5471e81b
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Trace unchanged #7981 regression on Windows
+        run: |
+          cd packages/TelegramHost
+          python - <<'PY'
+          import os, sys, unittest, tempfile
+          from pathlib import Path
+          from unittest.mock import patch
+          import build, unchanged, test_native_outputs
+          print(sys.version)
+          original_override = build.native_override
+          original_footprint = unchanged.footprint
+          def fields(info):
+              return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+          def describe(folder):
+              for name in ('libclient_native.a','libclient_native.so','libclient_native.dylib','client_native.lib'):
+                  file = folder / name
+                  if not file.exists():
+                      continue
+                  try:
+                      with file.open('rb') as stream:
+                          before=fields(os.fstat(stream.fileno()))
+                          stream.read()
+                          after=fields(os.fstat(stream.fileno()))
+                      path=fields(file.stat())
+                      print('METADATA',build.SYSTEM,name,before,after,path, 'equal',before==after==path,flush=True)
+                  except OSError as e:
+                      print('META ERROR',type(e).__name__,e,flush=True)
+          def watched_override():
+              result=original_override()
+              value=os.environ.get('CLIENT_NATIVE_LIBRARY')
+              if value:
+                  print('OVERRIDE',build.SYSTEM,'valid',bool(result),flush=True)
+                  if result is False:
+                      describe(Path(value))
+              return result
+          def watched_footprint(*args,**kwargs):
+              try:
+                  return original_footprint(*args,**kwargs)
+              except OSError as e:
+                  print('FOOTPRINT ERROR',type(e).__name__,e,flush=True)
+                  raise
+          with patch.object(build,'native_override',watched_override),patch.object(unchanged,'footprint',watched_footprint):
+              test=test_native_outputs.NativeOutputTests('test_external_client_archive_is_a_link_input_not_a_source_directory')
+              result=unittest.TextTestRunner(verbosity=2).run(unittest.TestSuite([test]))
+          print('ORIGINAL RESULT',len(result.failures),len(result.errors),flush=True)
+          # Also reproduce the same file replacement in an isolated folder.
+          with tempfile.TemporaryDirectory() as folder:
+              root=Path(folder)
+              for system,name in [('Linux','libclient_native.a'),('Darwin','libclient_native.a'),('Windows','client_native.lib')]:
+                  with patch.object(build,'SYSTEM',system),patch.dict(os.environ,CLIENT_NATIVE_LIBRARY=folder):
+                      file=root/name
+                      file.write_bytes(b'first!')
+                      describe(root)
+                      print('DIRECT INITIAL',system, bool(original_override()),flush=True)
+                      time=file.stat().st_mtime_ns
+                      file.write_bytes(b'second')
+                      os.utime(file,ns=(time,time))
+                      describe(root)
+                      print('DIRECT EDIT',system,bool(original_override()),flush=True)
+                      file.unlink()
+                      print('DIRECT MISSING',system,bool(original_override()),flush=True)
+          PY
