@@ -1,7 +1,7 @@
-name: Linux Release offline stress chat baseline
+name: Linux Release idle CPU diagnosis
 on:
   push:
-    branches: [qa/stress-release-pin-r4]
+    branches: [qa/stress-idle-diagnose-r1]
     paths: ['.github/workflows/stress-baseline.yml']
 permissions:
   contents: read
@@ -43,7 +43,7 @@ jobs:
           lscpu | tee "$RUNNER_TEMP/stress-evidence/cpu.txt"
           df -h . | tee "$RUNNER_TEMP/stress-evidence/disk-before.txt"
           sudo apt-get update -q
-          sudo apt-get install -y -q xdotool clang-18 lld-18 llvm-18 cmake ninja-build meson nasm gperf make patch perl pkg-config libasound2-dev libpulse-dev libpipewire-0.3-dev libglib2.0-dev libgbm-dev libdrm-dev libegl-dev libgl-dev zlib1g-dev libx11-dev libxcomposite-dev libxdamage-dev libxext-dev libxfixes-dev libxrandr-dev libxtst-dev libfontconfig-dev libfreetype-dev libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libwebkit2gtk-4.1-dev mesa-vulkan-drivers weston xvfb wayland-utils ffmpeg pulseaudio pulseaudio-utils dbus-x11 imagemagick iproute2 util-linux x11-utils python3-gi python3-cryptography gir1.2-atspi-2.0 at-spi2-core
+          sudo apt-get install -y -q gdb xdotool clang-18 lld-18 llvm-18 cmake ninja-build meson nasm gperf make patch perl pkg-config libasound2-dev libpulse-dev libpipewire-0.3-dev libglib2.0-dev libgbm-dev libdrm-dev libegl-dev libgl-dev zlib1g-dev libx11-dev libxcomposite-dev libxdamage-dev libxext-dev libxfixes-dev libxrandr-dev libxtst-dev libfontconfig-dev libfreetype-dev libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libwebkit2gtk-4.1-dev mesa-vulkan-drivers weston xvfb wayland-utils ffmpeg pulseaudio pulseaudio-utils dbus-x11 imagemagick iproute2 util-linux x11-utils python3-gi python3-cryptography gir1.2-atspi-2.0 at-spi2-core
       - name: Build exact public Release sample-account app
         run: |
           set -euxo pipefail
@@ -64,7 +64,7 @@ jobs:
           sha256sum packages/TelegramHost/.build/release/Telegram | tee "$RUNNER_TEMP/stress-evidence/app.sha256"
           ldd packages/TelegramHost/.build/release/Telegram | tee "$RUNNER_TEMP/stress-evidence/app-ldd.log"
           df -h . | tee "$RUNNER_TEMP/stress-evidence/disk-after.txt"
-      - name: Profile actual offline chat on the running Release app
+      - name: Diagnose visible versus unmapped real sample app at rate zero
         run: |
           set -euxo pipefail
           export STRESS_CHAT_CACHE="$RUNNER_TEMP/stress-cache"
@@ -74,98 +74,115 @@ jobs:
           export XDG_RUNTIME_DIR="$RUNNER_TEMP/stress-runtime"
           mkdir -p "$XDG_RUNTIME_DIR"
           chmod 700 "$XDG_RUNTIME_DIR"
-          cat > "$RUNNER_TEMP/profile_stress.py" <<'PY'
+          cat > "$RUNNER_TEMP/damage.c" <<'C'
+          #include <X11/Xlib.h>
+          #include <X11/extensions/Xdamage.h>
+          #include <stdio.h>
+          #include <stdlib.h>
+          #include <time.h>
+          #include <unistd.h>
+          static double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec + t.tv_nsec / 1e9; }
+          int main(int argc, char **argv) {
+              if (argc != 3) return 2;
+              Display *d = XOpenDisplay(NULL); if (!d) return 3;
+              int event, error; if (!XDamageQueryExtension(d, &event, &error)) return 4;
+              Window w = strtoul(argv[1], NULL, 0); double end = now() + atof(argv[2]);
+              Damage damage = XDamageCreate(d, w, XDamageReportNonEmpty); XSync(d, False);
+              XDamageSubtract(d, damage, None, None); XSync(d, False);
+              unsigned long count = 0;
+              while (now() < end) {
+                  while (XPending(d)) { XEvent e; XNextEvent(d, &e); if (e.type == event + XDamageNotify) { count++; XDamageSubtract(d, damage, None, None); XFlush(d); } }
+                  struct timespec wait = {0, 10000000}; nanosleep(&wait, NULL);
+              }
+              printf("%lu\n", count); XDamageDestroy(d, damage); XCloseDisplay(d); return 0;
+          }
+          C
+          cc -O2 "$RUNNER_TEMP/damage.c" -lXdamage -lX11 -o "$RUNNER_TEMP/damage"
+          export DAMAGE_PROBE="$RUNNER_TEMP/damage"
+          cat > "$RUNNER_TEMP/idle_probe.py" <<'PYCODE'
           import json, os, pathlib, statistics, subprocess, time
-          cache = pathlib.Path(os.environ["STRESS_CHAT_CACHE"])
           out = pathlib.Path(os.environ["STRESS_EVIDENCE"])
-          binary = os.environ["STRESS_BINARY"]
+          cache = pathlib.Path(os.environ["STRESS_CHAT_CACHE"])
+          binary, damage = os.environ["STRESS_BINARY"], os.environ["DAMAGE_PROBE"]
           tool = ["python3", "-B", "tools/stress-chat/stress-chat"]
-          hz = os.sysconf("SC_CLK_TCK")
-          page = os.sysconf("SC_PAGE_SIZE")
-          report = []
+          hz, page = os.sysconf("SC_CLK_TCK"), os.sysconf("SC_PAGE_SIZE")
           def run(args, timeout=30, check=True):
               return subprocess.run(args, text=True, capture_output=True, timeout=timeout, check=check)
-          def ticks(path):
+          def stats(path):
               fields = pathlib.Path(path).read_text().rsplit(")", 1)[1].split()
-              return int(fields[11]) + int(fields[12]), int(fields[21]) * page
-          def measure(pid, window, seconds, scroll):
-              begin, _ = ticks(f"/proc/{pid}/stat")
-              main0, _ = ticks(f"/proc/{pid}/task/{pid}/stat")
-              start = time.monotonic()
-              rss = []
-              next_scroll = start
-              step = 0
-              while time.monotonic() - start < seconds:
-                  now = time.monotonic()
-                  if scroll and now >= next_scroll:
-                      direction = 4 if (step // 24) % 2 == 0 else 5
-                      run(["xdotool", "mousemove", "--window", window, "660", "350", "click", str(direction)])
-                      step += 1
-                      next_scroll += 0.125
-                  _, resident = ticks(f"/proc/{pid}/stat")
-                  rss.append(resident)
-                  time.sleep(0.06)
-              end, _ = ticks(f"/proc/{pid}/stat")
-              main1, _ = ticks(f"/proc/{pid}/task/{pid}/stat")
-              elapsed = time.monotonic() - start
-              return {"wall_seconds": elapsed, "cpu_pct_one_core": (end-begin)/hz/elapsed*100,
-                      "main_cpu_pct_one_core": (main1-main0)/hz/elapsed*100,
-                      "rss_peak_mib": max(rss)/2**20, "rss_median_mib": statistics.median(rss)/2**20,
-                      "wheel_events": step}
-          for rate in (0, 10, 100):
-              for rep in range(3):
-                  case = f"rate-{rate}-rep-{rep}"
-                  command = tool + ["open", "--app", binary, "--hard", "--count", "300", "--rate", str(rate)]
-                  record = {"case": case, "command": command}
+              return int(fields[11])+int(fields[12]), int(fields[21])*page
+          def threads(pid):
+              rows = {}
+              for t in pathlib.Path(f"/proc/{pid}/task").iterdir():
+                  try: rows[int(t.name)] = (stats(t/"stat")[0], (t/"comm").read_text().strip())
+                  except (FileNotFoundError, ProcessLookupError): pass
+              return rows
+          def window_for(pid):
+              for _ in range(60):
+                  wins = run(["xdotool","search","--onlyvisible","--pid",str(pid)],check=False).stdout.split()
+                  if wins: return wins[0]
+                  time.sleep(1)
+              raise RuntimeError(f"No visible sample window for {pid}")
+          def mapped(window):
+              return run(["xwininfo","-id",window],check=False).stdout
+          def measure(pid, window, name, seconds=60):
+              before, _ = stats(f"/proc/{pid}/stat"); t0 = threads(pid)
+              p = subprocess.Popen([damage,window,str(seconds)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+              start=time.monotonic(); rss=[]
+              while time.monotonic()-start<seconds:
+                  _, mem=stats(f"/proc/{pid}/stat");rss.append(mem);time.sleep(0.10)
+              end,_=stats(f"/proc/{pid}/stat"); t1=threads(pid);elapsed=time.monotonic()-start
+              stdout,stderr=p.communicate(timeout=10)
+              visible=[{"tid":tid,"name":name,"cpu_pct_one_core":(t1[tid][0]-old)/hz/elapsed*100} for tid,(old,name) in t0.items() if tid in t1]
+              result={"phase":name,"pid":pid,"elapsed":elapsed,"cpu_pct_one_core":(end-before)/hz/elapsed*100,"main_cpu_pct_one_core":next((r["cpu_pct_one_core"] for r in visible if r["tid"]==pid),None),"rss_median_mib":statistics.median(rss)/2**20,"damage_notifications":int(stdout.strip()) if p.returncode==0 and stdout.strip().isdigit() else None,"damage_error":stderr if p.returncode else None,"thread_cpu":sorted(visible,key=lambda x:-x["cpu_pct_one_core"])[:12],"map_state":mapped(window).split("Map State:")[-1].splitlines()[0].strip()}
+              print(json.dumps(result),flush=True);return result
+          def stacks(pid,label):
+              for i in range(3):
                   try:
-                      result = run(command, timeout=180,check=False)
-                      (out / f"{case}-open.log").write_text(result.stdout + result.stderr)
-                      if result.returncode != 0: raise RuntimeError(f"official stress launcher exited {result.returncode}")
-                      state = json.loads((cache / "running.json").read_text())
-                      pid = int(state["pid"])
-                      windows = run(["xdotool", "search", "--onlyvisible", "--pid", str(pid)], check=False).stdout.split()
-                      if not windows: raise RuntimeError("no visible sample-app window")
-                      window = windows[0]
-                      run(["xdotool", "windowsize", window, "900", "640"], check=False)
-                      time.sleep(3)
-                      record["window"] = run(["xdotool", "getwindowgeometry", "--shell", window]).stdout
-                      if rep == 0: run(["import", "-window", window, str(out / f"{case}-before.png")], check=False)
-                      record["idle"] = measure(pid, window, 12, False)
-                      record["scroll"] = measure(pid, window, 16, True)
-                      if rep == 0: run(["import", "-window", window, str(out / f"{case}-after.png")], check=False)
-                      if rate == 100 and rep == 0:
-                          try:
-                              profile = run(["perf", "record", "-p", str(pid), "-F", "49", "-g", "-o", str(out/"perf.data"), "--", "sleep", "12"], timeout=25, check=False)
-                              (out/"perf-record.log").write_text(profile.stdout+profile.stderr)
-                              if profile.returncode == 0:
-                                  p = run(["perf","report","--stdio","-i",str(out/"perf.data"),"--percent-limit","1"],timeout=30,check=False)
-                                  (out/"perf-report.txt").write_text(p.stdout+p.stderr)
-                          except (FileNotFoundError, subprocess.TimeoutExpired) as exc:
-                              (out/"perf-record.log").write_text(str(exc))
-                  except Exception as exc:
-                      record["error"] = repr(exc)
-                  finally:
-                      for p in cache.glob("*.log"):
-                          if p.is_file(): (out/f"{case}-{p.name}").write_bytes(p.read_bytes())
-                      try:
-                          stopped = run(tool+["stop"],timeout=45,check=False)
-                          (out/f"{case}-stop.log").write_text(stopped.stdout+stopped.stderr)
-                      except Exception as exc: record["stop_error"]=repr(exc)
-                      report.append(record)
-                      (out/"baseline.json").write_text(json.dumps(report,indent=2))
-                      print(json.dumps(record),flush=True)
-          ok = [r for r in report if "scroll" in r and "idle" in r]
-          if len(ok) != 9:
-              raise SystemExit(f"Only {len(ok)}/9 cases produced actual measurements")
-          for rate in (0, 10, 100):
-              for phase in ("idle", "scroll"):
-                  rows = [r[phase] for r in ok if r["case"].startswith(f"rate-{rate}-")]
-                  print(rate, phase, {k: statistics.median(row[k] for row in rows) for k in rows[0]}, flush=True)
-          PY
-          xvfb-run -a -s '-screen 0 1280x800x24' dbus-run-session -- bash -c 'pulseaudio --start --exit-idle-time=-1 || true; python3 -B "$RUNNER_TEMP/profile_stress.py"'
+                      x=run(["sudo","-n","gdb","-q","-n","-batch","-p",str(pid),"-ex","set pagination off","-ex","info threads","-ex","thread apply all bt 16","-ex","detach"],timeout=45,check=False)
+                      (out/f"{label}-stack-{i}.txt").write_text(f"exit={x.returncode}\n"+x.stdout+x.stderr)
+                  except (OSError,subprocess.TimeoutExpired) as e: (out/f"{label}-stack-{i}.txt").write_text(repr(e))
+                  time.sleep(0.2)
+          report=[]
+          def record(pid,window,name):
+              report.append(measure(pid,window,name));(out/"idle-diagnose.json").write_text(json.dumps(report,indent=2))
+          def shot(window, name):
+              run(["import","-window",window,str(out/f"{name}.png")],check=False)
+          command=tool+["open","--app",binary,"--hard","--count","300","--rate","0"]
+          opened=run(command,timeout=180,check=False);(out/"stress-open.log").write_text(opened.stdout+opened.stderr)
+          if opened.returncode: raise RuntimeError("Official stress launcher failed")
+          try:
+              pid=int(json.loads((cache/"running.json").read_text())["pid"]);w=window_for(pid)
+              run(["xdotool","windowsize",w,"900","640"],check=False); time.sleep(20);shot(w,"stress-visible")
+              record(pid,w,"stress-visible-rate0");stacks(pid,"stress-visible-rate0")
+              run(["xdotool","windowunmap",w]);time.sleep(5)
+              if "IsUnMapped" not in mapped(w): raise RuntimeError("Stress window did not unmap")
+              record(pid,w,"stress-unmapped-rate0");stacks(pid,"stress-unmapped-rate0")
+              run(["xdotool","windowmap",w]);time.sleep(15)
+              if "IsViewable" not in mapped(w): raise RuntimeError("Stress window did not remap")
+              record(pid,w,"stress-remapped-rate0")
+          finally:
+              stopped=run(tool+["stop"],timeout=45,check=False);(out/"stress-stop.log").write_text(stopped.stdout+stopped.stderr)
+          control=out/"isolated-control";control.mkdir();seed=control/"sample";seed.mkdir(); home=control/"root";home.mkdir()
+          env={k:v for k,v in os.environ.items() if not k.startswith(("TG_OFFLINE_SEED","TGDEV_"))};env.update(TG_RUST_ONLY="1",TG_OFFLINE_SEED_ONLINE="1",SWIFT_DETERMINISTIC_HASHING="1")
+          with (out/"control-app.log").open("w") as log:
+              p=subprocess.Popen([binary,"--root",str(home),"--sample",str(seed),"--day"],env=env,stdout=log,stderr=subprocess.STDOUT,start_new_session=True)
+              try:
+                  w=window_for(p.pid);run(["xdotool","windowsize",w,"900","640"],check=False);time.sleep(20);shot(w,"ordinary-sample-visible")
+                  record(p.pid,w,"ordinary-sample-visible");stacks(p.pid,"ordinary-sample-visible")
+              finally:
+                  if p.poll() is None:
+                      p.terminate()
+                      try: p.wait(timeout=10)
+                      except subprocess.TimeoutExpired: p.kill();p.wait()
+          if len(report)!=4: raise SystemExit("Incomplete diagnostic")
+          PYCODE
+          xvfb-run -a -s '-screen 0 1280x800x24' dbus-run-session -- bash -c 'pulseaudio --start --exit-idle-time=-1 || true; python3 -B "$RUNNER_TEMP/idle_probe.py"'
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: stress-baseline-175859d
-          path: ${{ runner.temp }}/stress-evidence/
+          name: stress-idle-diagnose-175859d
+          path: |
+            ${{ runner.temp }}/stress-evidence/
+            !${{ runner.temp }}/stress-evidence/isolated-control/**
           retention-days: 7
