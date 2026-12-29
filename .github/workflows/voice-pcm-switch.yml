@@ -1,0 +1,61 @@
+name: Voice PCM Rust caller switch
+on:
+  push:
+    branches: [qa/studio-snapshot-native-r3]
+    paths: ['.github/workflows/voice-pcm-switch.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'ymiletsgo-design/telegram-macos' && github.actor == 'ymiletsgo-design'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: true
+      - run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD~1)" = a18589aa7b8b9579c111940ad0ad7ca65a055566
+          base=25c4124183d5e4feefd840e0e960ad4f7361e732
+          target=refs/heads/port/voice-pcm-bytes
+          test -z "$(git ls-remote origin "$target")"
+          git config core.autocrlf false
+          git fetch --depth=1 --no-tags https://github.com/TelegramMessenger/telegram-macos.git "$base"
+          git checkout --detach "$base"
+          test "$(git rev-parse HEAD)" = "$base"
+          base64 -d <<'PATCH' | gzip -d > "$RUNNER_TEMP/pcm.patch"
+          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
+          PATCH
+          printf '%s  %s\n' '9464551af9eef8f7377f8d0bdf38f1d0e16c604789abbd9d99f96e99a58358aa' "$RUNNER_TEMP/pcm.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/pcm.patch"
+          git apply --index "$RUNNER_TEMP/pcm.patch"
+          git diff --cached --check
+          test "$(git rev-parse :rust/app/Cargo.toml)" = 364de21110167d80251efd602cd2eaac2ca14ae6
+          test "$(git rev-parse :rust/Cargo.lock)" = d07ad6aa3e2c3cf89eea89829a6c690c389215b5
+          test "$(git rev-parse :rust/app/src/lib.rs)" = adbce7dd85f6b92fbe4ffa583fd0360aada10a1c
+          test "$(git rev-parse :packages/TelegramRust/Sources/CTelegramRust/telegram_rust.h)" = ea09c55f051a0dd523fcfa1c443bb87b8b9d1649
+          test "$(git rev-parse :packages/MediaRecorder/Sources/VoiceRecording/RecorderPCM.swift)" = 76f6360b3a87c89c4f0791464ac2ed300a450651
+          test "$(git rev-parse :packages/MediaRecorder/Tests/VoiceRecordingTests/RecorderPCMTests.swift)" = 5c26a86431e5e23348ce100d6c285bc60f218349
+          test "$(git rev-parse :rust/app/src/voice_pcm.rs)" = e3f3063e23cd9c9bc336abceac5d082cae9b24b3
+          rustup toolchain install 1.96.1 --profile minimal
+          export RUSTUP_TOOLCHAIN=1.96.1
+          dir="$RUNNER_TEMP/native"
+          mkdir -p "$dir"
+          rustc --edition=2024 -O --crate-type rlib --crate-name telegram_voice_pcm rust/voice-pcm/src/lib.rs -o "$dir/libtelegram_voice_pcm.rlib"
+          for t in rust/voice-pcm/tests/*.rs; do
+            rustc --edition=2024 -O --test "$t" --extern telegram_voice_pcm="$dir/libtelegram_voice_pcm.rlib" -L "$dir" -o "$dir/test"
+            "$dir/test"
+          done
+          sed '/^loom_bridge::border!/d' rust/app/src/voice_pcm.rs > "$dir/wire.rs"
+          rustc --edition=2024 -O --test "$dir/wire.rs" --extern telegram_voice_pcm="$dir/libtelegram_voice_pcm.rlib" -L "$dir" -o "$dir/wire"
+          "$dir/wire"
+          git diff --cached --stat
+          test -z "$(git diff --name-only)"
+          git config user.name "$GITHUB_ACTOR"
+          git config user.email "$GITHUB_ACTOR_ID+$GITHUB_ACTOR@users.noreply.github.com"
+          git commit -m 'Switch recorder PCM16 byte conversion to Rust' -m 'Exact signed samples and odd tail preserved. Full build not run.'
+          git push origin "HEAD:$target"
+          test "$(git ls-remote origin "$target" | cut -f1)" = "$(git rev-parse HEAD)"
+          git show --stat --oneline HEAD
