@@ -1,0 +1,58 @@
+name: Lottie transport validation
+on:
+  push:
+    branches: [qa/studio-snapshot-native-r3]
+    paths: ['.github/workflows/lottie-validation-switch.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'ymiletsgo-design/telegram-macos' && github.actor == 'ymiletsgo-design'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: true
+      - run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD~1)" = 498124c34e36fdba0dbda64c3677337c55b3f7ca
+          base=13084694b396e0e35d35a4f03fe60443364595e3
+          target=refs/heads/port/lottie-transport-validation
+          test -z "$(git ls-remote origin "$target")"
+          git config core.autocrlf false
+          git fetch --depth=1 --no-tags https://github.com/TelegramMessenger/telegram-macos.git "$base"
+          git checkout --detach "$base"
+          base64 -d <<'PATCH' | gzip -d > "$RUNNER_TEMP/lottie.patch"
+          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
+          PATCH
+          printf '%s  %s\n' '267b7554e50e5de3003dcdae4153fea5a96249f0de5e0af1826485a2d63b0db6' "$RUNNER_TEMP/lottie.patch" | sha256sum -c
+          git apply --index --check "$RUNNER_TEMP/lottie.patch"
+          git apply --index "$RUNNER_TEMP/lottie.patch"
+          git diff --cached --check
+          test "$(git rev-parse :rust/Cargo.lock)" = 035b364b14d7762dcd7d14f9578e734a74802a85
+          test "$(git rev-parse :rust/lottie-request/compare.py)" = 65bc5812806520c3a19249a2a4f3f9c01f1a8e98
+          test "$(git rev-parse :rust/app/Cargo.toml)" = d9bf5fed7f2939db99af2e52ba93871807a73db3
+          test "$(git rev-parse :rust/app/src/lib.rs)" = 97a0c7d3de5d481119c520de91ddf32d0277a966
+          test "$(git rev-parse :packages/TelegramXPC/Package.swift)" = 46b1f871ae0ee7a4503092acebad8cecb4cb1f26
+          test "$(git rev-parse :packages/TelegramRust/Sources/CTelegramRust/telegram_rust.h)" = ae9914310efc8a3895d89e94febc91795ee7a707
+          test "$(git rev-parse :packages/TelegramXPC/Sources/LottieRenderCore/LottieIsolatedService.swift)" = 76ed8b316a04b80eb5ebd32eab4ea0d41b110d74
+          test "$(git rev-parse :packages/TelegramXPC/Sources/LottieRenderCore/LottiePayload.swift)" = 3bae1ce104c0d371af842a7c83d8386f0b4c6943
+          test "$(git rev-parse :packages/TelegramXPC/Tests/LottieRenderCoreTests/LottiePayloadTests.swift)" = 6caaece08fce5bcd20a902bcd116c96ddd0ab916
+          test "$(git rev-parse :rust/app/src/lottie_validation.rs)" = a5a1b99264e88f06e524b957e8d0a31e2f7e8a7e
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          dir="$RUNNER_TEMP/lottie-tests"
+          mkdir -p "$dir"
+          rustc --edition=2024 -O --crate-type rlib --crate-name telegram_lottie_request rust/lottie-request/src/lib.rs -o "$dir/libtelegram_lottie_request.rlib"
+          for t in rust/lottie-request/tests/*.rs; do
+            rustc --edition=2024 -O --test "$t" --extern telegram_lottie_request="$dir/libtelegram_lottie_request.rlib" -L "$dir" -o "$dir/test"
+            "$dir/test"
+          done
+          PYTHONPYCACHEPREFIX="$RUNNER_TEMP/cache" python3 -m py_compile rust/lottie-request/compare.py
+          git config user.name "$GITHUB_ACTOR"
+          git config user.email "$GITHUB_ACTOR_ID+$GITHUB_ACTOR@users.noreply.github.com"
+          git commit -m 'Validate Lottie transport requests and replies in Rust'
+          git push origin "HEAD:$target"
+          test "$(git ls-remote origin "$target" | cut -f1)" = "$(git rev-parse HEAD)"
