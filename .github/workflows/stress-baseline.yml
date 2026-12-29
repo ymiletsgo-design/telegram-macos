@@ -1,7 +1,7 @@
 name: Linux Release offline stress chat baseline
 on:
   push:
-    branches: [qa/studio-snapshot-native-r3]
+    branches: [qa/stress-release-pin-r4]
     paths: ['.github/workflows/stress-baseline.yml']
 permissions:
   contents: read
@@ -19,7 +19,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: TelegramMessenger/telegram-macos
-          ref: 8ca386698ec75209f397d9756ac380149c8079f5
+          ref: 175859d0d5903bed03e08b7a6dd7643fefd559f7
           fetch-depth: 1
           persist-credentials: false
       - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
@@ -30,7 +30,7 @@ jobs:
         run: |
           set -euxo pipefail
           mkdir -p "$RUNNER_TEMP/stress-evidence"
-          test "$(git rev-parse HEAD)" = 8ca386698ec75209f397d9756ac380149c8079f5
+          test "$(git rev-parse HEAD)" = 175859d0d5903bed03e08b7a6dd7643fefd559f7
           git rev-parse HEAD | tee "$RUNNER_TEMP/stress-evidence/telegram-pin.txt"
           git rev-parse HEAD:packages/Loom | tee "$RUNNER_TEMP/stress-evidence/loom-pin.txt"
           swift_bin="$HOME/swift-6.4.4-RELEASE-ubuntu24.04/usr/bin"
@@ -50,8 +50,13 @@ jobs:
           git submodule update --init --depth 1 -- packages/Loom third-party/widget-sandbox third-party/twidget submodules/libprisma submodules/tlottie submodules/tinyasr submodules/tg_owt submodules/tgcalls
           test "$(git -C packages/Loom rev-parse HEAD)" = "$(git rev-parse HEAD:packages/Loom)"
           git clone -q --filter=blob:none --single-branch --branch loom-macos-pin https://github.com/TelegramMessenger/Telegram-iOS.git submodules/telegram-ios
-          git -C submodules/telegram-ios checkout --detach 21b24371dfa974b65acda91691c2acdcbd637d48
+          git -C submodules/telegram-ios checkout --detach 2efda7549bf859b3dbb66d81012616d4b70ec80d
           git -C submodules/telegram-ios rev-parse HEAD | tee "$RUNNER_TEMP/stress-evidence/public-ios-pin.txt"
+          git rev-parse HEAD:submodules/telegram-ios | tee "$RUNNER_TEMP/stress-evidence/recorded-ios-gitlink.txt"
+          git diff --exit-code --ignore-submodules=all
+          git diff --cached --exit-code --ignore-submodules=all
+          git status --short | tee "$RUNNER_TEMP/stress-evidence/source-before-build.txt"
+          grep -q 'case textCustom(text: RichText' submodules/telegram-ios/submodules/TelegramCore/Sources/SyncCore/SyncCore_RichText.swift
           git -C submodules/telegram-ios submodule update --init --depth 1 -- third-party/mtproto-engine third-party/td/td submodules/ffmpeg third-party/opus
           python3 -B tools/engine/stage.py "$RUNNER_TEMP/engine" 2>&1 | tee "$RUNNER_TEMP/stress-evidence/engine-stage.log"
           python3 -B packages/TelegramHost/build.py --engine "$RUNNER_TEMP/engine" --configuration release --sample-account --jobs 3 > "$RUNNER_TEMP/stress-evidence/full-app-build.log" 2>&1 || { tail -180 "$RUNNER_TEMP/stress-evidence/full-app-build.log"; df -h .; exit 1; }
@@ -161,6 +166,6 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: stress-baseline-8ca3866
+          name: stress-baseline-175859d
           path: ${{ runner.temp }}/stress-evidence/
           retention-days: 7
