@@ -1,4 +1,4 @@
-name: Windows native archive fingerprint diagnosis
+name: Windows native archive handle identity QA
 on:
   push:
     branches: [qa/native-archive-win-diagnostic-20261229]
@@ -83,3 +83,50 @@ jobs:
                       file.unlink()
                       print('DIRECT MISSING',system,bool(original_override()),flush=True)
           PY
+      - name: Apply exact handle metadata fix and run archive regressions
+        run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD:packages/TelegramHost/build.py)" = d256ff21f9c0c61052d6bd0e2ae2249231a4b548
+          test "$(git rev-parse HEAD:packages/TelegramHost/test_native_outputs.py)" = c54a77bdfbab2fa3c7ef88d9400090f9fcc471c9
+          cat > "$RUNNER_TEMP/native-win.patch" <<'PATCH'
+          --- a/packages/TelegramHost/build.py
+          +++ b/packages/TelegramHost/build.py
+          @@ -753,7 +753,15 @@
+                               digest.update(block)
+                           if metadata(os.fstat(archive.fileno())) != before:
+                               return False
+          -            if metadata(file.stat()) != before:
+          +            # On Windows path stat reports creation time while handle stat
+          +            # may report the last change time. Reopen the named file and use
+          +            # the same kind of metadata on both handles.
+          +            if os.name == "nt":
+          +                with file.open("rb") as current:
+          +                    current_metadata = metadata(os.fstat(current.fileno()))
+          +            else:
+          +                current_metadata = metadata(file.stat())
+          +            if current_metadata != before:
+                           return False
+                       files.append([str(file.resolve()), before, digest.hexdigest()])
+                   except FileNotFoundError:
+          --- a/packages/TelegramHost/test_native_outputs.py
+          +++ b/packages/TelegramHost/test_native_outputs.py
+          @@ -222,7 +222,12 @@
+                           time = archive.stat().st_mtime_ns
+                           archive.write_bytes(b"second")
+                           os.utime(archive, ns=(time, time))
+          -                self.assertIsNone(unchanged.program(self.record, self.inputs()))
+          +                changed = self.inputs()
+          +                self.assertIsNotNone(changed)
+          +                self.assertNotEqual(changed, initial)
+          +                self.assertIsNone(unchanged.program(self.record, changed))
+          +                self.record_build(changed)
+          +                self.assertEqual(unchanged.program(self.record, self.inputs()), str(self.program))
+                           archive.unlink()
+                           self.assertIsNone(self.inputs())
+           
+          PATCH
+          git apply --check "$RUNNER_TEMP/native-win.patch"
+          git apply "$RUNNER_TEMP/native-win.patch"
+          git diff --check
+          cd packages/TelegramHost
+          python -m unittest -v test_native_outputs
