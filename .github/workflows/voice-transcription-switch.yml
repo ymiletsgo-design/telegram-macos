@@ -1,0 +1,61 @@
+name: Voice transcription PCM and resampler switch
+on:
+  push:
+    branches: [qa/studio-snapshot-native-r3]
+    paths: ['.github/workflows/voice-transcription-switch.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'ymiletsgo-design/telegram-macos' && github.actor == 'ymiletsgo-design'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: true
+      - run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD~1)" = a6432d556869947017fa525939df848f40e4f7ac
+          base=d60b7349882103106967803a9a5d2c2104b75d69
+          target=refs/heads/port/voice-transcription-resampler
+          test -z "$(git ls-remote origin "$target")"
+          git config core.autocrlf false
+          git fetch --depth=1 --no-tags https://github.com/TelegramMessenger/telegram-macos.git "$base"
+          git checkout --detach "$base"
+          test "$(git rev-parse HEAD)" = "$base"
+          base64 -d <<'PATCH' | gzip -d > "$RUNNER_TEMP/voice-switch.patch"
+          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
+          PATCH
+          printf '%s  %s\n' '9f8cad2915107470169b945ab54d6225d143319fbfa7d21c0c8217aecc4984e5' "$RUNNER_TEMP/voice-switch.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/voice-switch.patch"
+          git apply --index "$RUNNER_TEMP/voice-switch.patch"
+          git diff --cached --check
+          test "$(git rev-parse :packages/ChatUI/Package.swift)" = 738ccd0aeade4465f87fbd29eac24d60fed4af4f
+          test "$(git rev-parse :packages/ChatUI/Sources/ChatUI/VoiceTranscriptionDecoder.swift)" = 01a359ff92c3896745ff2cfac0aa6312610b21ec
+          test "$(git rev-parse :packages/TelegramRust/Sources/CTelegramRust/telegram_rust.h)" = 8bbe968016cc5cfcaef6fad74ce512905802b18b
+          test "$(git rev-parse :rust/app/src/speech_features.rs)" = b420a7301e68683b5b857791de710d2959d661dc
+          test "$(git rev-parse :rust/speech-features/src/lib.rs)" = f6ad87f4804f410277363c1c93629fed249300ca
+          test "$(git rev-parse :rust/speech-features/src/transcription.rs)" = 9c1c3e55df185343377f4e8d7627382cde66d3e8
+          test "$(git rev-parse :rust/speech-features/src/voice_prepared.rs)" = d08126c00f579049bab8b1cec923e7746e2d97d6
+          rustup toolchain install 1.96.1 --profile minimal
+          export RUSTUP_TOOLCHAIN=1.96.1
+          dir="$RUNNER_TEMP/native"
+          mkdir -p "$dir"
+          rustc --edition=2024 -O --crate-type rlib --crate-name telegram_speech_features rust/speech-features/src/lib.rs -o "$dir/libtelegram_speech_features.rlib"
+          rustc --edition=2024 -O --test rust/speech-features/src/lib.rs -o "$dir/unit"
+          "$dir/unit"
+          export CARGO_MANIFEST_DIR="$PWD/rust/speech-features"
+          for t in rust/speech-features/tests/*.rs; do
+            rustc --edition=2024 -O --test "$t" --extern telegram_speech_features="$dir/libtelegram_speech_features.rlib" -L "$dir" -o "$dir/test"
+            "$dir/test"
+          done
+          git diff --cached --stat
+          test -z "$(git diff --name-only)"
+          git config user.name "$GITHUB_ACTOR"
+          git config user.email "$GITHUB_ACTOR_ID+$GITHUB_ACTOR@users.noreply.github.com"
+          git commit -m 'Move voice transcription PCM preparation to Rust' -m 'Preserve native filter coefficient bits, packet prefixes and all supported rates. Full build not run.'
+          git push origin "HEAD:$target"
+          test "$(git ls-remote origin "$target" | cut -f1)" = "$(git rev-parse HEAD)"
+          git show --stat --oneline HEAD
