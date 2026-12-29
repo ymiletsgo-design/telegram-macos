@@ -1,0 +1,63 @@
+name: Service text bold Rust switch
+on:
+  push:
+    branches: [qa/studio-snapshot-native-r3]
+    paths: ['.github/workflows/bold-service-switch.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'ymiletsgo-design/telegram-macos' && github.actor == 'ymiletsgo-design'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: true
+      - name: Validate and publish service bold switch
+        run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD~1)" = a2c29979fad8ccc6a8dd19c3ed7dc33c8817efcd
+          base=6cdfea4a5dee5a095c12c62d6e8a1603b10d1117
+          target=refs/heads/port/service-bold-rust
+          test -z "$(git ls-remote origin "$target")"
+          git config core.autocrlf false
+          git fetch --depth=1 --no-tags https://github.com/TelegramMessenger/telegram-macos.git "$base"
+          git checkout --detach "$base"
+          test "$(git rev-parse HEAD)" = "$base"
+          base64 -d <<'PATCH' | gzip -d > "$RUNNER_TEMP/bold.patch"
+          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
+          PATCH
+          printf '%s  %s\n' '526642932911033d2a380eb8543881adbf76ee7a2e55e4a822f7d52e24b4486d' "$RUNNER_TEMP/bold.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/bold.patch"
+          git apply --index "$RUNNER_TEMP/bold.patch"
+          git diff --cached --check
+          test "$(git rev-parse :packages/ChatModeTypes/Sources/ChatModeTypes/MessageTextUtils/ChatTextSpans.swift)" = 33eb422f0b9a57a504534be886b1996d8c0ef804
+          test "$(git rev-parse :packages/ChatModeTypes/Sources/ChatModeTypes/MessageTextUtils/ChatTextComposer.swift)" = 75bcf3b895ad93eacb18c1ee53a49787883b1264
+          test "$(git rev-parse :packages/ChatModeTypes/Tests/ChatModeTypesTests/MessageTextUtils/ExactTextEditsTests.swift)" = 7feca4145d45b244bc974d411dabf257c0a91730
+          test "$(git rev-parse :packages/TelegramRust/Sources/CTelegramRust/telegram_rust.h)" = cdb68f92bbb6366d06391e797ae7d56dc5ff7239
+          test "$(git rev-parse :rust/app/src/lib.rs)" = 976e9a2a3d3cc2be91fd7cd5356d513f7a4995c9
+          test "$(git rev-parse :rust/app/src/bold_mark_plan.rs)" = 011be9890de0fcc7531ef72df884ad766ac64d5e
+          git diff --cached --stat
+          rustup toolchain install 1.96.1 --profile minimal
+          export RUSTUP_TOOLCHAIN=1.96.1
+          dir="$RUNNER_TEMP/native"
+          mkdir -p "$dir"
+          rustc --edition=2024 -O --crate-type rlib --crate-name telegram_characters rust/characters/src/lib.rs -o "$dir/libtelegram_characters.rlib"
+          rustc --edition=2024 -O --crate-type rlib --crate-name telegram_shared_links rust/shared-links/src/lib.rs -o "$dir/libtelegram_shared_links.rlib"
+          rustc --edition=2024 -O --crate-type rlib --crate-name telegram_text_runs rust/text-runs/src/lib.rs --extern telegram_characters="$dir/libtelegram_characters.rlib" --extern telegram_shared_links="$dir/libtelegram_shared_links.rlib" -L "$dir" -o "$dir/libtelegram_text_runs.rlib"
+          rustc --edition=2024 -O --test rust/app/src/bold_mark_plan.rs --extern telegram_text_runs="$dir/libtelegram_text_runs.rlib" -L "$dir" -o "$dir/wire"
+          "$dir/wire"
+          for t in rust/text-runs/tests/*.rs; do
+            rustc --edition=2024 -O --test "$t" --extern telegram_text_runs="$dir/libtelegram_text_runs.rlib" -L "$dir" -o "$dir/test"
+            "$dir/test"
+          done
+          test -z "$(git diff --name-only)"
+          git diff --cached --check
+          git config user.name "$GITHUB_ACTOR"
+          git config user.email "$GITHUB_ACTOR_ID+$GITHUB_ACTOR@users.noreply.github.com"
+          git commit -m 'Switch service-message bold planning to Rust' -m 'Keep source cells and links in Swift; 20000 comparisons. Full build not run.'
+          git push origin "HEAD:$target"
+          test "$(git ls-remote origin "$target" | cut -f1)" = "$(git rev-parse HEAD)"
+          git show --stat --oneline HEAD
