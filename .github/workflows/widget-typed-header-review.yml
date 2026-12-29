@@ -1,0 +1,58 @@
+name: Widget typed header validation
+on:
+  push:
+    branches: [qa/studio-snapshot-native-r3]
+    paths: ['.github/workflows/widget-typed-header-review.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'ymiletsgo-design/telegram-macos' && github.actor == 'ymiletsgo-design'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: true
+      - run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD~1)" = 355aa9e4a4ead7024fd04fefd773ea4c36a59902
+          base=16725b25c47ef95346d290b42d2e7d126792191a
+          target=refs/heads/port/widget-payload-validation
+          test "$(git ls-remote origin "$target" | cut -f1)" = "$base"
+          git config core.autocrlf false
+          git fetch origin "$target"
+          git checkout --detach "$base"
+          base64 -d <<'PATCH' | gzip -d > "$RUNNER_TEMP/widget.patch"
+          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
+          PATCH
+          printf '%s  %s\n' '6d3b3b8e152e70a595833647847115638704ed519a4d215461b23a4ecb49a278' "$RUNNER_TEMP/widget.patch" | sha256sum -c
+          git apply --index --check "$RUNNER_TEMP/widget.patch"
+          git apply --index "$RUNNER_TEMP/widget.patch"
+          git diff --cached --check
+          test "$(git rev-parse :packages/WidgetRenderXPC/Sources/WidgetRenderContract/WidgetRenderMessages.swift)" = 16ff7bcc2f35c80d1fa62dee59f567ef81d60558
+          test "$(git rev-parse :packages/WidgetRenderXPC/Sources/WidgetRenderContract/WidgetServiceHelper.swift)" = 291fde10b53bd8f1d1f3cc6bb17e2dabd7aa96d7
+          test "$(git rev-parse :packages/WidgetRenderXPC/Tests/WidgetRenderCoreTests/WidgetRenderMessagesTests.swift)" = c18f6b73b5712b2768440933726bec7f8f69223c
+          test "$(git rev-parse :packages/TelegramRust/Sources/CTelegramRust/telegram_rust.h)" = a7289a0b10f8b584dd6aaa738fa062e9ce48361f
+          test "$(git rev-parse :rust/app/src/lib.rs)" = c02a8766db10ca69f9eb6f22f521bbb4f3241212
+          test "$(git rev-parse :rust/app/src/widget_transport.rs)" = a1ca1bd577d2bc8e99d29a3f1bf1d0a874b55007
+          test "$(git rev-parse :rust/widget-render-wire/compare.py)" = 8cd31f1f142a1617acd00bc0cafeb26db857ce80
+          test "$(git rev-parse :rust/widget-render-wire/src/request.rs)" = 8f6f5e80aa02cc455492fabbf4b60184176d042a
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          dir="$RUNNER_TEMP/widget-tests"
+          mkdir -p "$dir"
+          rustc --edition=2024 -O --crate-type rlib --crate-name telegram_isolated_payload rust/isolated-payload/src/lib.rs -o "$dir/libtelegram_isolated_payload.rlib"
+          rustc --edition=2024 -O --crate-type rlib --crate-name telegram_widget_render_wire rust/widget-render-wire/src/lib.rs --extern telegram_isolated_payload="$dir/libtelegram_isolated_payload.rlib" -L "$dir" -o "$dir/libtelegram_widget_render_wire.rlib"
+          export CARGO_MANIFEST_DIR="$PWD/rust/widget-render-wire"
+          for t in rust/widget-render-wire/tests/*.rs; do
+            rustc --edition=2024 -O --test "$t" --extern telegram_widget_render_wire="$dir/libtelegram_widget_render_wire.rlib" -L "$dir" -o "$dir/test"
+            "$dir/test"
+          done
+          PYTHONPYCACHEPREFIX="$RUNNER_TEMP/cache" python3 -m py_compile rust/widget-render-wire/compare.py
+          git config user.name "$GITHUB_ACTOR"
+          git config user.email "$GITHUB_ACTOR_ID+$GITHUB_ACTOR@users.noreply.github.com"
+          git commit -m 'Use compact typed Widget request header and native reply materialization'
+          git push origin "HEAD:$target"
+          test "$(git ls-remote origin "$target" | cut -f1)" = "$(git rev-parse HEAD)"
