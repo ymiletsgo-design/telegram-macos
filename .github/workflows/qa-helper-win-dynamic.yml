@@ -1,0 +1,156 @@
+name: Windows dynamic manifest fixture with explicit LF
+on:
+  push:
+    branches: [qa/helper-excluded-swift-overlap-20261229]
+    paths: ['.github/workflows/qa-helper-win-dynamic.yml']
+permissions:
+  contents: read
+jobs:
+  probe:
+    if: github.repository == 'ymiletsgo-design/telegram-macos' && github.actor == 'ymiletsgo-design'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: ymiletsgo-design/telegram-macos
+          ref: 1312fbb04f62b1d82b16f9bdcfe5ce31c0c6f03e
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257
+        with:
+          swift-version: swift-6.4.4-release
+          swift-build: 6.4.4-RELEASE
+      - name: Verify exact PR head with literal LF fixtures
+        run: |
+          set -euxo pipefail
+          swift --version
+          test "$(git rev-parse HEAD:packages/TelegramHost/build.py)" = 5c677e474d07a312ad6ad2ea548c0378ca62f286
+          test "$(git rev-parse HEAD:packages/TelegramHost/linked.py)" = f94aef2beaa46e11b4022df1ceab566a8f5e4236
+          test "$(git rev-parse HEAD:packages/TelegramHost/test_build.py)" = dd4a18e2bb457825de4fac0d9da246dbf53016b6
+          mkdir -p "$RUNNER_TEMP/helper-fingerprint"
+          cat > "$RUNNER_TEMP/compare-dynamic.py" <<'PYTHON'
+          import os,sys,subprocess as sp,tempfile,pathlib,time,json,hashlib,statistics
+          from unittest.mock import patch
+          base=pathlib.Path(os.environ['RUNNER_TEMP'])/'helper-fingerprint'; version=sys.argv[1]; sys.path.insert(0,str(pathlib.Path.cwd()/'packages/TelegramHost'))
+          import build
+          root=pathlib.Path(tempfile.mkdtemp(prefix=version+'-exclude-',dir=base)); pkg=root/'repo/packages/Probe'; output=root/'output'; ready=root/'scratch/helpers'; rootrepo=root/'repo'
+          for path in (pkg/'Sources/Probe',pkg/'Sources/Sibling',output): path.mkdir(parents=True)
+          (pkg/'Package.swift').write_text('''// swift-tools-version:6.0
+          import PackageDescription
+          import Foundation
+          let flag = (try? String(contentsOfFile: Context.packageDirectory+"/Sources/Probe/WindowsRecognitionService.swift", encoding:.utf8)) == "windows one\\n" ? "FIRST" : "SECOND"
+          let package=Package(name:"Probe",products:[.executable(name:"Probe",targets:["Probe"]),.executable(name:"Sibling",targets:["Sibling"])],targets:[.executableTarget(name:"Probe",exclude:["WindowsRecognitionService.swift"],swiftSettings:[.define(flag)]),.executableTarget(name:"Sibling")])
+          ''')
+          source=pkg/'Sources/Probe/main.swift'; source.write_text('#if FIRST\nprint("one")\n#else\nprint("two")\n#endif\n'); excluded=pkg/'Sources/Probe/WindowsRecognitionService.swift'; excluded.write_text('windows one\n',newline='\n'); (pkg/'Sources/Sibling/main.swift').write_text('print("sibling")\n'); (rootrepo/'grammars.dat').write_text('fixture'); (rootrepo/'.gitignore').write_text('.build/\n')
+          def shell(*args):return sp.check_output([str(x) for x in args],text=True).strip()
+          shell('git','init','-q',rootrepo);shell('git','-C',rootrepo,'add','.');shell('git','-C',rootrepo,'-c','user.name=Fixture','-c','user.email=fixture@example.invalid','commit','-qm','fixture')
+          original=build.run; calls=[]
+          def run(*args,**kwargs):
+           if args[:2]==('swift','build') and '--product' in args: calls.append(args[args.index('--product')+1])
+           return original(*args,**kwargs)
+          def current():
+           build.tracked.cache_clear()
+           try: build.check_helpers(ready);return True
+           except SystemExit:return False
+          def deploy(label,expected='one'):
+           calls.clear();build.tracked.cache_clear();start=time.monotonic();result=build.build_helpers(output,2,ready,libraries=());duration=time.monotonic()-start
+           value=shell(output/build.PROGRAM('Probe'));sibling=shell(output/build.PROGRAM('Sibling'));assert value==expected and sibling=='sibling',(label,expected,value,sibling); print('RESULT '+json.dumps({'version':version,'label':label,'seconds':round(duration,4),'calls':calls.copy(),'value':value,'sibling':sibling,'probe_sha':hashlib.sha256((output/build.PROGRAM('Probe')).read_bytes()).hexdigest()}),flush=True);return calls.copy()
+          with patch.multiple(build,ROOT=rootrepo,PACKAGE=pkg,GRAMMARS=rootrepo/'grammars.dat',CALL_ENGINE=rootrepo/'core-xprojects/calls/build',HELPERS={'Probe':['Probe','Sibling']},HELPER_LIBRARIES=(),run=run,build_ffmpeg=lambda _:None):
+           assert deploy('initial')==['Probe','Sibling']; print('TARGETS',json.dumps(build.LinkedSources.ask(pkg)['targets']),flush=True)
+           before=build.LinkedSources.ask(pkg); dumped=build.LinkedSources.dump(pkg,os.environ | build.HELPER_ENVIRONMENT)
+           excluded.write_text('windows two\n',newline='\n'); after=build.LinkedSources.ask(pkg); changed=build.LinkedSources.dump(pkg,os.environ | build.HELPER_ENVIRONMENT)
+           assert before==after and dumped!=changed
+           assert not current(); assert deploy('excluded edit changes define','two')==['Probe']
+           excluded.write_text('windows one\n',newline='\n'); assert not current(); assert deploy('restore define','one')==['Probe']
+          PYTHON
+          cat > "$RUNNER_TEMP/compare-cross-dynamic.py" <<'PYTHON'
+          import os,sys,subprocess as sp,tempfile,pathlib,time,json,hashlib,statistics
+          from unittest.mock import patch
+          base=pathlib.Path(os.environ['RUNNER_TEMP'])/'helper-fingerprint'; version=sys.argv[1]; sys.path.insert(0,str(pathlib.Path.cwd()/'packages/TelegramHost'))
+          import build
+          root=pathlib.Path(tempfile.mkdtemp(prefix=version+'-exclude-',dir=base)); pkg=root/'repo/packages/Probe'; output=root/'output'; ready=root/'scratch/helpers'; rootrepo=root/'repo'
+          library=rootrepo/'packages/Lib'
+          for path in (pkg/'Sources/Probe',pkg/'Sources/Sibling',library/'Sources/Lib',output): path.mkdir(parents=True)
+          (library/'Package.swift').write_text('''// swift-tools-version:6.0
+          import PackageDescription
+          let package=Package(name:"Lib",products:[.library(name:"Lib",targets:["Lib"])],targets:[.target(name:"Lib",exclude:["WindowsRecognitionService.swift"])])
+          ''')
+          (library/'Sources/Lib/core.swift').write_text('public func core() -> String { "library" }\n')
+          (pkg/'Package.swift').write_text('''// swift-tools-version:6.0
+          import PackageDescription
+          import Foundation
+          let flag = (try? String(contentsOfFile: Context.packageDirectory+"/../Lib/Sources/Lib/WindowsRecognitionService.swift", encoding:.utf8)) == "windows one\\n" ? "FIRST" : "SECOND"
+          let package=Package(name:"Probe",products:[.executable(name:"Probe",targets:["Probe"]),.executable(name:"Sibling",targets:["Sibling"])],dependencies:[.package(path:"../Lib")],targets:[.executableTarget(name:"Probe",dependencies:[.product(name:"Lib",package:"Lib")],swiftSettings:[.define(flag)]),.executableTarget(name:"Sibling")])
+          ''')
+          source=pkg/'Sources/Probe/main.swift'; source.write_text('import Lib\nassert(core() == "library")\n#if FIRST\nprint("one")\n#else\nprint("two")\n#endif\n'); excluded=library/'Sources/Lib/WindowsRecognitionService.swift'; excluded.write_text('windows one\n',newline='\n'); (pkg/'Sources/Sibling/main.swift').write_text('print("sibling")\n'); (rootrepo/'grammars.dat').write_text('fixture'); (rootrepo/'.gitignore').write_text('.build/\n')
+          def shell(*args):return sp.check_output([str(x) for x in args],text=True).strip()
+          shell('git','init','-q',rootrepo);shell('git','-C',rootrepo,'add','.');shell('git','-C',rootrepo,'-c','user.name=Fixture','-c','user.email=fixture@example.invalid','commit','-qm','fixture')
+          original=build.run; calls=[]
+          def run(*args,**kwargs):
+           if args[:2]==('swift','build') and '--product' in args: calls.append(args[args.index('--product')+1])
+           return original(*args,**kwargs)
+          def current():
+           build.tracked.cache_clear()
+           try: build.check_helpers(ready);return True
+           except SystemExit:return False
+          def deploy(label,expected='one'):
+           calls.clear();build.tracked.cache_clear();start=time.monotonic();result=build.build_helpers(output,2,ready,libraries=());duration=time.monotonic()-start
+           value=shell(output/build.PROGRAM('Probe'));sibling=shell(output/build.PROGRAM('Sibling'));assert value==expected and sibling=='sibling',(label,expected,value,sibling); print('RESULT '+json.dumps({'version':version,'label':label,'seconds':round(duration,4),'calls':calls.copy(),'value':value,'sibling':sibling,'probe_sha':hashlib.sha256((output/build.PROGRAM('Probe')).read_bytes()).hexdigest()}),flush=True);return calls.copy()
+          with patch.multiple(build,ROOT=rootrepo,PACKAGE=pkg,GRAMMARS=rootrepo/'grammars.dat',CALL_ENGINE=rootrepo/'core-xprojects/calls/build',HELPERS={'Probe':['Probe','Sibling']},HELPER_LIBRARIES=(),run=run,build_ffmpeg=lambda _:None):
+           assert deploy('initial')==['Probe','Sibling']; print('TARGETS',json.dumps(build.LinkedSources.ask(pkg)['targets']),flush=True)
+           before=build.LinkedSources.ask(pkg); dumped=build.LinkedSources.dump(pkg,os.environ | build.HELPER_ENVIRONMENT)
+           excluded.write_text('windows two\n',newline='\n'); after=build.LinkedSources.ask(pkg); changed=build.LinkedSources.dump(pkg,os.environ | build.HELPER_ENVIRONMENT)
+           assert before==after and dumped!=changed
+           assert not current(); assert deploy('excluded edit changes define','two')==['Probe']
+           excluded.write_text('windows one\n',newline='\n'); assert not current(); assert deploy('restore define','one')==['Probe']
+          PYTHON
+          cat > "$RUNNER_TEMP/compare-inflight.py" <<'PYTHON'
+          import os,sys,subprocess as sp,tempfile,pathlib,time,json,hashlib,statistics
+          from unittest.mock import patch
+          base=pathlib.Path(os.environ['RUNNER_TEMP'])/'helper-fingerprint'; version=sys.argv[1]; sys.path.insert(0,str(pathlib.Path.cwd()/'packages/TelegramHost'))
+          import build
+          root=pathlib.Path(tempfile.mkdtemp(prefix=version+'-exclude-',dir=base)); pkg=root/'repo/packages/Probe'; output=root/'output'; ready=root/'scratch/helpers'; rootrepo=root/'repo'
+          for path in (pkg/'Sources/Probe',pkg/'Sources/Sibling',output): path.mkdir(parents=True)
+          (pkg/'Package.swift').write_text('''// swift-tools-version:6.0
+          import PackageDescription
+          import Foundation
+          let flag = (try? String(contentsOfFile: Context.packageDirectory+"/Sources/Probe/WindowsRecognitionService.swift", encoding:.utf8)) == "windows one\\n" ? "FIRST" : "SECOND"
+          let package=Package(name:"Probe",products:[.executable(name:"Probe",targets:["Probe"]),.executable(name:"Sibling",targets:["Sibling"])],targets:[.executableTarget(name:"Probe",exclude:["WindowsRecognitionService.swift"],swiftSettings:[.define(flag)]),.executableTarget(name:"Sibling")])
+          ''')
+          source=pkg/'Sources/Probe/main.swift'; source.write_text('#if FIRST\nprint("one")\n#else\nprint("two")\n#endif\n'); excluded=pkg/'Sources/Probe/WindowsRecognitionService.swift'; excluded.write_text('windows one\n',newline='\n'); (pkg/'Sources/Sibling/main.swift').write_text('print("sibling")\n'); (rootrepo/'grammars.dat').write_text('fixture'); (rootrepo/'.gitignore').write_text('.build/\n')
+          def shell(*args):return sp.check_output([str(x) for x in args],text=True).strip()
+          shell('git','init','-q',rootrepo);shell('git','-C',rootrepo,'add','.');shell('git','-C',rootrepo,'-c','user.name=Fixture','-c','user.email=fixture@example.invalid','commit','-qm','fixture')
+          original=build.run; calls=[]; edited=[]
+          def run(*args,**kwargs):
+           if args[:2]==('swift','build') and '--product' in args:
+            name=args[args.index('--product')+1];calls.append(name)
+            if name=='Probe' and not edited:
+             excluded.write_text('windows two\n',newline='\n');edited.append(True)
+           return original(*args,**kwargs)
+          def current():
+           build.tracked.cache_clear()
+           try: build.check_helpers(ready);return True
+           except SystemExit:return False
+          def deploy(label,expected='one'):
+           calls.clear();build.tracked.cache_clear();start=time.monotonic();result=build.build_helpers(output,2,ready,libraries=());duration=time.monotonic()-start
+           value=shell(output/build.PROGRAM('Probe'));sibling=shell(output/build.PROGRAM('Sibling'));assert value==expected and sibling=='sibling',(label,expected,value,sibling); print('RESULT '+json.dumps({'version':version,'label':label,'seconds':round(duration,4),'calls':calls.copy(),'value':value,'sibling':sibling,'probe_sha':hashlib.sha256((output/build.PROGRAM('Probe')).read_bytes()).hexdigest()}),flush=True);return calls.copy()
+          with patch.multiple(build,ROOT=rootrepo,PACKAGE=pkg,GRAMMARS=rootrepo/'grammars.dat',CALL_ENGINE=rootrepo/'core-xprojects/calls/build',HELPERS={'Probe':['Probe','Sibling']},HELPER_LIBRARIES=(),run=run,build_ffmpeg=lambda _:None):
+           assert deploy('in-flight excluded edit','two')==['Probe','Sibling']
+           assert not (ready/'Probe'/'swift-exclusions.json').exists()
+           assert not current()
+           assert deploy('refresh guarded record','two')==['Probe']
+           assert current()
+          PYTHON
+          python "$RUNNER_TEMP/compare-dynamic.py" current-bounded | tee "$RUNNER_TEMP/helper-fingerprint/dynamic.log"
+          python "$RUNNER_TEMP/compare-cross-dynamic.py" current-bounded | tee "$RUNNER_TEMP/helper-fingerprint/cross-dynamic.log"
+          python "$RUNNER_TEMP/compare-inflight.py" current-bounded | tee "$RUNNER_TEMP/helper-fingerprint/inflight.log"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: windows-dynamic-evidence
+          path: ${{ runner.temp }}/helper-fingerprint/*.log
