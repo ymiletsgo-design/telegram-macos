@@ -1,0 +1,61 @@
+name: Caption bold format Rust caller switch
+on:
+  push:
+    branches: [qa/studio-snapshot-native-r3]
+    paths: ['.github/workflows/captionbold-switch.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'ymiletsgo-design/telegram-macos' && github.actor == 'ymiletsgo-design'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: true
+      - run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD~1)" = 9980c714738e102627af7ebab080531aaf307a53
+          base=2c91dbbaaf0b5a3248bdf7d5d922b32db7523e39
+          target=refs/heads/port/caption-bold-marked-spans
+          test -z "$(git ls-remote origin "$target")"
+          git config core.autocrlf false
+          git fetch --depth=1 --no-tags https://github.com/TelegramMessenger/telegram-macos.git "$base"
+          git checkout --detach "$base"
+          test "$(git rev-parse HEAD)" = "$base"
+          base64 -d <<'PATCH' | gzip -d > "$RUNNER_TEMP/captionbold.patch"
+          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
+          PATCH
+          printf '%s  %s\n' '3455587fd176530736102d72643fac1d13f118e6def3f06ec68e1c940bedb7c3' "$RUNNER_TEMP/captionbold.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/captionbold.patch"
+          git apply --index "$RUNNER_TEMP/captionbold.patch"
+          git diff --cached --check
+          test "$(git rev-parse :rust/text-runs/src/bold.rs)" = bc08be3cc41d5d67b7d943259c332881174915a2
+          test "$(git rev-parse :rust/app/src/lib.rs)" = 716fb8260f041d57c64ae25c74c8bf96d948d303
+          test "$(git rev-parse :rust/app/src/caption_bold.rs)" = 6da75195dca8288ecac262b1cc7c0c7db893c535
+          test "$(git rev-parse :packages/TelegramRust/Sources/CTelegramRust/telegram_rust.h)" = 18fc3f04ebb9889e1af388e14a13c2a1e774f7fd
+          test "$(git rev-parse :packages/InputTextView/Sources/CaptionText/BoldMarkedSpans.swift)" = fa626fb7f42e35300c9e94c19435ea5660f72835
+          test "$(git rev-parse :packages/InputTextView/Tests/CaptionTextTests/CaptionTextTests.swift)" = 0701b68a09ebf2c58dd18cd53e378b1562e45ab6
+          rustup toolchain install 1.96.1 --profile minimal
+          export RUSTUP_TOOLCHAIN=1.96.1
+          dir="$RUNNER_TEMP/native"
+          mkdir -p "$dir"
+          rustc --edition=2024 -O --crate-type rlib --crate-name telegram_characters rust/characters/src/lib.rs -o "$dir/libtelegram_characters.rlib"
+          rustc --edition=2024 -O --crate-type rlib --crate-name telegram_shared_links rust/shared-links/src/lib.rs -o "$dir/libtelegram_shared_links.rlib"
+          rustc --edition=2024 -O --crate-type rlib --crate-name telegram_text_runs rust/text-runs/src/lib.rs --extern telegram_characters="$dir/libtelegram_characters.rlib" --extern telegram_shared_links="$dir/libtelegram_shared_links.rlib" -L "$dir" -o "$dir/libtelegram_text_runs.rlib"
+          for t in rust/text-runs/tests/*.rs; do
+            rustc --edition=2024 -O --test "$t" --extern telegram_text_runs="$dir/libtelegram_text_runs.rlib" -L "$dir" -o "$dir/test"
+            "$dir/test"
+          done
+          rustc --edition=2024 -O --test rust/app/src/caption_bold.rs --extern telegram_text_runs="$dir/libtelegram_text_runs.rlib" -L "$dir" -o "$dir/wire"
+          "$dir/wire"
+          git diff --cached --stat
+          test -z "$(git diff --name-only)"
+          git config user.name "$GITHUB_ACTOR"
+          git config user.email "$GITHUB_ACTOR_ID+$GITHUB_ACTOR@users.noreply.github.com"
+          git commit -m 'Switch caption bold spans and format offsets to Rust' -m 'Preserve native marker matching and source format values. Full build not run.'
+          git push origin "HEAD:$target"
+          test "$(git ls-remote origin "$target" | cut -f1)" = "$(git rev-parse HEAD)"
+          git show --stat --oneline HEAD
