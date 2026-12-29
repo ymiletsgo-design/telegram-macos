@@ -64,7 +64,24 @@ jobs:
           sha256sum packages/TelegramHost/.build/release/Telegram | tee "$RUNNER_TEMP/stress-evidence/app.sha256"
           ldd packages/TelegramHost/.build/release/Telegram | tee "$RUNNER_TEMP/stress-evidence/app-ldd.log"
           df -h . | tee "$RUNNER_TEMP/stress-evidence/disk-after.txt"
-      - name: Diagnose visible versus unmapped real sample app at rate zero
+      - name: Apply the tested rate selection to diagnostic tooling only
+        run: |
+          set -euxo pipefail
+          python3 -B - <<'PY'
+          from pathlib import Path
+          p = Path("tools/stress-chat/launcher.py")
+          s = p.read_text()
+          old = "def application(given, *, sampling=False):"
+          assert s.count(old) == 1
+          p.write_text(s.replace(old, "def rates(args, defaults):\n    if args.rate is not None:\n        return [args.rate]\n    return [100] if args.hard else list(defaults)\n\n\n" + old))
+          p = Path("tools/stress-chat/stress-chat")
+          s = p.read_text()
+          old = "100 if args.hard else 10 if args.rate is None else args.rate"
+          assert s.count(old) == 1
+          p.write_text(s.replace(old, "launcher.rates(args, [10])[0]"))
+          PY
+          git diff -- tools/stress-chat/launcher.py tools/stress-chat/stress-chat | tee "$RUNNER_TEMP/stress-evidence/rate-tool-overlay.patch"
+      - name: Diagnose verified rate-zero visible versus unmapped sample app
         run: |
           set -euxo pipefail
           export STRESS_CHAT_CACHE="$RUNNER_TEMP/stress-cache"
@@ -139,7 +156,7 @@ jobs:
           def stacks(pid,label):
               for i in range(3):
                   try:
-                      x=run(["sudo","-n","gdb","-q","-n","-batch","-p",str(pid),"-ex","set pagination off","-ex","info threads","-ex","thread apply all bt 16","-ex","detach"],timeout=45,check=False)
+                      x=run(["sudo","-n","gdb","-q","-n","-batch","-p",str(pid),"-ex","set pagination off","-ex","info threads","-ex","thread 1","-ex","bt 64","-ex","thread apply all bt 16","-ex","detach"],timeout=45,check=False)
                       (out/f"{label}-stack-{i}.txt").write_text(f"exit={x.returncode}\n"+x.stdout+x.stderr)
                   except (OSError,subprocess.TimeoutExpired) as e: (out/f"{label}-stack-{i}.txt").write_text(repr(e))
                   time.sleep(0.2)
@@ -152,15 +169,22 @@ jobs:
           opened=run(command,timeout=180,check=False);(out/"stress-open.log").write_text(opened.stdout+opened.stderr)
           if opened.returncode: raise RuntimeError("Official stress launcher failed")
           try:
-              pid=int(json.loads((cache/"running.json").read_text())["pid"]);w=window_for(pid)
+              state=json.loads((cache/"running.json").read_text())
+              pid=int(state["pid"])
+              process_env=pathlib.Path(f"/proc/{pid}/environ").read_bytes().split(b"\0")
+              rate_values=[v.split(b"=",1)[1].decode() for v in process_env if v.startswith(b"TG_OFFLINE_SEED_STRESS_RATE=")]
+              if state["rate"] != 0 or " · rate 0 · " not in opened.stdout or rate_values != ["0"]:
+                  raise RuntimeError(f"Unverified rate: state={state.get('rate')}, process={rate_values}")
+              (out/"verified-rate.json").write_text(json.dumps({"launcher_rate":state["rate"],"process_rate":rate_values[0],"verified":True}))
+              w=window_for(pid)
               run(["xdotool","windowsize",w,"900","640"],check=False); time.sleep(20);shot(w,"stress-visible")
-              record(pid,w,"stress-visible-rate0");stacks(pid,"stress-visible-rate0")
+              record(pid,w,"stress-visible-rate0");shot(w,"stress-visible-after-60s");stacks(pid,"stress-visible-rate0")
               run(["xdotool","windowunmap",w]);time.sleep(5)
               if "IsUnMapped" not in mapped(w): raise RuntimeError("Stress window did not unmap")
               record(pid,w,"stress-unmapped-rate0");stacks(pid,"stress-unmapped-rate0")
               run(["xdotool","windowmap",w]);time.sleep(15)
               if "IsViewable" not in mapped(w): raise RuntimeError("Stress window did not remap")
-              record(pid,w,"stress-remapped-rate0")
+              record(pid,w,"stress-remapped-rate0");shot(w,"stress-remapped-after-60s")
           finally:
               stopped=run(tool+["stop"],timeout=45,check=False);(out/"stress-stop.log").write_text(stopped.stdout+stopped.stderr)
           control=out/"isolated-control";control.mkdir();seed=control/"sample";seed.mkdir(); home=control/"root";home.mkdir()
@@ -181,7 +205,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
-          name: stress-idle-diagnose-175859d
+          name: stress-idle-verified-rate0-175859d
           path: |
             ${{ runner.temp }}/stress-evidence/
             !${{ runner.temp }}/stress-evidence/isolated-control/**
