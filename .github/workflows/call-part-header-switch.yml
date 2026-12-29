@@ -1,0 +1,54 @@
+name: Call part compact header verification
+on:
+  push:
+    branches: [qa/studio-snapshot-native-r3]
+    paths: ['.github/workflows/call-part-header-switch.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'ymiletsgo-design/telegram-macos' && github.actor == 'ymiletsgo-design'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: true
+      - run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD~1)" = 78e1681c6455f2ea101252406030ce7cd8a3b821
+          base=4bfbf3825064152671abfdabb7fda4c97fed786c
+          target=refs/heads/port/call-part-header
+          test -z "$(git ls-remote origin "$target")"
+          git config core.autocrlf false
+          git fetch --depth=1 --no-tags https://github.com/TelegramMessenger/telegram-macos.git "$base"
+          git checkout --detach "$base"
+          base64 -d <<'PATCH' | gzip -d > "$RUNNER_TEMP/call-header.patch"
+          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
+          PATCH
+          printf '%s  %s\n' '18f6acdf63823062c50540fb4687f5e33a8aabfb707e6a8850501bce892cb770' "$RUNNER_TEMP/call-header.patch" | sha256sum -c
+          git apply --index --check "$RUNNER_TEMP/call-header.patch"
+          git apply --index "$RUNNER_TEMP/call-header.patch"
+          git diff --cached --check
+          test "$(git rev-parse :packages/CallsMediaIsolation/Package.swift)" = d960b770c1f20c8580775bf55535402d704557f3
+          test "$(git rev-parse :packages/CallsMediaIsolation/Sources/CallParts/CallParts.swift)" = de6315029a389d75cf98493f4f4f1801b4d12d4f
+          test "$(git rev-parse :packages/TelegramRust/Sources/CTelegramRust/telegram_rust.h)" = 0ef37a335b8cde1faf1f9a917a61b725b1aa28a4
+          test "$(git rev-parse :rust/Cargo.lock)" = fed53b1388d72e8fbeda865d40664dc4fca2947d
+          test "$(git rev-parse :rust/app/Cargo.toml)" = 39d138e4bc54a50d26e64e5134f2640cc145c75b
+          test "$(git rev-parse :rust/app/src/call_part_header.rs)" = ee1600c60eafbda0a78138901ce60c545c6516d0
+          test "$(git rev-parse :rust/app/src/lib.rs)" = b066b1897b0274827bf32f70741a0f833304967a
+          test "$(git rev-parse :rust/call-parts/src/lib.rs)" = 174487452efe6f59a284037e8fb19a8b589f535e
+          test "$(git rev-parse :rust/call-parts/tests/wire.rs)" = 5e6efbea9f889e3ff3a329004cf0cf8e67f71a67
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          dir="$RUNNER_TEMP/call-parts-test"
+          mkdir -p "$dir"
+          cp -a rust/call-parts rust/isolated-payload "$dir/"
+          cargo generate-lockfile --manifest-path "$dir/call-parts/Cargo.toml" --offline
+          cargo test --manifest-path "$dir/call-parts/Cargo.toml" --locked --offline --all-targets --release
+          git config user.name "$GITHUB_ACTOR"
+          git config user.email "$GITHUB_ACTOR_ID+$GITHUB_ACTOR@users.noreply.github.com"
+          git commit -m 'Use compact typed Rust call part header metadata'
+          git push origin "HEAD:$target"
+          test "$(git ls-remote origin "$target" | cut -f1)" = "$(git rev-parse HEAD)"
