@@ -1,0 +1,51 @@
+name: Lottie chroma LUT
+on:
+  push:
+    branches: [qa/studio-snapshot-native-r3]
+    paths: ['.github/workflows/lottie-chroma.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'ymiletsgo-design/telegram-macos' && github.actor == 'ymiletsgo-design'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: true
+      - run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD~1)" = 6457c52e3ca1bb7c927b09d0a55e9c0b525a7d9b
+          base=431ce23a1d15ab4facd6f58a3c23d494558c3646
+          target=refs/heads/port/lottie-chroma
+          test -z "$(git ls-remote origin "$target")"
+          git config core.autocrlf false
+          git fetch --depth=1 --no-tags https://github.com/TelegramMessenger/telegram-macos.git "$base"
+          git checkout --detach "$base"
+          base64 -d <<'PATCH' | gzip -d > "$RUNNER_TEMP/lottie-chroma.patch"
+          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
+          PATCH
+          printf '%s  %s\n' 'c2028410c56d1639529b06ddc9397998b8b3b94dcd22a3712134b28d45e7a62b' "$RUNNER_TEMP/lottie-chroma.patch" | sha256sum -c
+          git apply --index --check "$RUNNER_TEMP/lottie-chroma.patch"
+          git apply --index "$RUNNER_TEMP/lottie-chroma.patch"
+          git diff --cached --check
+          test "$(git rev-parse :rust/Cargo.lock)" = 77de2425849a15808c88f89028aa3cdd0700caa4
+          test "$(git rev-parse :rust/lottie-chroma/Cargo.toml)" = c8699ed4a7e0aa3ce47543224c2bd344e4f17937
+          test "$(git rev-parse :rust/lottie-chroma/compare.py)" = 86f5c87a69e67e84c88536d97b34200ba8a36968
+          test "$(git rev-parse :rust/lottie-chroma/examples/compare.rs)" = 558a8ea5dd721da0dff28c4191098f67d00f5eec
+          test "$(git rev-parse :rust/lottie-chroma/src/lib.rs)" = a89a061dde85d452ce7994c0a6d1dd0905c2d070
+          test "$(git rev-parse :rust/lottie-chroma/tests/tables.rs)" = e6c0010cbfaac804207ee2a88b74d5c8bf1ace5d
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          dir="$RUNNER_TEMP/lottie-chroma-test"
+          mkdir -p "$dir"
+          cp -a rust/lottie-chroma "$dir/"
+          cargo generate-lockfile --manifest-path "$dir/lottie-chroma/Cargo.toml" --offline
+          cargo test --manifest-path "$dir/lottie-chroma/Cargo.toml" --locked --offline --all-targets --release
+          git config user.name "$GITHUB_ACTOR"
+          git config user.email "$GITHUB_ACTOR_ID+$GITHUB_ACTOR@users.noreply.github.com"
+          git commit -m 'Port Lottie chroma tables to Rust'
+          git push origin "HEAD:$target"
+          test "$(git ls-remote origin "$target" | cut -f1)" = "$(git rev-parse HEAD)"
