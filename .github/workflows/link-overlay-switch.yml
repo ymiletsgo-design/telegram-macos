@@ -1,0 +1,62 @@
+name: Link overlay Rust caller switch
+on:
+  push:
+    branches: [qa/studio-snapshot-native-r3]
+    paths: ['.github/workflows/link-overlay-switch.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'ymiletsgo-design/telegram-macos' && github.actor == 'ymiletsgo-design'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: true
+      - run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD~1)" = 45e5593560ed899bd68de1db58ece37d0605a95f
+          base=52bddc9bb43a212e575eebf929a6255f185c2b7f
+          target=refs/heads/port/detected-link-overlay
+          test -z "$(git ls-remote origin "$target")"
+          git config core.autocrlf false
+          git fetch --depth=1 --no-tags https://github.com/TelegramMessenger/telegram-macos.git "$base"
+          git checkout --detach "$base"
+          test "$(git rev-parse HEAD)" = "$base"
+          base64 -d <<'PATCH' | gzip -d > "$RUNNER_TEMP/overlay.patch"
+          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
+          PATCH
+          printf '%s  %s\n' 'c5cbf6614a9356f62229950cb96bc52426afa519249456d059f2791ac994c479' "$RUNNER_TEMP/overlay.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/overlay.patch"
+          git apply --index "$RUNNER_TEMP/overlay.patch"
+          git diff --cached --check
+          test "$(git rev-parse :packages/ChatModeTypes/Sources/ChatModeTypes/MessageTextUtils/ChatTextSpansPreview.swift)" = 98fceb6d23d83c63e6bb9b64ce2dce2e8bb25cea
+          test "$(git rev-parse :packages/ChatModeTypes/Tests/ChatModeTypesTests/MessageTextUtils/ChatTextSpansRecoloringTests.swift)" = 6a4e9f7c0739c7775794779ffd023ff331d0719d
+          test "$(git rev-parse :packages/TelegramRust/Sources/CTelegramRust/telegram_rust.h)" = 0eee6cb6542e2ac8ea32adf45e264d0fa909835e
+          test "$(git rev-parse :rust/app/src/lib.rs)" = ae69722823b5fb4e3031331aef8475e2ed3a216c
+          test "$(git rev-parse :rust/app/src/link_overlay.rs)" = 1023d4ffb5be7e42399b4a801bb427d31719ac7a
+          rustup toolchain install 1.96.1 --profile minimal
+          export RUSTUP_TOOLCHAIN=1.96.1
+          dir="$RUNNER_TEMP/native"
+          mkdir -p "$dir"
+          rustc --edition=2024 -O --crate-type rlib --crate-name telegram_characters rust/characters/src/lib.rs -o "$dir/libtelegram_characters.rlib"
+          rustc --edition=2024 -O --crate-type rlib --crate-name telegram_shared_links rust/shared-links/src/lib.rs -o "$dir/libtelegram_shared_links.rlib"
+          rustc --edition=2024 -O --crate-type rlib --crate-name telegram_text_runs rust/text-runs/src/lib.rs --extern telegram_characters="$dir/libtelegram_characters.rlib" --extern telegram_shared_links="$dir/libtelegram_shared_links.rlib" -L "$dir" -o "$dir/libtelegram_text_runs.rlib"
+          for t in rust/text-runs/tests/*.rs; do
+            rustc --edition=2024 -O --test "$t" --extern telegram_text_runs="$dir/libtelegram_text_runs.rlib" -L "$dir" -o "$dir/test"
+            "$dir/test"
+          done
+          sed '/^loom_bridge::border!/d' rust/app/src/link_overlay.rs > rust/app/src/overlay_wire_test.rs
+          rustc --edition=2024 -O --test rust/app/src/overlay_wire_test.rs --extern telegram_text_runs="$dir/libtelegram_text_runs.rlib" -L "$dir" -o "$dir/wire"
+          "$dir/wire"
+          rm rust/app/src/overlay_wire_test.rs
+          git diff --cached --stat
+          test -z "$(git diff --name-only)"
+          git config user.name "$GITHUB_ACTOR"
+          git config user.email "$GITHUB_ACTOR_ID+$GITHUB_ACTOR@users.noreply.github.com"
+          git commit -m 'Switch detected link overlay planning to Rust' -m 'Keep native values, refuse broken emoji ranges. Full build not run.'
+          git push origin "HEAD:$target"
+          test "$(git ls-remote origin "$target" | cut -f1)" = "$(git rev-parse HEAD)"
+          git show --stat --oneline HEAD
