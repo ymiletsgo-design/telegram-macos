@@ -1,0 +1,64 @@
+name: Use plain arrays across pinned and profile Rust borders
+on:
+  push:
+    branches: [qa/studio-snapshot-native-r3]
+    paths: ['.github/workflows/pinned-profile-safe-array.yml']
+permissions:
+  contents: write
+jobs:
+  fix:
+    if: github.repository == 'ymiletsgo-design/telegram-macos' && github.actor == 'ymiletsgo-design'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - branch: port/pinned-preview-pieces-switch-v1
+            head: 13667819e73dbcccbc5713753c77df919c3fc412
+            file: packages/ChatModeTypes/Sources/ChatModeTypes/MessageTextUtils/ChatTextSpansPreview.swift
+            function: telegram_text_preview_pieces
+            stride: 4
+          - branch: port/profile-segments-switch-v1
+            head: 9abc06c5a85960172b57597fa6d24f31a63bfd02
+            file: packages/PeerInfoUI/Sources/PeerInfoUI/PeerInfoTextSegments.swift
+            function: telegram_profile_text_pieces
+            stride: 16
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ matrix.branch }}
+          fetch-depth: 1
+          persist-credentials: true
+      - name: Apply exact locally compared plain-array call
+        env:
+          BRANCH: ${{ matrix.branch }}
+          EXPECTED: ${{ matrix.head }}
+          FILE: ${{ matrix.file }}
+          FUNCTION: ${{ matrix.function }}
+          STRIDE: ${{ matrix.stride }}
+        run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          test "$(git ls-remote origin "refs/heads/$BRANCH" | cut -f1)" = "$EXPECTED"
+          python3 - <<'PY'
+          import os,pathlib
+          f=pathlib.Path(os.environ['FILE'])
+          fun=os.environ['FUNCTION']
+          stride=os.environ['STRIDE']
+          old=f'pieces.withUnsafeMutableBufferPointer({{ {fun}(UInt64(length), layers, layers.count * {stride}, $0.baseAddress!, $0.count * 4) }})'
+          new=f'{fun}(UInt64(length), layers, layers.count * {stride}, &pieces, pieces.count * 4)'
+          text=f.read_text()
+          assert text.count(old)==1
+          f.write_text(text.replace(old,new))
+          PY
+          git diff --check
+          test "$(git diff --name-only)" = "$FILE"
+          git diff -- "$FILE"
+          git add -- "$FILE"
+          test "$(git diff --cached --numstat | cut -f1,2 | tr '	' ' ')" = '1 1'
+          git config user.name "$GITHUB_ACTOR"
+          git config user.email "$GITHUB_ACTOR_ID+$GITHUB_ACTOR@users.noreply.github.com"
+          git commit -m 'Pass plain arrays through the text planning border'
+          git push origin "HEAD:refs/heads/$BRANCH"
+          test "$(git ls-remote origin "refs/heads/$BRANCH" | cut -f1)" = "$(git rev-parse HEAD)"
