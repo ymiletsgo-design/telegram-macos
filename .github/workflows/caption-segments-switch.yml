@@ -1,0 +1,63 @@
+name: Story caption Rust caller switch
+on:
+  push:
+    branches: [qa/studio-snapshot-native-r3]
+    paths: ['.github/workflows/caption-segments-switch.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'ymiletsgo-design/telegram-macos' && github.actor == 'ymiletsgo-design'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: true
+      - name: Validate and publish caption switch
+        run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD~1)" = 74c5d084db8b0078e6bf1c6f6d436fd6746742af
+          base=eef30a0757f754862f086a69fb9ae69b558254fd
+          target=refs/heads/port/story-caption-segments-rust
+          test -z "$(git ls-remote origin "$target")"
+          git config core.autocrlf false
+          git fetch --depth=1 --no-tags https://github.com/TelegramMessenger/telegram-macos.git "$base"
+          git checkout --detach "$base"
+          test "$(git rev-parse HEAD)" = "$base"
+          base64 -d <<'PATCH' | gzip -d > "$RUNNER_TEMP/caption.patch"
+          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
+          PATCH
+          printf '%s  %s\n' '3b91f68a5c339580f4f05d7e67be128a6dcacaf766b52c4fcd52e1203d7628b8' "$RUNNER_TEMP/caption.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/caption.patch"
+          git apply --index "$RUNNER_TEMP/caption.patch"
+          git diff --cached --check
+          test "$(git rev-parse :packages/InputTextView/Package.swift)" = 6f7d3301972cbf8e04e50f904ce59bdcb224d70e
+          test "$(git rev-parse :packages/InputTextView/Sources/CaptionText/LoomCaptionContent.swift)" = 313f367ff4c28d51b77bba3825b70657e47342e1
+          test "$(git rev-parse :packages/InputTextView/Tests/CaptionTextTests/CaptionTextTests.swift)" = 0d4e9c5a854879f5a59fb4b6a6015597dba0c5e1
+          test "$(git rev-parse :packages/TelegramRust/Sources/CTelegramRust/telegram_rust.h)" = 379e025544c22fe3b401666c96e526125efd35e0
+          test "$(git rev-parse :rust/app/src/lib.rs)" = a2d79a69e66a09a76166a490faeff6061cdab6b3
+          test "$(git rev-parse :rust/app/src/caption_segments.rs)" = 636ed6dd20fa8599d26adeb011e9facf3c33a30a
+          git diff --cached --stat
+          rustup toolchain install 1.96.1 --profile minimal
+          export RUSTUP_TOOLCHAIN=1.96.1
+          dir="$RUNNER_TEMP/native"
+          mkdir -p "$dir"
+          rustc --edition=2024 -O --crate-type rlib --crate-name telegram_characters rust/characters/src/lib.rs -o "$dir/libtelegram_characters.rlib"
+          rustc --edition=2024 -O --crate-type rlib --crate-name telegram_shared_links rust/shared-links/src/lib.rs -o "$dir/libtelegram_shared_links.rlib"
+          rustc --edition=2024 -O --crate-type rlib --crate-name telegram_text_runs rust/text-runs/src/lib.rs --extern telegram_characters="$dir/libtelegram_characters.rlib" --extern telegram_shared_links="$dir/libtelegram_shared_links.rlib" -L "$dir" -o "$dir/libtelegram_text_runs.rlib"
+          rustc --edition=2024 -O --test rust/app/src/caption_segments.rs --extern telegram_text_runs="$dir/libtelegram_text_runs.rlib" -L "$dir" -o "$dir/wire"
+          "$dir/wire"
+          for t in rust/text-runs/tests/*.rs; do
+            rustc --edition=2024 -O --test "$t" --extern telegram_text_runs="$dir/libtelegram_text_runs.rlib" -L "$dir" -o "$dir/test"
+            "$dir/test"
+          done
+          test -z "$(git diff --name-only)"
+          git diff --cached --check
+          git config user.name "$GITHUB_ACTOR"
+          git config user.email "$GITHUB_ACTOR_ID+$GITHUB_ACTOR@users.noreply.github.com"
+          git commit -m 'Switch story caption segment planning to Rust' -m 'Keep source values and shaping in Swift; 20000 comparisons. Full build not run.'
+          git push origin "HEAD:$target"
+          test "$(git ls-remote origin "$target" | cut -f1)" = "$(git rev-parse HEAD)"
+          git show --stat --oneline HEAD
