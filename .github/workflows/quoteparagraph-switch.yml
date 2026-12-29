@@ -1,0 +1,61 @@
+name: Quote paragraph placement Rust caller switch
+on:
+  push:
+    branches: [qa/studio-snapshot-native-r3]
+    paths: ['.github/workflows/quoteparagraph-switch.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'ymiletsgo-design/telegram-macos' && github.actor == 'ymiletsgo-design'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: true
+      - run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD~1)" = 050754ecbd2ee4237151875dc2284563445dcd78
+          base=31e48086296843b340265eb91b19cf321f054275
+          target=refs/heads/port/quote-paragraph-placement
+          test -z "$(git ls-remote origin "$target")"
+          git config core.autocrlf false
+          git fetch --depth=1 --no-tags https://github.com/TelegramMessenger/telegram-macos.git "$base"
+          git checkout --detach "$base"
+          test "$(git rev-parse HEAD)" = "$base"
+          base64 -d <<'PATCH' | gzip -d > "$RUNNER_TEMP/quoteparagraph.patch"
+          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
+          PATCH
+          printf '%s  %s\n' 'e35e7e0f8e02b9df40800071d9c8d5a312f8a4e1a8d304ad9a6cdf321ce17647' "$RUNNER_TEMP/quoteparagraph.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/quoteparagraph.patch"
+          git apply --index "$RUNNER_TEMP/quoteparagraph.patch"
+          git diff --cached --check
+          test "$(git rev-parse :rust/text-runs/src/blocks.rs)" = 6c18c6b9bc9309843dfcfa10d0ae97a38597319c
+          test "$(git rev-parse :rust/app/src/lib.rs)" = 40350a1dfa80080008b331f4d3b8d53a4892e96c
+          test "$(git rev-parse :rust/app/src/quote_paragraphs.rs)" = 0c815a53596c3637d417095d74159bbcfdf4f624
+          test "$(git rev-parse :packages/TelegramRust/Sources/CTelegramRust/telegram_rust.h)" = a70d099092eb3cac8904f2985e3a9257a04343d4
+          test "$(git rev-parse :packages/ChatModeTypes/Sources/ChatModeTypes/MessageTextUtils/ChatTextSpansBlocks.swift)" = 9d5a5573b4e27e76b45412a00136a35f9b589014
+          test "$(git rev-parse :packages/ChatModeTypes/Tests/ChatModeTypesTests/MessageTextUtils/ChatTextSpansBlocksTests.swift)" = cd571b8972ba6b68e4ab3a6dfd86157916a573a0
+          rustup toolchain install 1.96.1 --profile minimal
+          export RUSTUP_TOOLCHAIN=1.96.1
+          dir="$RUNNER_TEMP/native"
+          mkdir -p "$dir"
+          rustc --edition=2024 -O --crate-type rlib --crate-name telegram_characters rust/characters/src/lib.rs -o "$dir/libtelegram_characters.rlib"
+          rustc --edition=2024 -O --crate-type rlib --crate-name telegram_shared_links rust/shared-links/src/lib.rs -o "$dir/libtelegram_shared_links.rlib"
+          rustc --edition=2024 -O --crate-type rlib --crate-name telegram_text_runs rust/text-runs/src/lib.rs --extern telegram_characters="$dir/libtelegram_characters.rlib" --extern telegram_shared_links="$dir/libtelegram_shared_links.rlib" -L "$dir" -o "$dir/libtelegram_text_runs.rlib"
+          for t in rust/text-runs/tests/*.rs; do
+            rustc --edition=2024 -O --test "$t" --extern telegram_text_runs="$dir/libtelegram_text_runs.rlib" -L "$dir" -o "$dir/test"
+            "$dir/test"
+          done
+          rustc --edition=2024 -O --test rust/app/src/quote_paragraphs.rs --extern telegram_text_runs="$dir/libtelegram_text_runs.rlib" -L "$dir" -o "$dir/wire"
+          "$dir/wire"
+          git diff --cached --stat
+          test -z "$(git diff --name-only)"
+          git config user.name "$GITHUB_ACTOR"
+          git config user.email "$GITHUB_ACTOR_ID+$GITHUB_ACTOR@users.noreply.github.com"
+          git commit -m 'Switch quote paragraph placement and range mapping to Rust' -m 'Preserve native block ownership and syntax values. Full build not run.'
+          git push origin "HEAD:$target"
+          test "$(git ls-remote origin "$target" | cut -f1)" = "$(git rev-parse HEAD)"
+          git show --stat --oneline HEAD
