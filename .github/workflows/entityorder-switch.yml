@@ -1,0 +1,60 @@
+name: Message entity order new Rust module and caller
+on:
+  push:
+    branches: [qa/studio-snapshot-native-r3]
+    paths: ['.github/workflows/entityorder-switch.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'ymiletsgo-design/telegram-macos' && github.actor == 'ymiletsgo-design'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: true
+      - run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD~1)" = c5b7262bec33f98c32f0f601ff3d74d48898a762
+          base=3ab3a01eba8ef94141578f1e0b3da9f9a25560e2
+          target=refs/heads/port/message-entity-order
+          test -z "$(git ls-remote origin "$target")"
+          git config core.autocrlf false
+          git fetch --depth=1 --no-tags https://github.com/TelegramMessenger/telegram-macos.git "$base"
+          git checkout --detach "$base"
+          test "$(git rev-parse HEAD)" = "$base"
+          base64 -d <<'PATCH' | gzip -d > "$RUNNER_TEMP/entityorder.patch"
+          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
+          PATCH
+          printf '%s  %s\n' '686aafe8678bf3740d86e4362b5504f8cd0a46e96781c4b8668eecf16feae0eb' "$RUNNER_TEMP/entityorder.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/entityorder.patch"
+          git apply --index "$RUNNER_TEMP/entityorder.patch"
+          git diff --cached --check
+          test "$(git rev-parse :rust/text-runs/src/lib.rs)" = f247f63cc5b52148c2a712b8bfbfae53d9db1604
+          test "$(git rev-parse :rust/text-runs/src/entity_order.rs)" = 6efc281635406681faaaefc821f829e97f75f6df
+          test "$(git rev-parse :rust/app/src/lib.rs)" = 9df344cac53461cfdfc9ae0d009e669bc15a6009
+          test "$(git rev-parse :packages/TelegramRust/Sources/CTelegramRust/telegram_rust.h)" = 7999e21079fbb9b0b49ee160899e65e7384bc66f
+          test "$(git rev-parse :packages/ChatModeTypes/Sources/MessageTypes/MessageTextEntityExtensions.swift)" = c0a1c71aa754f9dbfc3c4061a537291e926a30dd
+          rustup toolchain install 1.96.1 --profile minimal
+          export RUSTUP_TOOLCHAIN=1.96.1
+          dir="$RUNNER_TEMP/native"
+          mkdir -p "$dir"
+          rustc --edition=2024 -O --crate-type rlib --crate-name telegram_characters rust/characters/src/lib.rs -o "$dir/libtelegram_characters.rlib"
+          rustc --edition=2024 -O --crate-type rlib --crate-name telegram_shared_links rust/shared-links/src/lib.rs -o "$dir/libtelegram_shared_links.rlib"
+          rustc --edition=2024 -O --crate-type rlib --crate-name telegram_text_runs rust/text-runs/src/lib.rs --extern telegram_characters="$dir/libtelegram_characters.rlib" --extern telegram_shared_links="$dir/libtelegram_shared_links.rlib" -L "$dir" -o "$dir/libtelegram_text_runs.rlib"
+          for t in rust/text-runs/tests/*.rs; do
+            rustc --edition=2024 -O --test "$t" --extern telegram_text_runs="$dir/libtelegram_text_runs.rlib" -L "$dir" -o "$dir/test"
+            "$dir/test"
+          done
+          rustc --edition=2024 -O --test rust/text-runs/src/entity_order.rs --extern telegram_text_runs="$dir/libtelegram_text_runs.rlib" -L "$dir" -o "$dir/wire"
+          "$dir/wire"
+          git diff --cached --stat
+          test -z "$(git diff --name-only)"
+          git config user.name "$GITHUB_ACTOR"
+          git config user.email "$GITHUB_ACTOR_ID+$GITHUB_ACTOR@users.noreply.github.com"
+          git commit -m 'Move stable message entity ordering to Rust' -m 'Preserve native type equality, payload comparison and stable source order. Full build not run.'
+          git push origin "HEAD:$target"
+          test "$(git ls-remote origin "$target" | cut -f1)" = "$(git rev-parse HEAD)"
+          git show --stat --oneline HEAD
