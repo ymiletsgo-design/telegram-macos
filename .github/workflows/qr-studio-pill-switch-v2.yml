@@ -1,0 +1,196 @@
+name: QR Studio pill actual Rust caller
+on:
+  push:
+    branches: [qa/studio-snapshot-native-r3]
+    paths: ['.github/workflows/qr-studio-pill-switch-v2.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'ymiletsgo-design/telegram-macos' && github.actor == 'ymiletsgo-design'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: true
+      - name: Materialize validated QR app switch and run Rust tests
+        run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD~1)" = dd9d6151ace69fd38f2c7ca65c5b4cf3f80b7e25
+          base=1d5ba320f19e59ff88bc86a250b7b30ccae8cee3
+          prior=2c37b2178d76b238df1b23e22a4e62d46cc62138
+          target=refs/heads/port/qr-studio-pill-switch-v2
+          test -z "$(git ls-remote origin "$target")"
+          git config core.autocrlf false
+          git fetch --depth=1 --no-tags origin "$prior"
+          git fetch --depth=1 --no-tags https://github.com/TelegramMessenger/telegram-macos.git "$base"
+          git checkout --detach "$base"
+          test "$(git rev-parse HEAD)" = "$base"
+          python3 - <<'PY'
+          from pathlib import Path
+          import subprocess
+          p=Path('.')
+          old='2c37b2178d76b238df1b23e22a4e62d46cc62138'
+          for f in ['rust/particles/src/qr_pill.rs','rust/particles/tests/qr_pill.rs','rust/particles/tests/qr_pill_swift.txt']:
+           out=p/f;out.parent.mkdir(parents=True,exist_ok=True)
+           out.write_bytes(subprocess.check_output(['git','-C',str(p),'show',old+':'+f]))
+          f=p/'rust/particles/src/lib.rs';s=f.read_text();assert 'pub mod qr_pill;' not in s;f.write_text(s+'\npub mod qr_pill;\n')
+          f=p/'rust/app/src/particles.rs';s=f.read_text().replace('    fill telegram_particles_burst_advance = burst_advance;','    fill telegram_particles_qr_pill = telegram_particles::qr_pill::wire;\n    fill telegram_particles_burst_advance = burst_advance;');f.write_text(s)
+          f=p/'packages/TelegramRust/Sources/CTelegramRust/telegram_rust.h';s=f.read_text().replace('uint32_t telegram_particles_burst_advance(', 'uint32_t telegram_particles_qr_pill(uint64_t id, const void *_Nonnull input, size_t count, void *_Nonnull output, size_t length);\nuint32_t telegram_particles_burst_advance(');f.write_text(s)
+          f=p/'packages/QrStudioUI/Sources/QrStudioModel/QrStudioCodePillLogic.swift';s=f.read_text()
+          a=s.index('package struct QrStudioParticle')
+          b=s.index('package enum QrStudioBurn',a)
+          s=s[:a]+s[b:]
+          for line in ['    package static let edge: CGFloat = 4.0\n','    package static let dustRate: Double = 90.0\n','    package static let dustLongest: Double = 2.2\n']:
+           s=s.replace(line,'')
+          a=s.index('    package static func ragged(');b=s.index('    package static func flash(',a);s=s[:a]+s[b:]
+          a=s.index('    private static func capsuleChord(');s=s[:a]+'}\n';f.write_text(s)
+          f=p/'packages/QrStudioUI/Sources/QrStudioUI/QrStudioPillEffects.swift';s=f.read_text()
+          for method in ['cutOutline','timerParticles','shatterParticles']:s=s.replace('QrStudioBurn.'+method,'QrStudioPillRust.'+method)
+          f.write_text(s)
+          f=p/'packages/QrStudioUI/Sources/QrStudioUI/QrStudioPillRust.swift'
+          f.write_text('''import Foundation
+          import LoomCore
+          import LoomUI
+          import QrStudioModel
+          import TelegramRust
+
+          struct QrStudioParticle {
+              var x: CGFloat
+              var y: CGFloat
+              var radius: CGFloat
+              var alpha: Double
+              var heat: Double
+              var halo: Bool
+          }
+
+          enum QrStudioPillRust {
+              private static func values(_ operation: UInt64, _ values: [Double], stride: Int, limit: Int) -> ArraySlice<UInt64> {
+                  let input = values.map { $0.bitPattern.littleEndian }
+                  var output = [UInt64](repeating: 0, count: 1 + stride * limit)
+                  guard telegram_particles_qr_pill(operation, input, input.count * 8, &output, output.count * 8) == TELEGRAM_RUST_DONE else { return [] }
+                  let count = Double(bitPattern: UInt64(littleEndian: output[0]))
+                  guard count >= 0, count <= Double(limit), count.rounded(.towardZero) == count else { return [] }
+                  return output[1..<(1 + Int(count) * stride)]
+              }
+
+              private static func particles(_ operation: UInt64, _ input: [Double], limit: Int) -> [QrStudioParticle] {
+                  let values = self.values(operation, input, stride: 6, limit: limit)
+                  func value(_ i: Int) -> Double { Double(bitPattern: UInt64(littleEndian: values[i])) }
+                  return stride(from: values.startIndex, to: values.endIndex, by: 6).map { (i: Int) -> QrStudioParticle in
+                      let x = CGFloat(value(i)), y = CGFloat(value(i + 1)), radius = CGFloat(value(i + 2))
+                      return QrStudioParticle(x: x, y: y, radius: radius, alpha: value(i + 3), heat: value(i + 4), halo: value(i + 5) != 0)
+                  }
+              }
+
+              static func timerParticles(_ state: QrStudioCodeState, pill: CGSize, at time: Double) -> [QrStudioParticle] {
+                  guard state.removeFee, state.expires, pill.width > 0 else { return [] }
+                  return particles(0, [state.issuedAt, state.pourFrom, state.lifetime, Double(pill.width), Double(pill.height), time], limit: 512)
+              }
+
+              static func shatterParticles(_ shatter: QrStudioShatter, at time: Double) -> [QrStudioParticle] {
+                  let since = time - shatter.at
+                  guard since >= 0, since < QrStudioShatter.duration, shatter.front > 1 else { return [] }
+                  return particles(1, [shatter.at, Double(shatter.width), shatter.level, time], limit: 600)
+              }
+
+              static func cutOutline(front: CGFloat, rect: CGRect, time: Double, liquid: CGFloat) -> [CGPoint] {
+                  guard front > rect.minX else { return [] }
+                  let values = self.values(2, [Double(front), Double(rect.minX), Double(rect.minY), Double(rect.width), Double(rect.height), time, Double(liquid)], stride: 2, limit: 29)
+                  return stride(from: values.startIndex, to: values.endIndex, by: 2).map { i in
+                      CGPoint(x: Double(bitPattern: UInt64(littleEndian: values[i])), y: Double(bitPattern: UInt64(littleEndian: values[i + 1])))
+                  }
+              }
+          }
+          ''')
+          f=p/'packages/QrStudioUI/Tests/QrStudioModelTests/QrStudioCodePillTests.swift';s=f.read_text()
+          line='        XCTAssertTrue(QrStudioBurn.cutOutline(front: QrStudioBurn.front(state, width: 200, at: 25), rect: CGRect(x: 0, y: 0, width: 200, height: 24), time: 25, liquid: 0).isEmpty)\n'
+          assert line in s
+          s=s.replace(line,'')
+          a=s.index('    func testParticlesAreFiniteAndBounded()')
+          moved=s[a:s.rindex('\n}')]
+          s=s[:a]+'}\n';f.write_text(s)
+          f=p/'packages/QrStudioUI/Tests/QrStudioModelTests/QrStudioMotionTests.swift';s=f.read_text()
+          a=s.index('        let rect = CGRect(x: 0, y: 0, width: 160, height: 24)',s.index('    func testDriftAndBurnGeometry()'))
+          b=s.index('    }',a)
+          geotests=s[a:b]
+          s=s[:a]+s[b:]
+          s=s.replace('func testDriftAndBurnGeometry()', 'func testDriftGeometry()');f.write_text(s)
+          geotests='\n'.join(l for l in geotests.splitlines() if 'capsuleLeft' not in l and 'capsuleRight' not in l).replace('QrStudioBurn.cutOutline','QrStudioPillRust.cutOutline')
+          moved=moved.replace('QrStudioBurn.timerParticles','QrStudioPillRust.timerParticles').replace('QrStudioBurn.shatterParticles','QrStudioPillRust.shatterParticles')
+          f=p/'packages/QrStudioUI/Tests/QrStudioUITests/QrStudioPillRustTests.swift'
+          f.write_text('''import Foundation
+          import XCTest
+          @testable import QrStudioUI
+
+          final class QrStudioPillRustTests: XCTestCase {
+              private func freeExpiring(at time: Double) -> QrStudioCodeState {
+                  var state = QrStudioCodeState()
+                  state.perform(.expire, at: time)
+                  return state
+              }
+
+              func testPermanentHasNoOutline() {
+                  var state = self.freeExpiring(at: 0)
+                  state.perform(.permanent, at: 20)
+                  '''+line.lstrip().replace('QrStudioBurn.cutOutline','QrStudioPillRust.cutOutline')+'''    }
+
+              func testBurnGeometry() {
+          '''+geotests+'''
+              }
+
+          '''+moved+'''
+          }
+          ''')
+          f=p/'rust/particles/src/qr_pill.rs';s=f.read_text()
+          s+='''
+
+          #[cfg(test)]
+          mod tests {
+              use super::*;
+
+              #[test]
+              fn capsule_at_center() {
+                  assert!(capsule_left(12., 24.).abs() <= 0.001);
+                  assert!((capsule_right(12., 100., 24.) - 100.).abs() <= 0.001);
+              }
+          }
+          '''
+          f.write_text(s)
+          PY
+          git add -- packages/QrStudioUI packages/TelegramRust/Sources/CTelegramRust/telegram_rust.h rust/app/src/particles.rs rust/particles
+          git diff --cached --check
+          test "$(git rev-parse :packages/QrStudioUI/Sources/QrStudioModel/QrStudioCodePillLogic.swift)" = 793c141ef96177002a73dd9ae47b99e5c61b38d9
+          test "$(git rev-parse :packages/QrStudioUI/Sources/QrStudioUI/QrStudioPillEffects.swift)" = 853e10f37570c624fa04301d591d6b6627d0aa19
+          test "$(git rev-parse :packages/QrStudioUI/Sources/QrStudioUI/QrStudioPillRust.swift)" = da88e91d3094087d5a6dfcbb9fd2efc472482793
+          test "$(git rev-parse :packages/QrStudioUI/Tests/QrStudioModelTests/QrStudioCodePillTests.swift)" = d59e51915f24356b0590d40f000fe9adf1817d2b
+          test "$(git rev-parse :packages/QrStudioUI/Tests/QrStudioModelTests/QrStudioMotionTests.swift)" = bfd6d821f16623cd4db8fbe880c0441d6660b009
+          test "$(git rev-parse :packages/QrStudioUI/Tests/QrStudioUITests/QrStudioPillRustTests.swift)" = 7623c3dfe43578ba04e130d100267c5d4433afb9
+          test "$(git rev-parse :packages/TelegramRust/Sources/CTelegramRust/telegram_rust.h)" = 83002369705949910c9660aff01f7a30ac880159
+          test "$(git rev-parse :rust/app/src/particles.rs)" = f5f76eba800e30d524ec8da9014bb62fe05b3187
+          test "$(git rev-parse :rust/particles/src/lib.rs)" = 800ba542bd6afbc229bb9a17d4c3d498f2d88447
+          test "$(git rev-parse :rust/particles/src/qr_pill.rs)" = 51e6b3659966fb4c8a3c8128de0a94fb7d2a6f7b
+          test "$(git rev-parse :rust/particles/tests/qr_pill.rs)" = ae3d77d247160f559175b107ce919b8b7040d51b
+          test "$(git rev-parse :rust/particles/tests/qr_pill_swift.txt)" = 11be1439875abe642a2b6c7c357d0b68e63bc5b3
+          git diff --cached --stat
+          rustup toolchain install 1.96.1 --profile minimal
+          export RUSTUP_TOOLCHAIN=1.96.1
+          dir="$RUNNER_TEMP/native"
+          mkdir -p "$dir"
+          rustc --edition=2024 -O --crate-type rlib --crate-name telegram_particles rust/particles/src/lib.rs -o "$dir/libtelegram_particles.rlib"
+          rustc --edition=2024 -O --test rust/particles/src/lib.rs -o "$dir/unit"
+          "$dir/unit"
+          for t in rust/particles/tests/*.rs; do
+            rustc --edition=2024 -O --test "$t" --extern telegram_particles="$dir/libtelegram_particles.rlib" -L "$dir" -o "$dir/test"
+            "$dir/test"
+          done
+          test -z "$(git diff --name-only)"
+          git diff --cached --check
+          git config user.name "$GITHUB_ACTOR"
+          git config user.email "$GITHUB_ACTOR_ID+$GITHUB_ACTOR@users.noreply.github.com"
+          git commit -m 'Switch QR Studio pill effects to Rust from the UI target' -m 'No QR model Rust dependency; original heavy effect tests retained in UI and Rust. Full build not run.'
+          git push origin "HEAD:$target"
+          test "$(git ls-remote origin "$target" | cut -f1)" = "$(git rev-parse HEAD)"
+          git show --stat --oneline HEAD
