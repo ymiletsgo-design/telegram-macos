@@ -1,0 +1,57 @@
+name: Message entity ordering small-input review
+on:
+  push:
+    branches: [qa/studio-snapshot-native-r3]
+    paths: ['.github/workflows/entityorder-review.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'ymiletsgo-design/telegram-macos' && github.actor == 'ymiletsgo-design'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: true
+      - run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD~1)" = 6055010ea570eb8c8d7fc261dfc5a1253fe6714d
+          base=901dad84b6847c49b20d4f8b5ae3aff9d930045e
+          target=refs/heads/port/message-entity-order
+          test "$(git ls-remote origin "$target" | cut -f1)" = "$base"
+          git config core.autocrlf false
+          git fetch --depth=1 --no-tags origin "$target"
+          test "$(git rev-parse FETCH_HEAD)" = "$base"
+          git checkout --detach "$base"
+          test "$(git rev-parse HEAD)" = "$base"
+          base64 -d <<'PATCH' | gzip -d > "$RUNNER_TEMP/entityorder-review.patch"
+          H4sIAAAAAAACA7VXWW/bRhB+16+YAoVBRhIj2U4dKFJs10dRNK4N26kfDEFYkSuJDa8slz6g+L939iDF22mq6kHkzn47883s7OzQcRcL6PeXLgfyNiL2F7Kk8duTFeEXoUNvnyMc3YQJs/F5QeMYp5UwHdAnfhZwlz+fPXEaxG4YxFb86C44zLerr9Pv97fNsdPtdrfO8+gI+gfversH0MXH3gEcHXVA/E5dmyOOsGcjCdyvCf2DPsd3Ll/9RbyExiO4odx4kO+mFYeMU8cwLRokPmVEDXwSwRqMnwcW9ahPA96D3wP+y76QhItFTDl0YWia8GJ24KUDnX6UzD3XhkUS2GCHgY0OKg+OOWfuPOE0NmZAssEI7isuTk3of6yTw7rTF54tE8KcnBLLDpOAw0cYAvViipQZ5QkLchBk142Y+4COpeT8iDB6Q3x6R93lStu4Is9eSBxB0lshuwoJsS09mAFrnJXsMUzItivY4jZxewUG6uuJZWY6YRPk6mEMDeuKUcP7RIKl2QM5YHJgjhRS/NwFSARMJiBnN24OhHcpTgVHqFXwYkT6w3osq8EWoFqmdI41/lDoG8Gw4o+IyGfmGR7+CZfSMRPjslcok06JZ71PqXGBGCtgq+kLTFVMfcO7opSl9lMhk8IyCSGULORLOw0JGWtoI5GTJOahb3gyJ5CDHjM5LpsXQmlevrSbl5CxhjaaPw+Zj/lPnVPMecM79/HweuJdcClOMjnJ5GSZmBDCTxM1uyGm5GMtTknk2coMvCaPMAFh/NBi5FFWHjgU8CKQKSBrBQo6EjdR+PYoCcRYAYsxcuiCJB4fVZYMlAR1yVKmTVbKDJrf7eXE94Op9ShLiIhTTj7M5N++lfBuLApPVhONwiozrXPi90AYEJgU1/dgDiVTmxXI2SDaMvLEcAZLannhI2W/ogPORpZEkZaZWDyNebZoXrNoXrNojcWNRMYO6cHOHG+BAglS8XJuCttuwCmLqc3jS3bs/E1sPJcG1sjVCOZCJbHwAlrSTPQh3Z97Ms2byKTITbuvZ0VGRQzPE0SqnF+T4EtsFHYSq7/NL+T9lsnBDQoeZKdJ1Wd0P8Fqf2jmY2/xwoFNQTVEA9fTLM0NzYR58RZ5pnUW1baxxOnvJeirqrltkmkxjkQtbmEq5l+hWrzXQ+ZQRp3tdh3dH8iq9vzBBqopcT7knJT+/UiutGVFxbZMh0az/zYDXt3rin21yWUCWflzgyjBsgv3svecGnpKii1GY8oe6AlBArhbxjt4UynZesEiZIX0zLeHa9lHD4f7veEedIe7+72991knLUjIvMqRYDSihLvBcgSDHkgzoybDIhIxJzwRMeTYSi8Z8We+yrQZlWk2kwYM1CX90g995byB91hhJaKnmGwmtA3MTOy3HVdGOjU2gduzT2e/XR9fzK4/39zOTi//PNM7q2OtlPnFoxsLJ7HHN6fqMuziGfuf+/ruf+jrsxDLb5jjdg4KXnevjyewt5tSkY17SV/hytVfTMgp7etFwcvWZh2Q+rgQTdAq1vdrFcUyFGtAid7nLmsyUvy6CMq3PxoxTrFF5EuVgz7blzrPX/s+Eu5w+S3E9JtZYVxQibQHLYQL2HHaizXwFdFAq+UmRYamTt4Spzr4uFZLK6OKuk2bVFC3EW/Wa1UvOslbE7Dxettkppm2sVntkv1UUU/NyTD0rV9GV0pstcp1v2td2Z2sRiq7gqmdMIb1MMMUu1xRlWQAsAU29UluWFW2hStSO+IacAOHPokrQNU/h4XRuctibhR6b3EsSDMVqSTlIbUKjUOwrDHU+5rf3LLyCmN32sknfNnJ5m8IE3Z2auDNbXdu5bpTOCUVLfnWfLNssyhL4n8A9rxg1OoTAAA=
+          PATCH
+          printf '%s  %s\n' '6e15ceb3b48ff8f07d31d4df100f222b7f8288af5e86baf136b49e78d0b92119' "$RUNNER_TEMP/entityorder-review.patch" | sha256sum -c
+          git apply --check "$RUNNER_TEMP/entityorder-review.patch"
+          git apply --index "$RUNNER_TEMP/entityorder-review.patch"
+          git diff --cached --check
+          test "$(git rev-parse :packages/ChatModeTypes/Sources/MessageTypes/MessageTextEntityExtensions.swift)" = 9f06c6d268522fb2dd89998a668eeef2b60dcc2a
+          rustup toolchain install 1.96.1 --profile minimal
+          export RUSTUP_TOOLCHAIN=1.96.1
+          dir="$RUNNER_TEMP/native"
+          mkdir -p "$dir"
+          rustc --edition=2024 -O --crate-type rlib --crate-name telegram_characters rust/characters/src/lib.rs -o "$dir/libtelegram_characters.rlib"
+          rustc --edition=2024 -O --crate-type rlib --crate-name telegram_shared_links rust/shared-links/src/lib.rs -o "$dir/libtelegram_shared_links.rlib"
+          rustc --edition=2024 -O --crate-type rlib --crate-name telegram_text_runs rust/text-runs/src/lib.rs --extern telegram_characters="$dir/libtelegram_characters.rlib" --extern telegram_shared_links="$dir/libtelegram_shared_links.rlib" -L "$dir" -o "$dir/libtelegram_text_runs.rlib"
+          for t in rust/text-runs/tests/*.rs; do
+            rustc --edition=2024 -O --test "$t" --extern telegram_text_runs="$dir/libtelegram_text_runs.rlib" -L "$dir" -o "$dir/test"
+            "$dir/test"
+          done
+          rustc --edition=2024 -O --test rust/text-runs/src/entity_order.rs --extern telegram_text_runs="$dir/libtelegram_text_runs.rlib" -L "$dir" -o "$dir/wire"
+          "$dir/wire"
+          git diff --cached --stat
+          test -z "$(git diff --name-only)"
+          git config user.name "$GITHUB_ACTOR"
+          git config user.email "$GITHUB_ACTOR_ID+$GITHUB_ACTOR@users.noreply.github.com"
+          git commit -m 'Keep small entity sets on the native Swift sort' -m 'Add the requested 32-item fast path; exact old comparator. Full build not run.'
+          git push origin "HEAD:$target"
+          test "$(git ls-remote origin "$target" | cut -f1)" = "$(git rev-parse HEAD)"
+          git show --stat --oneline HEAD
