@@ -1,0 +1,57 @@
+name: XKB registry Rust switch
+on:
+  push:
+    branches: [qa/studio-snapshot-native-r3]
+    paths: ['.github/workflows/xkb-registry-switch.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'ymiletsgo-design/telegram-macos' && github.actor == 'ymiletsgo-design'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: true
+      - run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD~1)" = c1b3a86abfbbcebed8f8f1f810fe5083a25cc250
+          base=013ae34b10d3ff997f407558afa8d46164922273
+          target=refs/heads/port/linux-xkb-registry
+          test -z "$(git ls-remote origin "$target")"
+          git config core.autocrlf false
+          git fetch --depth=1 --no-tags https://github.com/TelegramMessenger/telegram-macos.git "$base"
+          git checkout --detach "$base"
+          base64 -d <<'PATCH' | gzip -d > "$RUNNER_TEMP/xkb.patch"
+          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
+          PATCH
+          printf '%s  %s\n' '45c73278e6d62eeae4f9bb0a3bba60e00b9f88723713c636d5c26b4ae6719927' "$RUNNER_TEMP/xkb.patch" | sha256sum -c
+          git apply --index --check "$RUNNER_TEMP/xkb.patch"
+          git apply --index "$RUNNER_TEMP/xkb.patch"
+          git diff --cached --check
+          test "$(git rev-parse :packages/PlatformServices/Sources/PlatformLinux/LinuxKeyboardLanguages.swift)" = 4fbd87766b5bcf049118b3cc06b8fe60c17bbeb9
+          test "$(git rev-parse :packages/PlatformServices/Tests/PlatformLinuxTests/LinuxKeyboardLanguagesTests.swift)" = 4020119dc486979bb15a6f806435050c06cd47de
+          test "$(git rev-parse :packages/TelegramRust/Sources/CTelegramRust/telegram_rust.h)" = cf92319df0ae9f581099208b1e75b1e382d08b68
+          test "$(git rev-parse :rust/Cargo.lock)" = e2d96f315d6aa718606d8fbd64d68116722a6aca
+          test "$(git rev-parse :rust/app/Cargo.toml)" = 65ddb9e7411ac3be278e40377345463063b525a2
+          test "$(git rev-parse :rust/app/src/lib.rs)" = 3ebd37189ec178deeeb14c5fc563e5e023b0aca8
+          test "$(git rev-parse :rust/app/src/xkb_rules.rs)" = 9bbb50517426fe4599e089e792d811f59e2f9689
+          test "$(git rev-parse :rust/xkb-rules/src/lib.rs)" = cac33152fc6bcdac886ccb3f618d4d7276e216ee
+          test "$(git rev-parse :rust/xkb-rules/src/xml.rs)" = f19d24015e12e771628515bcacf9aaf46c01b54d
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          dir="$RUNNER_TEMP/xkb-tests"
+          mkdir -p "$dir"
+          rustc --edition=2024 -O --crate-type rlib --crate-name telegram_characters rust/characters/src/lib.rs -o "$dir/libtelegram_characters.rlib"
+          rustc --edition=2024 -O --crate-type rlib --crate-name xkb_rules rust/xkb-rules/src/lib.rs --extern telegram_characters="$dir/libtelegram_characters.rlib" -L "$dir" -o "$dir/libxkb_rules.rlib"
+          for t in rust/xkb-rules/tests/*.rs; do
+            rustc --edition=2024 -O --test "$t" --extern xkb_rules="$dir/libxkb_rules.rlib" -L "$dir" -o "$dir/test"
+            "$dir/test"
+          done
+          git config user.name "$GITHUB_ACTOR"
+          git config user.email "$GITHUB_ACTOR_ID+$GITHUB_ACTOR@users.noreply.github.com"
+          git commit -m 'Move Linux XKB rules parsing to Rust'
+          git push origin "HEAD:$target"
+          test "$(git ls-remote origin "$target" | cut -f1)" = "$(git rev-parse HEAD)"
