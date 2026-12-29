@@ -1,0 +1,54 @@
+name: Preserve independent comparison verdicts
+on:
+  push:
+    branches: [qa/studio-snapshot-native-r3]
+    paths: ['.github/workflows/comparison-guards.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'ymiletsgo-design/telegram-macos' && github.actor == 'ymiletsgo-design'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: true
+      - run: |
+          set -euxo pipefail
+          test "$(git rev-parse HEAD~1)" = cbf23b0d9528d2f00cdc76e0965f88ecb415f9e3
+          base=71c876557197d60c79745924eea142321e502d79
+          target=refs/heads/fix/comparison-verdict-guards
+          test -z "$(git ls-remote origin "$target")"
+          git config core.autocrlf false
+          git fetch --depth=1 --no-tags https://github.com/TelegramMessenger/telegram-macos.git "$base"
+          git checkout --detach "$base"
+          test "$(git rev-parse HEAD)" = "$base"
+          base64 -d <<'PATCH' | gzip -d > "$RUNNER_TEMP/guards.patch"
+          H4sIAAAAAAACA6WTW2/aQBCF3/kVU16w5dqQBNKkEhKIunlpmwr39lApWrxjvJLxWjtLAVX97901N9O4tqr60TNztN/MOVwkCfj+UmhgfbUm3U+kWq0z5itGGlU/lquCKQyKHSxaGjq+77eqdDzPa1eaTMAf3YM3un95DZNJxwfzMSJUGihlDsm1itEdj98+zt9/fjcFlvOyEMsfqNjSlmaPX8L59CHseHZYJNVBeDGG46hUl5O2dpx9vR+2n2KCEKKdeeoq3ArtdKONSDQoTFBhHiNwiQS51LBiOk5Bp2iKsVQcOaSMUqSuW5LdGrJXgwrZH3QO73djRkiB3uquGyhk/Gmx00iOa8DCbx/D2afwzdNsGoXR+YUHxMZpC3c5X0Gsx3zA3CxGGwjDUqyplfNAeTcE7+62nlJmfDzOcXO6m/lRJZt+iL6G86gsZ5jbckBFJnQm8sMWRoPB4ILd9Fg6q3o4qRW9AD7Kmnqtqm22uq07KU/fnxsTw961gmRuZU+LONuC5bRBZdZmoobKLIc/y1zMCi1k7sskIdRUE7q/d1RT19BViV1Dl73b8Aa84c3z3NnTZmIRmM1eOUlvkckF/LRrVGzj/vo+6AUGV3J0XM/+CVLccrFE0o65Fm4LjI2HTmH8DzV7paNeU0B7/xJQ+4DewbhXxrjX9cZtMGNp1qOxL5zZ6DXrmrN125zXq3fe3ltktQSByG0pQ42G6DeXe7gf4gUAAA==
+          PATCH
+          printf '%s  %s\n' '62df1bebedf1b9cc3746c03752e0ed3f72569e7e6fc013f2c937b2f88b72f2c3' "$RUNNER_TEMP/guards.patch" | sha256sum -c
+          git apply --unidiff-zero --check "$RUNNER_TEMP/guards.patch"
+          git apply --unidiff-zero --index "$RUNNER_TEMP/guards.patch"
+          git diff --cached --check
+          test "$(git rev-parse :rust/formula-raster/compare.py)" = 4d560b9299d9961b94c31cb0a79eacf1734083fa
+          test "$(git rev-parse :rust/caption-offsets/compare.py)" = 5ab6766a1d540681cab13c492cf47e625b834f6a
+          export PYTHONPYCACHEPREFIX="$RUNNER_TEMP/cache"
+          python3 -m py_compile rust/formula-raster/compare.py rust/caption-offsets/compare.py
+          ref="$RUNNER_TEMP/ref"
+          mkdir -p "$ref/packages/PlatformServices/Sources/PlatformServices" "$ref/packages/PlatformServices/Sources/PathRaster"
+          printf 'invalid\n' > "$ref/packages/PlatformServices/Sources/PlatformServices/PlatformFormulaRaster.swift"
+          printf 'invalid\n' > "$ref/packages/PlatformServices/Sources/PathRaster/PathRaster.swift"
+          printf 'invalid\n' > "$ref/caption.swift"
+          for opt in '' -O; do
+            if python3 $opt rust/formula-raster/compare.py --reference "$ref" > "$RUNNER_TEMP/formula" 2>&1; then exit 1; fi
+            grep -Fx 'Swift reference does not match the recorded hashes' "$RUNNER_TEMP/formula"
+            if python3 $opt rust/caption-offsets/compare.py --reference "$ref/caption.swift" > "$RUNNER_TEMP/caption" 2>&1; then exit 1; fi
+            grep -Fx 'Swift reference does not match the recorded blob' "$RUNNER_TEMP/caption"
+          done
+          git config user.name "$GITHUB_ACTOR"
+          git config user.email "$GITHUB_ACTOR_ID+$GITHUB_ACTOR@users.noreply.github.com"
+          git commit -m 'Keep Swift comparison checks active under Python optimization'
+          git push origin "HEAD:$target"
+          test "$(git ls-remote origin "$target" | cut -f1)" = "$(git rev-parse HEAD)"
