@@ -50,8 +50,13 @@ jobs:
           sha256sum loom.diff mac.diff | tee evidence/patches.sha256
           git -C app apply --check "$PWD/mac.diff"
           git -C app apply --index "$PWD/mac.diff"
-          git -C app/packages/Loom apply --check "$PWD/loom.diff"
-          git -C app/packages/Loom apply --index "$PWD/loom.diff"
+          test "$(git -C app/packages/Loom rev-parse HEAD)" = 'e887a1cc9f609da748aa3a0e7d1f45992b0fad48'
+          test "$(git -C app/packages/Loom rev-parse HEAD:rust/runtime/src/controls/batch.rs)" = '820fc2755f8df956cc1c98d382384a70e6a24b60'
+          git -C app/packages/Loom diff --binary --full-index "$loom_base" "$loom_head" -- rust/runtime/src/controls/batch.rs > loom-production.diff
+          sha256sum loom-production.diff | tee evidence/loom-production.sha256
+          printf '%s\n' 'Full application build uses the exact production hunk on the app-pinned Loom revision. The standalone PR test addition targets a different test-file revision and is not included in this full-app overlay; the complete original PR tests were verified separately on current Loom rust.' | tee evidence/loom-overlay-scope.txt
+          git -C app/packages/Loom apply --check "$PWD/loom-production.diff"
+          git -C app/packages/Loom apply --index "$PWD/loom-production.diff"
           git -C app diff --cached --check
           git -C app/packages/Loom diff --cached --check
           git -C app diff --cached --stat | tee evidence/app-diffstat.txt
