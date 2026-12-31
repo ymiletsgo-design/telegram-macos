@@ -1,0 +1,141 @@
+name: QA only - full Telegram Linux build for Loom 8577 and Telegram 9355
+on:
+  push:
+    branches: [qa/night-8577-9355-20270101]
+    paths: ['.github/workflows/qa-night-8577-9355.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    if: github.repository == 'ymiletsgo-design/telegram-macos' && github.event.repository.private == false && github.event.repository.fork == true && github.ref == 'refs/heads/qa/night-8577-9355-20270101'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    env:
+      GIT_TERMINAL_PROMPT: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: TelegramMessenger/telegram-macos
+          ref: 2af959b8d83fd07df7ff15826f7e6ec144b938cd
+          path: app
+          persist-credentials: false
+          submodules: false
+          fetch-depth: 1
+      - name: Materialize public pinned sources and exact PR patches
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          exec > >(tee evidence/source-setup.log) 2>&1
+          test "$(git -C app rev-parse HEAD)" = '2af959b8d83fd07df7ff15826f7e6ec144b938cd'
+          git -C app -c url.https://github.com/.insteadOf=git@github.com: submodule update --init -- packages/Loom third-party/widget-sandbox submodules/tlottie submodules/tg_owt submodules/tgcalls submodules/libprisma submodules/tinyasr
+          git clone --filter=blob:none --single-branch --branch loom-macos-pin https://github.com/TelegramMessenger/Telegram-iOS.git app/submodules/telegram-ios
+          git -C app/submodules/telegram-ios checkout --detach d5a326079a3a64df6dc82495d5d7dfd6c0441492
+          git -C app/submodules/telegram-ios -c url.https://github.com/.insteadOf=git@github.com: submodule update --init -- third-party/mtproto-engine third-party/td/td
+          git -C app submodule status --recursive | tee evidence/dependencies.txt
+          test "$(git -C app/packages/Loom rev-parse HEAD)" = "$(git -C app rev-parse HEAD:packages/Loom)"
+          python3 - <<'PY'
+          import json, pathlib, urllib.request
+          for repo, number, expected, paths, name in [
+              ('Loom', 8577, 'd50596cb3a41b0902b763bed5fe7b74e121095ff', {'rust/render/tests/desktop_controls/clicks.rs','rust/runtime/src/controls/batch.rs'}, 'loom'),
+              ('telegram-macos', 9355, '796467193609bdc79f37cdc3dffa2b0a989eacfd', {'rust/Cargo.lock','rust/app/src/draft_edits.rs','rust/draft-edits/Cargo.toml','rust/draft-edits/src/lib.rs','rust/draft-edits/tests/comparison.rs','rust/draft-edits/tests/roundtrip.rs'}, 'mac')]:
+              url=f'https://api.github.com/repos/TelegramMessenger/{repo}/pulls/{number}'
+              def get(suffix=''):
+                  request=urllib.request.Request(url+suffix, headers={'User-Agent':'ymiletsgo-design-public-qa','Accept':'application/vnd.github+json'})
+                  with urllib.request.urlopen(request, timeout=60) as response:
+                      return json.load(response)
+              assert get()['head']['sha']==expected, (repo,number,'head changed')
+              files=get('/files?per_page=100')
+              assert len(files)==len(paths) and {f['filename'] for f in files}==paths, (repo,'file set changed')
+              patch=''
+              for f in files:
+                  assert f['status']=='modified' and f.get('patch'),f['filename']
+                  p=f['filename']
+                  patch+=f'diff --git a/{p} b/{p}\n--- a/{p}\n+++ b/{p}\n'+f['patch'].rstrip('\n')+'\n'
+              assert get()['head']['sha']==expected, (repo,number,'head changed during fetch')
+              pathlib.Path(name+'.diff').write_text(patch,encoding='utf-8')
+              print(repo,number,expected)
+          PY
+          sha256sum loom.diff mac.diff | tee evidence/patches.sha256
+          git -C app apply --check "$PWD/mac.diff"
+          git -C app apply "$PWD/mac.diff"
+          git -C app/packages/Loom apply --check "$PWD/loom.diff"
+          git -C app/packages/Loom apply "$PWD/loom.diff"
+          git -C app diff --check
+          git -C app/packages/Loom diff --check
+          git -C app diff --stat | tee evidence/app-diffstat.txt
+          git -C app/packages/Loom diff --stat | tee evidence/loom-diffstat.txt
+      - name: Install official Swift and native prerequisites
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends openbox wmctrl tesseract-ocr tesseract-ocr-eng python3-pil xvfb xauth xdotool x11-utils imagemagick dbus dbus-x11 mesa-vulkan-drivers fonts-dejavu-core ffmpeg ca-certificates curl git python3 clang-18 lld-18 llvm-18 cmake ninja-build meson nasm gperf make perl pkg-config gcc g++ build-essential unzip xz-utils zstd gnupg2 binutils libc6-dev libcurl4-openssl-dev libedit2 libgcc-13-dev libpython3-dev libsqlite3-0 libstdc++-13-dev libxml2-dev libncurses-dev libz3-dev tzdata libasound2-dev libpulse-dev libpipewire-0.3-dev libglib2.0-dev libgbm-dev libdrm-dev libegl-dev libgl-dev zlib1g-dev libx11-dev libxcomposite-dev libxdamage-dev libxext-dev libxfixes-dev libxrandr-dev libxtst-dev libfontconfig-dev libfreetype-dev libwebkit2gtk-4.1-dev libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev libssl-dev libzstd-dev
+          base='https://download.swift.org/swift-6.4.4-release/ubuntu2404/swift-6.4.4-RELEASE/swift-6.4.4-RELEASE-ubuntu24.04.tar.gz'
+          key='52BB7E3DE28A71BE22EC05FFEF80A866B47A981F'
+          work="$RUNNER_TEMP/toolchain"
+          mkdir -p "$work/installed" "$work/gnupg"; chmod 700 "$work/gnupg"
+          export GNUPGHOME="$work/gnupg"
+          curl --proto '=https' --tlsv1.2 -fsSL --retry 2 "$base" -o "$work/swift.tar.gz"
+          curl --proto '=https' --tlsv1.2 -fsSL --retry 2 "$base.sig" -o "$work/swift.tar.gz.sig"
+          gpg --batch --keyserver keyserver.ubuntu.com --recv-keys "$key"
+          gpg --batch --status-fd 1 --verify "$work/swift.tar.gz.sig" "$work/swift.tar.gz" | tee evidence/swift-signature.log
+          python3 - <<'PY'
+          from pathlib import Path
+          key='52BB7E3DE28A71BE22EC05FFEF80A866B47A981F'
+          lines=[line.split() for line in Path('evidence/swift-signature.log').read_text().splitlines() if line.startswith('[GNUPG:] VALIDSIG ')]
+          assert len(lines)==1 and (lines[0][2]==key or lines[0][-1]==key)
+          PY
+          tar -xzf "$work/swift.tar.gz" --strip-components=1 -C "$work/installed"
+          rm "$work/swift.tar.gz" "$work/swift.tar.gz.sig"
+          export PATH="$work/installed/usr/bin:$HOME/.cargo/bin:$PATH"
+          swift --version | tee evidence/swift.log
+          grep -q '^Swift version 6[.]4[.]4' evidence/swift.log
+          rustup toolchain install 1.96.1 --profile minimal --no-self-update
+          rustup default 1.96.1
+          rustc --version | tee evidence/rustc.log
+          printf '%s\n' "$work/installed/usr/bin" "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          df -h | tee evidence/disk-before.txt
+      - name: Stage real engine
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd app
+          python3 -B tools/engine/stage.py --jobs 4 ../telegram-engine 2>&1 | tee ../evidence/engine-stage.log
+          test -s ../telegram-engine/Package.swift
+          df -h | tee ../evidence/disk-after-stage.txt
+      - name: Compile full unchanged TelegramHost build entrypoint with both overlays
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd app
+          python3 -B packages/TelegramHost/build.py --engine ../telegram-engine --jobs 4 2>&1 | tee ../evidence/full-build.log
+          program="$PWD/packages/TelegramHost/.build/out/Products/Debug-linux-x86_64/Telegram"
+          test -x "$program"
+          file "$program" | tee ../evidence/program.txt
+          sha256sum "$program" | tee ../evidence/program.sha256
+          echo "PROGRAM=$program" >> "$GITHUB_ENV"
+      - name: Launch actual offline sample app (smoke only, not specific regression proof)
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/sample-media" "$RUNNER_TEMP/sample-profile"
+          set +e
+          TG_OFFLINE_SEED_MESSAGES=1 timeout 180 xvfb-run -a -s '-screen 0 1600x1000x24 -nolisten tcp' dbus-run-session -- "$PROGRAM" --root "$RUNNER_TEMP/sample-profile" --sample "$RUNNER_TEMP/sample-media" --size 1200x850 --wait 5 --shot "$PWD/evidence/offline-sample.png" --tree "$RUNNER_TEMP/sample-tree.json" > "$RUNNER_TEMP/sample-private.log" 2>&1
+          result=$?
+          set -e
+          printf 'sample launch exit code: %s\n' "$result" | tee evidence/sample-receipt.txt
+          sha256sum "$RUNNER_TEMP/sample-private.log" >> evidence/sample-receipt.txt
+          test "$result" = 0
+          test -s evidence/offline-sample.png
+          test -s "$RUNNER_TEMP/sample-tree.json"
+          sha256sum evidence/offline-sample.png "$RUNNER_TEMP/sample-tree.json" >> evidence/sample-receipt.txt
+          file evidence/offline-sample.png >> evidence/sample-receipt.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: night-full-linux-8577-9355
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 7
