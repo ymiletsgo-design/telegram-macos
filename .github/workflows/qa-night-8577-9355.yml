@@ -35,37 +35,27 @@ jobs:
           git -C app/submodules/telegram-ios -c url.https://github.com/.insteadOf=git@github.com: submodule update --init -- third-party/mtproto-engine third-party/td/td
           git -C app submodule status --recursive | tee evidence/dependencies.txt
           test "$(git -C app/packages/Loom rev-parse HEAD)" = "$(git -C app rev-parse HEAD:packages/Loom)"
-          python3 - <<'PY'
-          import json, pathlib, urllib.request
-          for repo, number, expected, paths, name in [
-              ('Loom', 8577, 'd50596cb3a41b0902b763bed5fe7b74e121095ff', {'rust/render/tests/desktop_controls/clicks.rs','rust/runtime/src/controls/batch.rs'}, 'loom'),
-              ('telegram-macos', 9355, '796467193609bdc79f37cdc3dffa2b0a989eacfd', {'rust/Cargo.lock','rust/app/src/draft_edits.rs','rust/draft-edits/Cargo.toml','rust/draft-edits/src/lib.rs','rust/draft-edits/tests/comparison.rs','rust/draft-edits/tests/roundtrip.rs'}, 'mac')]:
-              url=f'https://api.github.com/repos/TelegramMessenger/{repo}/pulls/{number}'
-              def get(suffix=''):
-                  request=urllib.request.Request(url+suffix, headers={'User-Agent':'ymiletsgo-design-public-qa','Accept':'application/vnd.github+json'})
-                  with urllib.request.urlopen(request, timeout=60) as response:
-                      return json.load(response)
-              assert get()['head']['sha']==expected, (repo,number,'head changed')
-              files=get('/files?per_page=100')
-              assert len(files)==len(paths) and {f['filename'] for f in files}==paths, (repo,'file set changed')
-              patch=''
-              for f in files:
-                  assert f['status']=='modified' and f.get('patch'),f['filename']
-                  p=f['filename']
-                  patch+=f'diff --git a/{p} b/{p}\n--- a/{p}\n+++ b/{p}\n'+f['patch'].rstrip('\n')+'\n'
-              assert get()['head']['sha']==expected, (repo,number,'head changed during fetch')
-              pathlib.Path(name+'.diff').write_text(patch,encoding='utf-8')
-              print(repo,number,expected)
-          PY
+          loom_base=f2752d7f80817eed626a0a40cbe73ae4f3fafeaa
+          loom_head=d50596cb3a41b0902b763bed5fe7b74e121095ff
+          mac_base=5bd52f40aaf2d9bbe79c280883995b44cc4e6181
+          mac_head=796467193609bdc79f37cdc3dffa2b0a989eacfd
+          git -C app fetch --no-tags --depth=1 https://github.com/ymiletsgo-design/telegram-macos.git "$mac_base" "$mac_head"
+          git -C app/packages/Loom fetch --no-tags --depth=1 https://github.com/ymiletsgo-design/Loom.git "$loom_base" "$loom_head"
+          git -C app diff --binary --full-index "$mac_base" "$mac_head" > mac.diff
+          git -C app/packages/Loom diff --binary --full-index "$loom_base" "$loom_head" > loom.diff
+          diff -u <(printf '%s\n' rust/Cargo.lock rust/app/src/draft_edits.rs rust/draft-edits/Cargo.toml rust/draft-edits/src/lib.rs rust/draft-edits/tests/comparison.rs rust/draft-edits/tests/roundtrip.rs | LC_ALL=C sort) <(git -C app diff --name-only "$mac_base" "$mac_head" | LC_ALL=C sort)
+          diff -u <(printf '%s\n' rust/render/tests/desktop_controls/clicks.rs rust/runtime/src/controls/batch.rs | LC_ALL=C sort) <(git -C app/packages/Loom diff --name-only "$loom_base" "$loom_head" | LC_ALL=C sort)
+          git -C app diff --numstat "$mac_base" "$mac_head" | tee evidence/mac-pr-numstat.txt
+          git -C app/packages/Loom diff --numstat "$loom_base" "$loom_head" | tee evidence/loom-pr-numstat.txt
           sha256sum loom.diff mac.diff | tee evidence/patches.sha256
           git -C app apply --check "$PWD/mac.diff"
-          git -C app apply "$PWD/mac.diff"
+          git -C app apply --index "$PWD/mac.diff"
           git -C app/packages/Loom apply --check "$PWD/loom.diff"
-          git -C app/packages/Loom apply "$PWD/loom.diff"
-          git -C app diff --check
-          git -C app/packages/Loom diff --check
-          git -C app diff --stat | tee evidence/app-diffstat.txt
-          git -C app/packages/Loom diff --stat | tee evidence/loom-diffstat.txt
+          git -C app/packages/Loom apply --index "$PWD/loom.diff"
+          git -C app diff --cached --check
+          git -C app/packages/Loom diff --cached --check
+          git -C app diff --cached --stat | tee evidence/app-diffstat.txt
+          git -C app/packages/Loom diff --cached --stat | tee evidence/loom-diffstat.txt
       - name: Install official Swift and native prerequisites
         shell: bash
         run: |
