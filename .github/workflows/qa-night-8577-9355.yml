@@ -61,6 +61,26 @@ jobs:
           git -C app/packages/Loom diff --cached --check
           git -C app diff --cached --stat | tee evidence/app-diffstat.txt
           git -C app/packages/Loom diff --cached --stat | tee evidence/loom-diffstat.txt
+      - name: Adapt only synthetic offline story fixture to public iOS engine (QA only)
+        shell: bash
+        run: |
+          set -euo pipefail
+          fixture='packages/TelegramHelpers/Sources/TelegramHelpers/OfflineAccountSeed.swift'
+          test "$(git -C app rev-parse HEAD:$fixture)" = 'e9bd2bdd79ad7366a441f558a61a0a3c84d0ca91'
+          test "$(git -C app/submodules/telegram-ios rev-parse HEAD:submodules/TelegramCore/Sources/TelegramEngine/Messages/Stories.swift)" = '578f04e5bd0a250a4694528f514d86d4f7a10bd6'
+          git -C app diff --quiet -- "$fixture"
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('app/packages/TelegramHelpers/Sources/TelegramHelpers/OfflineAccountSeed.swift')
+          src = p.read_text()
+          old = 'isMy: false, myReaction: nil, forwardInfo: nil, music: nil, authorId: peerId, folderIds: nil))'
+          new = 'isMy: false, myReaction: nil, paid: nil, myPaidReactionCount: 0, myPaidReactionPrivacy: nil, forwardInfo: nil, music: nil, authorId: peerId, folderIds: nil))'
+          assert src.count(old) == 1, 'offline story fixture changed'
+          p.write_text(src.replace(old, new, 1))
+          PY
+          git -C app diff --check -- "$fixture"
+          git -C app diff -- "$fixture" | tee evidence/qa-offline-fixture.diff
+          printf '%s\n' 'R3 stopped compiling because the documented public iOS engine has three extra Stories.Item fields. QA alone adapts the unrelated synthetic sample story to nil/0/nil; the original PR patches stay exact. This is not a completely unmodified upstream build or proof of either interactive regression.' | tee evidence/qa-fixture-scope.txt
       - name: Install official Swift and native prerequisites
         shell: bash
         run: |
@@ -100,7 +120,7 @@ jobs:
           python3 -B tools/engine/stage.py --jobs 4 ../telegram-engine 2>&1 | tee ../evidence/engine-stage.log
           test -s ../telegram-engine/Package.swift
           df -h | tee ../evidence/disk-after-stage.txt
-      - name: Compile full unchanged TelegramHost build entrypoint with both overlays
+      - name: Compile full TelegramHost using exact PR overlays and documented QA fixture adaptation
         shell: bash
         run: |
           set -euo pipefail
