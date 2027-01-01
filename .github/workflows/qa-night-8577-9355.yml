@@ -63,6 +63,25 @@ jobs:
           git -C app/packages/Loom diff --cached --check
           git -C app diff --cached --stat | tee evidence/app-diffstat.txt
           git -C app/packages/Loom diff --cached --stat | tee evidence/loom-diffstat.txt
+      - name: Seed adjacent-language own message in synthetic sample only
+        shell: bash
+        run: |
+          set -euo pipefail
+          fixture='packages/TelegramHelpers/Sources/TelegramHelpers/OfflineAccountMessages.swift'
+          test "$(git -C app rev-parse HEAD:$fixture)" = 'e38477f5e8c835f807a6fb42bb25debbe86cf49f'
+          git -C app diff --quiet -- "$fixture"
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('app/packages/TelegramHelpers/Sources/TelegramHelpers/OfflineAccountMessages.swift')
+          src = p.read_text()
+          old = '            Line(text: "Thanks, see the list", attributes: [reactions])'
+          new = old + ',\n            Line(author: selfId, text: "QAAlphaQABeta", entities: [("QAAlpha", .Pre(language: "swift")), ("QABeta", .Pre(language: "js"))])'
+          assert src.count(old) == 1
+          p.write_text(src.replace(old, new, 1))
+          PY
+          git -C app diff --check -- "$fixture"
+          git -C app diff -- "$fixture" | tee evidence/qa-adjacent-fixture.diff
+          printf '%s\n' 'QA-only synthetic outgoing Message Lab fixture; actual PR overlays and production paths remain unchanged. The public fallback pin is the same as successful R5.' | tee evidence/qa-adjacent-scope.txt
       - name: Install official Swift and native prerequisites
         shell: bash
         run: |
@@ -129,6 +148,33 @@ jobs:
           test -s "$RUNNER_TEMP/sample-tree.json"
           sha256sum evidence/offline-sample.png "$RUNNER_TEMP/sample-tree.json" >> evidence/sample-receipt.txt
           file evidence/offline-sample.png >> evidence/sample-receipt.txt
+      - name: Capture actual adjacent-code edit interaction in offline Message Lab (diagnostic)
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/qa-media"
+          for phase in before edit submit; do
+            mkdir -p "$RUNNER_TEMP/qa-profile-$phase"
+            args=()
+            case "$phase" in
+              edit) args=(--key up --wait 3) ;;
+              submit) args=(--key up --wait 3 --key end --type x --wait 1 --key return --wait 3) ;;
+            esac
+            set +e
+            TG_OFFLINE_SEED_MESSAGES=1 timeout 180 xvfb-run -a -s '-screen 0 1600x1000x24 -nolisten tcp' dbus-run-session -- "$PROGRAM" --root "$RUNNER_TEMP/qa-profile-$phase" --sample "$RUNNER_TEMP/qa-media" --open chat.screen --peer 4302737596 --size 1200x850 --wait 5 "${args[@]}" --shot "$PWD/evidence/adjacent-$phase.png" --tree "$RUNNER_TEMP/adjacent-$phase.json" > "$RUNNER_TEMP/adjacent-$phase.log" 2>&1
+            result=$?
+            set -e
+            printf '%s exit code: %s\n' "$phase" "$result" | tee -a evidence/adjacent-receipt.txt
+            sha256sum "$RUNNER_TEMP/adjacent-$phase.log" >> evidence/adjacent-receipt.txt
+            if test -s "$RUNNER_TEMP/adjacent-$phase.json"; then
+              cp "$RUNNER_TEMP/adjacent-$phase.json" "evidence/adjacent-$phase.json"
+              sha256sum "evidence/adjacent-$phase.json" >> evidence/adjacent-receipt.txt
+            fi
+            if test -s "evidence/adjacent-$phase.png"; then
+              sha256sum "evidence/adjacent-$phase.png" >> evidence/adjacent-receipt.txt
+            fi
+          done
+          printf '%s\n' 'These are diagnostic captures from synthetic offline data, not assertions or evidence of remote delivery. A reviewer must inspect the before/edit/submit trees and screenshots before making a claim.' >> evidence/adjacent-receipt.txt
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
