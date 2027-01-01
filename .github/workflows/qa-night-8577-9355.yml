@@ -31,7 +31,9 @@ jobs:
           test "$(git -C app rev-parse HEAD)" = '2af959b8d83fd07df7ff15826f7e6ec144b938cd'
           git -C app -c url.https://github.com/.insteadOf=git@github.com: submodule update --init -- packages/Loom third-party/widget-sandbox submodules/tlottie submodules/tg_owt submodules/tgcalls submodules/libprisma submodules/tinyasr
           git clone --filter=blob:none --single-branch --branch loom-macos-pin https://github.com/TelegramMessenger/Telegram-iOS.git app/submodules/telegram-ios
-          git -C app/submodules/telegram-ios checkout --detach d5a326079a3a64df6dc82495d5d7dfd6c0441492
+          git -C app/submodules/telegram-ios checkout --detach f60d4c2546c93fd5fd5e303bdcbb4e7c66a5f61a
+          test "$(git -C app/submodules/telegram-ios rev-parse HEAD:submodules/TelegramCore/Sources/TelegramEngine/Messages/Stories.swift)" = '1974dcae7435c84b4b46af140be9bcb3b8c56cb6'
+          printf '%s\n' 'Public iOS fallback f60d4c25 (Dec 30), the direct parent of ddab7481 (Dec 31 API sync, after the app base). Verified historical Stories.Item and Views signatures match the old callers. R3/R4 used d5a32607 with the incompatible later API; R5 removes the prior QA fixture adaptation. Private app engine pin remains unavailable; this is a public fallback build, not a private-pin verification.' | tee evidence/public-engine-scope.txt
           git -C app/submodules/telegram-ios -c url.https://github.com/.insteadOf=git@github.com: submodule update --init -- third-party/mtproto-engine third-party/td/td
           git -C app submodule status --recursive | tee evidence/dependencies.txt
           test "$(git -C app/packages/Loom rev-parse HEAD)" = "$(git -C app rev-parse HEAD:packages/Loom)"
@@ -61,26 +63,6 @@ jobs:
           git -C app/packages/Loom diff --cached --check
           git -C app diff --cached --stat | tee evidence/app-diffstat.txt
           git -C app/packages/Loom diff --cached --stat | tee evidence/loom-diffstat.txt
-      - name: Adapt only synthetic offline story fixture to public iOS engine (QA only)
-        shell: bash
-        run: |
-          set -euo pipefail
-          fixture='packages/TelegramHelpers/Sources/TelegramHelpers/OfflineAccountSeed.swift'
-          test "$(git -C app rev-parse HEAD:$fixture)" = 'e9bd2bdd79ad7366a441f558a61a0a3c84d0ca91'
-          test "$(git -C app/submodules/telegram-ios rev-parse HEAD:submodules/TelegramCore/Sources/TelegramEngine/Messages/Stories.swift)" = '578f04e5bd0a250a4694528f514d86d4f7a10bd6'
-          git -C app diff --quiet -- "$fixture"
-          python3 - <<'PY'
-          from pathlib import Path
-          p = Path('app/packages/TelegramHelpers/Sources/TelegramHelpers/OfflineAccountSeed.swift')
-          src = p.read_text()
-          old = 'isMy: false, myReaction: nil, forwardInfo: nil, music: nil, authorId: peerId, folderIds: nil))'
-          new = 'isMy: false, myReaction: nil, paid: nil, myPaidReactionCount: 0, myPaidReactionPrivacy: nil, forwardInfo: nil, music: nil, authorId: peerId, folderIds: nil))'
-          assert src.count(old) == 1, 'offline story fixture changed'
-          p.write_text(src.replace(old, new, 1))
-          PY
-          git -C app diff --check -- "$fixture"
-          git -C app diff -- "$fixture" | tee evidence/qa-offline-fixture.diff
-          printf '%s\n' 'R3 stopped compiling because the documented public iOS engine has three extra Stories.Item fields. QA alone adapts the unrelated synthetic sample story to nil/0/nil; the original PR patches stay exact. This is not a completely unmodified upstream build or proof of either interactive regression.' | tee evidence/qa-fixture-scope.txt
       - name: Install official Swift and native prerequisites
         shell: bash
         run: |
@@ -120,7 +102,7 @@ jobs:
           python3 -B tools/engine/stage.py --jobs 4 ../telegram-engine 2>&1 | tee ../evidence/engine-stage.log
           test -s ../telegram-engine/Package.swift
           df -h | tee ../evidence/disk-after-stage.txt
-      - name: Compile full TelegramHost using exact PR overlays and documented QA fixture adaptation
+      - name: Compile full TelegramHost with exact PR overlays and compatible historical public engine
         shell: bash
         run: |
           set -euo pipefail
